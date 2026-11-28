@@ -65,17 +65,21 @@ test('offscreen layer selections pan the camera without scrolling or resizing th
     await zoomTo(0.19);await probe('blur(4px)');
     await zoomTo(0.16);await probe('blur(4px)');
     await page.getByRole('button',{name:'Fit all screens',exact:true}).click();await probe('blur(4px)');
-    // Reduced preview effects drop blurs at every zoom and remove CSS animations.
+    // Preview effects hide blurs at every zoom and CSS animations, each on its own.
     const motion=(expected:string)=>Promise.all(previewFrames.map(preview=>preview.waitForFunction(expected=>{
       let el=document.getElementById('motion-probe');
       if(!el){el=document.createElement('div');el.id='motion-probe';el.style.animation='probe-spin 1s infinite';document.body.append(el);}
       return getComputedStyle(el).animationName===expected;
     },expected,{polling:50,timeout:3000})));
-    const reduce=page.getByRole('button',{name:'Reduce preview effects',exact:true});
-    await motion('probe-spin');expect(await reduce.getAttribute('aria-pressed')).toBe('false');
-    await reduce.click();expect(await reduce.getAttribute('aria-pressed')).toBe('true');
-    await probe('none');await motion('none');
-    await reduce.click();await probe('blur(4px)');await motion('probe-spin');
+    const effects=page.getByRole('button',{name:'Preview effects',exact:true}),choice=(id:string)=>page.getByTestId('effects-'+id);
+    await motion('probe-spin');await effects.click();await page.waitForSelector('#effects-menu:popover-open');
+    expect(await choice('blur-show').getAttribute('aria-pressed')).toBe('true');expect(await choice('animations-show').getAttribute('aria-pressed')).toBe('true');
+    await choice('blur-hide').click();expect(await choice('blur-hide').getAttribute('aria-pressed')).toBe('true');
+    await probe('none');await motion('probe-spin');
+    await choice('animations-hide').click();await probe('none');await motion('none');
+    await choice('blur-show').click();await probe('blur(4px)');await motion('none');
+    await choice('animations-show').click();await probe('blur(4px)');await motion('probe-spin');
+    await effects.click();await page.waitForFunction(()=>!document.getElementById('effects-menu').matches(':popover-open'));
     for(const preview of previewFrames)await preview.evaluate(()=>{document.getElementById('detail-probe')?.remove();document.getElementById('motion-probe')?.remove();});
     const assertHover=async(text:string)=>{
       for(const preview of previewFrames){

@@ -68,7 +68,7 @@ class PreviewEngines {
     this.peak=NaN;this.raster=NaN;this.lastZoom=NaN;this.holdTimer=0;this.releasing=false;
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
     this.zoom=new MutationObserver(()=>this.zoomChanged());
-    this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-preview-effects','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
+    this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
 
     this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`))this.detail(e.target);};
     // Alt-hover distances: keys reach the studio, not the previews, while the studio has focus.
@@ -99,8 +99,8 @@ class PreviewEngines {
     if(Number.isFinite(zoom)&&zoom!==this.lastZoom){const known=Number.isFinite(this.lastZoom);this.lastZoom=zoom;if(known)this.hold(zoom);}
     const settled=settleZoom(this.peak,zoom,!!this.holdTimer);this.peak=settled.peak;
     if(settled.settle)for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:SETTLE},'*');
-    // Reduced effects drop blurs at every zoom and also hold animations still.
-    const still=this.root.dataset.previewEffects==='reduced',low=still||this.lowDetail;
+    // Preview effects: hidden blur drops backdrop filters at every zoom, hidden animations hold still.
+    const still=this.root.dataset.previewAnimations==='off',low=this.root.dataset.previewBlur==='off'||this.lowDetail;
     // Plan view and regions keep their lines and labels at screen size, so previews also get the zoom.
     const plan=this.root.dataset.planView==='on',scale=Number.isFinite(zoom)&&zoom>0?zoom:this.sent.zoom;
     // The studio's own theme pins this page; the screens' theme is pinned inside each canvas preview.

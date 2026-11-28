@@ -934,8 +934,9 @@ component Studio
   derive rightOpen = rightPanel == "open" or (rightPanel == "auto" and viewport.width >= 700)
   derive panelOverlay = (leftOpen and viewport.width < 1000) or (rightOpen and viewport.width < 700)
   state zoom = 0.85 persist
-  // Canvas previews skip backdrop blurs and CSS animations, trading fidelity for less GPU work.
-  state reducedEffects = false persist
+  // Canvas previews can hide backdrop blurs, CSS animations or both, trading fidelity for less GPU work.
+  state previewBlur = true persist
+  state previewAnimations = true persist
   // Canvas previews draw as line plans: surfaces, text lines and icon outlines, without the app's styling.
   state planView = false persist
   state planBoxes = false persist
@@ -1050,8 +1051,11 @@ component Studio
     else
       px = cameraX - e.deltaX
       py = cameraY - e.deltaY
-  action toggleReducedEffects
-    reducedEffects = not reducedEffects
+  action choosePreviewEffect(group: string, shown: bool)
+    if group == "Blur"
+      previewBlur = shown
+    else
+      previewAnimations = shown
   action togglePlanView
     planView = not planView
   action togglePlanBoxes
@@ -1156,7 +1160,7 @@ component Studio
   action previewClick
     clicks = clicks + 1
   view
-    main hatch="preview-engines" data-canvas-editing=editing data-preview-effects=(reducedEffects ? "reduced" : "full") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body"
+    main hatch="preview-engines" data-canvas-editing=editing data-preview-blur=(previewBlur ? "on" : "off") data-preview-animations=(previewAnimations ? "on" : "off") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body"
       // Theme colours come first, so a pick follows the app's light and dark values; a custom value stays available.
       column id="color-picker" popover="auto" role="dialog" aria-label="Choose a color" class=Menu width=248 padding=10 gap=10 testId="color-picker"
         row align-items="center" gap=8
@@ -1184,6 +1188,18 @@ component Studio
                     Icon(name=(choice == "system" ? "monitor" : choice == "light" ? "sun" : "moon"), size=14, angle=0)
                     text (choice == "system" ? "System" : choice == "light" ? "Light" : "Dark")
             text (group == "Studio" ? "Panels and canvas." : "Your app in canvas previews and plan view. Full-screen Preview follows your system.") font="type.caption" color="ink.muted"
+      column id="effects-menu" popover="auto" role="dialog" aria-label="Preview effects" class=Menu width=248 padding=12 gap=14 testId="effects-menu"
+        for group in ["Blur", "Animations"] key=group
+          column gap=6
+            text group font="type.caption" font-weight=600 color="ink.secondary"
+            row class=Segmented role="group" aria-label=group
+              for shown in [true, false] key=(shown ? "show" : "hide")
+                for current in [group == "Blur" ? previewBlur : previewAnimations] key=(shown ? "show" : "hide")
+                  button press=choosePreviewEffect(group, shown) class=Segment aria-pressed=(current == shown) aria-label=`${group}: ${shown ? "Show" : "Hide"}` testId=`effects-${group.toLowerCase()}-${shown ? "show" : "hide"}`
+                    Icon(name=(shown ? "eye" : "eye-off"), size=14, angle=0)
+                    text (shown ? "Show" : "Hide")
+            text (group == "Blur" ? "Backdrop blur behind glass surfaces. Always hidden below 15% zoom." : "CSS animations. Hidden ones show their resting style.") font="type.caption" color="ink.muted"
+        text "Hide either for a smoother canvas. Full-screen Preview shows both." font="type.caption" color="ink.muted" padding-top=10 border-top="1px solid line.subtle"
       column id="plan-menu" popover="auto" role="menu" aria-label="Plan view options" class=Menu testId="plan-menu"
         MenuCheck(label="Layout boxes", shortcut="⇧B", checked=planBoxes, testId="plan-boxes", press=togglePlanBoxes)
         MenuCheck(label="Readable text", shortcut="⇧T", checked=planText, testId="plan-text", press=togglePlanText)
@@ -1472,7 +1488,8 @@ component Studio
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2
                   button popovertarget="appearance-menu" class=SmallTool aria-label="Appearance" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent"
                     Icon(name="sun-moon", size=14, angle=0)
-                  SmallButton(icon="zap", label="Reduce preview effects", hint=(reducedEffects ? "Restore preview effects · Show blur and animations in canvas previews again" : "Reduce preview effects · Hide blur and animations in canvas previews to save GPU and battery · Full-screen Preview is unchanged"), selected=reducedEffects, disabled=false, testId="reduce-effects", press=toggleReducedEffects)
+                  button popovertarget="effects-menu" class=SmallTool aria-label="Preview effects" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects" color=(previewBlur and previewAnimations ? "ink.secondary" : "ink.selected") background-color=(previewBlur and previewAnimations ? "transparent" : "surface.selected")
+                    Icon(name="zap", size=14, angle=0)
                   Divider()
                   SmallButton(icon="minus", label="Zoom out", hint="", selected=false, disabled=false, testId="zoom-out", press=zoomOut)
                   button press=resetView class=SmallTool width=48 aria-label="Fit all screens" data-tip="Fit all screens (⇧1) · Zoom to show every screen" testId="zoom" color="ink.primary"
