@@ -247,7 +247,7 @@ Pan moves in one direction and back. Zoom sweeps from the fitted overview to 100
 | `--traces DIR` | none | Save each Chromium trace |
 | `--categories LIST` | none | Add trace categories, such as `disabled-by-default-viz.quads` |
 | `--preview-css NAME=CSS` | none | Inject CSS into every preview of variant `NAME`, to test an effect's cost |
-| `--reduce-effects NAME` | none | Turn on **Reduce preview effects** in variant `NAME` before measuring. Repeat for several variants. |
+| `--reduce-effects NAME` | none | Hide blur and animations with **Preview effects** in variant `NAME` before measuring. Repeat for several variants. |
 | `--zoom-levels LIST` | none | Also record idle and pan at each zoom, such as `0.25,0.5`, centred on the nearest preview. Each scenario reports how many previews were visible. |
 | `--keep` | off | Keep the temporary copies under `.exact` after the run |
 

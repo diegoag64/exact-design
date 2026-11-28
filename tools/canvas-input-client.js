@@ -70,8 +70,9 @@ addEventListener('pointerup',()=>{if(canvasMode)queueMicrotask(()=>window.__exac
 
 // At small canvas zoom the studio asks for low detail: backdrop blurs are
 // dropped, since the GPU re-renders each one on every frame for little effect.
-// With reduced preview effects it also asks previews to hold still: CSS
-// animations are removed, so elements show their resting style.
+// Hiding blur in Preview effects asks for the same at every zoom. Hiding
+// animations asks previews to hold still: CSS animations are removed, so
+// elements show their resting style.
 const detailStyles={
   low:'*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
   still:'*,*::before,*::after{animation:none!important}',

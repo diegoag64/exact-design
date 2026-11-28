@@ -288,16 +288,25 @@ test "canvas pan and zoom restore without saving"
   expect state py == 140
   expect text "zoom" == "95%"
 
-test "reduced preview effects toggle and persist"
+test "preview effects hide blur and animations separately and persist"
   size 1440x900
-  expect state reducedEffects == false
-  tap "reduce-effects"
-  expect state reducedEffects == true
+  expect state previewBlur == true
+  expect state previewAnimations == true
+  tap "preview-effects"
+  tap "effects-blur-hide"
+  expect state previewBlur == false
+  expect state previewAnimations == true
+  tap "effects-animations-hide"
+  expect state previewAnimations == false
   reload
   clock data
-  expect state reducedEffects == true
-  tap "reduce-effects"
-  expect state reducedEffects == false
+  expect state previewBlur == false
+  expect state previewAnimations == false
+  tap "preview-effects"
+  tap "effects-blur-show"
+  tap "effects-animations-show"
+  expect state previewBlur == true
+  expect state previewAnimations == true
 
 test "plan view toggles from the toolbar and persists"
   size 1440x900

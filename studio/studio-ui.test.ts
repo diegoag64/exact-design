@@ -35,9 +35,11 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     expect(await tooltip.locator('kbd').innerText()).toBe('H');
     expect(await tooltip.locator('.detail').count()).toBeGreaterThan(0);
     expect(await page.locator('button[title]').count()).toBe(0);
-    await page.getByRole('button',{name:'Reduce preview effects',exact:true}).hover();await page.waitForFunction(()=>document.getElementById('studio-tooltip').innerText.startsWith('Reduce preview effects'));
+    await page.getByRole('button',{name:'Preview effects',exact:true}).hover();await page.waitForFunction(()=>document.getElementById('studio-tooltip').innerText.startsWith('Preview effects'));
+    // The press opens the effects dialog; the second click closes it again.
     await page.mouse.down();expect(await tooltip.evaluate(el=>el.matches(':popover-open'))).toBe(false);await page.mouse.up();
-    await page.getByRole('button',{name:'Reduce preview effects',exact:true}).click();
+    await page.waitForSelector('#effects-menu:popover-open');
+    await page.getByRole('button',{name:'Preview effects',exact:true}).click();await page.waitForFunction(()=>!document.getElementById('effects-menu').matches(':popover-open'));
     // Focus restoration can enter another control while a popover is opening.
     // Keep the tooltip warm and reproduce that synchronous re-entry explicitly.
     await pan.hover();await page.waitForSelector('#studio-tooltip:popover-open');
@@ -45,11 +47,11 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     await page.evaluate(()=>{
       const tip=document.getElementById('studio-tooltip');
       const pan=document.querySelector('button[aria-label="Pan"]');
-      const reduce=document.querySelector('button[aria-label="Reduce preview effects"]');
+      const reduce=document.querySelector('button[aria-label="Preview effects"]');
       tip.addEventListener('beforetoggle',()=>reduce.dispatchEvent(new PointerEvent('pointerover',{bubbles:true})),{once:true});
       pan.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
     });
-    await page.waitForFunction(()=>document.getElementById('studio-tooltip').matches(':popover-open')&&document.querySelector('#studio-tooltip .name').textContent==='Reduce preview effects');
+    await page.waitForFunction(()=>document.getElementById('studio-tooltip').matches(':popover-open')&&document.querySelector('#studio-tooltip .name').textContent==='Preview effects');
     await page.keyboard.press('Escape');
     await page.mouse.move(800,700);
     const before=await camera();await page.keyboard.down('Space');await page.waitForFunction(()=>document.querySelector('button[aria-label="Pan"]').getAttribute('aria-pressed')==='true');
