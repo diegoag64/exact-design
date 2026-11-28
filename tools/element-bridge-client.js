@@ -98,7 +98,7 @@ function snapshot(){
     const {kind,label}=presentElement(el,getComputedStyle(el));
     rows.push({id,identity,path,parent:parentId,depth:parentId?(rows.find(r=>r.id===parentId)?.depth??0)+1:0,label,kind,tag,site:Number(el.dataset.site),instance});
   }
-  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',inspecting:!!document.getElementById('exact-inspect'),nodes:rows};
+  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',generation:document.baseURI?new URL(document.baseURI).pathname:undefined,inspecting:!!document.getElementById('exact-inspect'),nodes:rows};
 }
 // Scroll only this document. scrollIntoView also scrolls the embedding
 // editor's overflow:hidden canvas, independently of its camera coordinates.
