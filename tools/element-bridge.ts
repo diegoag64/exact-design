@@ -8,7 +8,9 @@ export type ElementNode={id:string;identity:string;path:string;parent:string;dep
 /** Frames that reported recently. Frame ids are scoped to a studio page, so a reload leaves the old page's
  *  frames in the table until they expire; live frames report every 400ms. A frame without a time counts as live. */
 export function liveFrames(frames:Map<string,ElementFrame>){const now=Date.now();return [...frames.values()].filter(f=>f.seen===undefined||now-f.seen<5000);}
-export type ElementFrame={frame:string;page?:string;build:string;plan:string;inspecting:boolean;nodes:ElementNode[];seen:number;contentHeight?:number;viewportHeight?:number;fullHeight?:boolean;width?:number;url?:string;routeUrl?:string};
+export type ElementFrame={frame:string;page?:string;build:string;plan:string;generation?:string;inspecting:boolean;nodes:ElementNode[];seen:number;contentHeight?:number;viewportHeight?:number;fullHeight?:boolean;width?:number;url?:string;routeUrl?:string};
+const generationPath=/^\/\.exact\/gen\/[a-f0-9]{32}\/$/;
+const entryPath=/\/app(?:-[\w-]+)?\.js$/;
 const script=readFileSync(new URL('./element-bridge-client.js',import.meta.url),'utf8');
 const bridges=new Map<string,ElementBridge>();
 export function stopElementBridges(){for(const bridge of bridges.values())bridge.server.stop(true);bridges.clear();}
@@ -142,16 +144,18 @@ export class ElementBridge {
         const response=await fetch(this.target+'/',{signal:req.signal,redirect:'error'});
         const html=await response.text(),base=html.match(/<base\s+href=["']([^"']+)["']/i)?.[1];
         if(!response.ok)return this.engineRetry();
-        if(!base||!base.startsWith('/.exact/gen/'))return new Response(null,{status:204});
-        const bundle=await fetch(new URL(base+'app.js',this.target),{signal:req.signal,redirect:'error'});
+        if(!base||!generationPath.test(base))return new Response(null,{status:204});
+        const entry=html.match(/<script\b[^>]*\bsrc=["'](\.\/app(?:-[\w-]+)?\.js)["']/i)?.[1]??'./app.js';
+        const bundleUrl=new URL(entry,new URL(base,this.target));
+        const bundle=await fetch(bundleUrl,{signal:req.signal,redirect:'error'});
         if(!bundle.ok)return this.engineRetry();
         if(!await sharedBundle(await bundle.text(),async path=>{
-          const chunk=await fetch(new URL(path,new URL(base+'app.js',this.target)),{signal:req.signal,redirect:'error'});
+          const chunk=await fetch(new URL(path,bundleUrl),{signal:req.signal,redirect:'error'});
           if(!chunk.ok)throw new Error('Runtime chunk unavailable');
           return chunk.text();
         }))return new Response(null,{status:204});
         const safe=base.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-        return new Response(`<!doctype html><html><head><base href="${safe}"><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script></head><body><script type="module">window.__exactDesignEngineReady={};try{await import('./app.js');}catch(error){if(error!==window.__exactDesignEngineReady)throw error;}</script></body></html>`,{headers:{'content-type':'text/html','cache-control':'no-store'}});
+        return new Response(`<!doctype html><html><head><base href="${safe}"><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script></head><body><script type="module">window.__exactDesignEngineReady={};try{await import(${JSON.stringify(entry)});}catch(error){if(error!==window.__exactDesignEngineReady)throw error;}</script></body></html>`,{headers:{'content-type':'text/html','cache-control':'no-store'}});
       }catch{return this.engineRetry();}
     }
     if(url.pathname==='/__exact_design/client.js')return new Response(script,{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
@@ -192,7 +196,7 @@ export class ElementBridge {
       }
       const nodes=body.nodes.filter((n:any)=>n&&typeof n.id==='string'&&n.id.length<2048&&typeof n.identity==='string'&&n.identity.length<2048&&typeof n.path==='string'&&n.path.length<4096&&typeof n.parent==='string'&&n.parent.length<2048&&typeof n.label==='string'&&n.label.length<=120&&typeof n.tag==='string'&&n.tag.length<40&&Number.isSafeInteger(n.depth)&&n.depth>=0&&n.depth<1000&&Number.isSafeInteger(n.site)&&Array.isArray(n.instance));
       const previous=this.frames.get(body.frame);
-      const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,inspecting:body.inspecting===true,nodes,seen:Date.now()};
+      const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,generation:typeof body.generation==='string'&&generationPath.test(body.generation)?body.generation:undefined,inspecting:body.inspecting===true,nodes,seen:Date.now()};
       this.frames.set(body.frame,frame);
       this.size(frame,{...body,height:body.contentHeight});
       this.syncHover();
@@ -204,7 +208,7 @@ export class ElementBridge {
     if(target.origin!==this.target)return new Response(null,{status:400});
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);
     if(origin)headers.set('origin',this.target);
-    if(url.pathname.endsWith('/app.js')){headers.delete('if-none-match');headers.delete('if-modified-since');}
+    if(entryPath.test(url.pathname)){headers.delete('if-none-match');headers.delete('if-modified-since');}
     try{
       const response=await fetch(target,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'manual',signal:req.signal});
       const out=new Headers(response.headers);for(const name of ['content-length','content-encoding','transfer-encoding','connection'])out.delete(name);
@@ -232,7 +236,7 @@ export class ElementBridge {
         }
         return new Response(source,{status:response.status,headers:out});
       }
-      if(url.pathname.endsWith('/app.js')&&response.ok){
+      if(entryPath.test(url.pathname)&&response.ok){
         const source=await response.text(),adapted=await sharedBundle(source,async path=>{
           const chunk=await fetch(new URL(path,new URL(url.pathname,this.target)),{signal:req.signal,redirect:'error'});
           if(!chunk.ok)throw new Error('Runtime chunk unavailable');
@@ -241,7 +245,7 @@ export class ElementBridge {
         if(adapted){out.delete('etag');out.set('cache-control','no-store');}
         return new Response(adapted??source,{status:response.status,headers:out});
       }
-      if(/\/rt-[\w-]+\.js$/.test(url.pathname)&&response.ok){
+      if(/\/(?:rt|mount)-[\w-]+\.js$/.test(url.pathname)&&response.ok){
         const source=await response.text(),adapted=sharedRuntimeChunk(source);
         if(adapted){out.delete('etag');out.set('cache-control','no-store');}
         return new Response(adapted??source,{status:response.status,headers:out});

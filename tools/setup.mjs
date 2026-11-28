@@ -6,14 +6,14 @@ import { requireSupportedHost } from './platform.mjs';
 requireSupportedHost();
 const root = resolve(import.meta.dir, '..');
 const sdk = resolve(root, '.exact-sdk');
-const revision = '32f79aa86ce5ea5a528f69ba52636df72320be79';
+const revision = 'd91797422a0fcd49602c16997a05e3b040d0cebb';
 const env = {...process.env, PATH: `${resolve(homedir(), '.cargo/bin')}:${process.env.PATH}`, EXACT_FEEDBACK: '0'};
 function run(command, args, cwd=root) {
   const result=spawnSync(command,args,{cwd,env,stdio:'inherit'});
   if(result.status !== 0) process.exit(result.status ?? 1);
 }
 if(!existsSync(sdk)) {
-  run('git',['clone','--no-checkout','https://github.com/expo/exact.git',sdk]);
+  run('git',['clone','--no-checkout','https://github.com/diegoag64/exact.git',sdk]);
   run('git',['checkout','--detach',revision],sdk);
 }
 const current=spawnSync('git',['rev-parse','HEAD'],{cwd:sdk,encoding:'utf8'}).stdout?.trim();
