@@ -72,6 +72,8 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     expect(layout.left).toBe('0px');expect(layout.top).toBe('0px');expect(layout.translate).not.toBe('none');
     // Exact now promotes only actively changing transforms and clears the hint after settling.
     await page.locator('[aria-label="Design canvas"]').dispatchEvent('wheel',{deltaX:-24,deltaY:-16});
+    // The studio adds no lasting hint of its own: one would keep each preview's first texture size, blurred when zoomed in.
+    await frameBox.evaluate(el=>new Promise<void>(done=>{const check=()=>getComputedStyle(el).willChange==='auto'?done():setTimeout(check,50);check();}));
     // Zooming scales the frame about its top-left corner without scaling its translation.
     const canvasBox=await page.locator('[aria-label="Design canvas"]').boundingBox(),stageBox=await page.locator('#canvas-stage').boundingBox();
     const pivot={clientX:canvasBox.x+canvasBox.width/2,clientY:canvasBox.y+canvasBox.height/2};
