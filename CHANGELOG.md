@@ -41,6 +41,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Selected and active controls keep their colour on hover. The active toolbar tool, selected icon buttons, selected layer and screen rows, timeline points and selected segments no longer turn the neutral grey under the pointer. Hover shades the selected colour instead, pressing shows a deeper shade with readable text, and a selected segment gains an edge. Pressing a row or timeline point no longer fades its text. Keyboard focus on a tool adds a band in the panel colour inside the ring, so it stays visible on the blue fill. A keyboard-focused menu row has a ring that sets it apart from the row under the pointer, and menu shortcuts are easier to read.
+
 - Panning a canvas with many screens no longer turns part of the canvas white or drops elements from screens. The browser was asked to keep every moving preview at full display resolution, which at 32% zoom is ten times the pixels in view and exceeded its tile memory (about 800 MB against a 512 MB budget with 30 Ember previews; now about 150 MB). Previews are drawn for the zoom the canvas rests at, so text is sharp above 100% instead of blurred, and zooming out no longer keeps zoomed-in textures. A zoom gesture keeps its textures between steps of one and a half times, and animated backgrounds are redrawn at the new size once the zoom settles.
 - Canvas previews no longer read their whole layer tree every 400ms. They read it again only after the page changes: on the next report while **Edit app** is on, and at most every four seconds otherwise. With 30 previews the reading took about a sixth of the studio's main thread at all times.
 
