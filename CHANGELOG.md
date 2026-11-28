@@ -40,6 +40,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Panning a canvas with many screens no longer turns part of the canvas white or drops elements from screens. The browser was asked to keep every moving preview at full display resolution, which at 32% zoom is ten times the pixels in view and exceeded its tile memory (about 800 MB against a 512 MB budget with 30 Ember previews; now about 150 MB). Previews are drawn for the zoom the canvas rests at, so text is sharp above 100% instead of blurred, and zooming out no longer keeps zoomed-in textures. A zoom gesture keeps its textures between steps of one and a half times, and animated backgrounds are redrawn at the new size once the zoom settles.
+- Canvas previews no longer read their whole layer tree every 400ms. They read it again only after the page changes: on the next report while **Edit app** is on, and at most every four seconds otherwise. With 30 previews the reading took about a sixth of the studio's main thread at all times.
+
 - Tidy up in a single column places hidden screens below the visible rows, as the collage does, instead of leaving gaps between visible screens. Setup links with `show` lay out the screens they hide the same way. Layout choices after setup links and bulk adds share their undo step. Later measurements update displayed positions without adding undo or timeline entries.
 
 - Canvas previews show the first five repeated list rows by default, with per-viewport choices for 10, 20, or all loaded rows. Preview keeps the full scrollable app, and tidied screen rows stay separated as late content loads.

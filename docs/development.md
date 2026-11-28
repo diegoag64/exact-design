@@ -120,6 +120,8 @@ For browser timings, the pinned SDK's `suiteBrowser('chromium', {needs: ['perf']
 
 The decoration renderer in `studio/render.ts` caches the current serialized scene and bounded label widths per drawing context, and clears the widths after a font load. It measures labels at their fixed screen size and skips offscreen inactive decorations. Exact's canvas recorder still measures each `fillText` call on the page, so native `measureText` counts include draw replay work as well as label fitting.
 
+Frame intervals do not show texture cost. To see it, record a `disabled-by-default-memory-infra` trace, request a detailed memory dump (`Tracing.requestMemoryDump`), and sum the renderer's `cc/tile_memory` allocators about seven seconds after the camera rests, when the compositor has dropped pooled tiles. In a `cc` trace, `LayerTreeHostImpl::CalculateRenderPasses` reports `missing tiles` for each drawn frame, and `DidPrepareTiles` reports the tile budget (`hard_memory_limit_in_bytes`, 512 MB on desktop) and `did_oom_on_last_assign`. Measure after zooming in and back out as well as on a fresh load: a preview's texture scale depends on the zooms it has passed through.
+
 The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations reduced idle work without improving navigation timings, so previews retain their normal animation behavior.
 
 ## Native iOS previews
