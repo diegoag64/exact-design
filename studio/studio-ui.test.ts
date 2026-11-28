@@ -35,9 +35,11 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     expect(await tooltip.locator('kbd').innerText()).toBe('H');
     expect(await tooltip.locator('.detail').count()).toBeGreaterThan(0);
     expect(await page.locator('button[title]').count()).toBe(0);
-    await page.getByRole('button',{name:'Reduce preview effects',exact:true}).hover();await page.waitForFunction(()=>document.getElementById('studio-tooltip').innerText.startsWith('Reduce preview effects'));
+    await page.getByRole('button',{name:'Preview effects',exact:true}).hover();await page.waitForFunction(()=>document.getElementById('studio-tooltip').innerText.startsWith('Preview effects'));
+    // The press opens the effects dialog; the second click closes it again.
     await page.mouse.down();expect(await tooltip.evaluate(el=>el.matches(':popover-open'))).toBe(false);await page.mouse.up();
-    await page.getByRole('button',{name:'Reduce preview effects',exact:true}).click();
+    await page.waitForSelector('#effects-menu:popover-open');
+    await page.getByRole('button',{name:'Preview effects',exact:true}).click();await page.waitForFunction(()=>!document.getElementById('effects-menu').matches(':popover-open'));
     // Focus restoration can enter another control while a popover is opening.
     // Keep the tooltip warm and reproduce that synchronous re-entry explicitly.
     await pan.hover();await page.waitForSelector('#studio-tooltip:popover-open');
@@ -45,11 +47,11 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     await page.evaluate(()=>{
       const tip=document.getElementById('studio-tooltip');
       const pan=document.querySelector('button[aria-label="Pan"]');
-      const reduce=document.querySelector('button[aria-label="Reduce preview effects"]');
+      const reduce=document.querySelector('button[aria-label="Preview effects"]');
       tip.addEventListener('beforetoggle',()=>reduce.dispatchEvent(new PointerEvent('pointerover',{bubbles:true})),{once:true});
       pan.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
     });
-    await page.waitForFunction(()=>document.getElementById('studio-tooltip').matches(':popover-open')&&document.querySelector('#studio-tooltip .name').textContent==='Reduce preview effects');
+    await page.waitForFunction(()=>document.getElementById('studio-tooltip').matches(':popover-open')&&document.querySelector('#studio-tooltip .name').textContent==='Preview effects');
     await page.keyboard.press('Escape');
     await page.mouse.move(800,700);
     const before=await camera();await page.keyboard.down('Space');await page.waitForFunction(()=>document.querySelector('button[aria-label="Pan"]').getAttribute('aria-pressed')==='true');
@@ -72,6 +74,8 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     expect(layout.left).toBe('0px');expect(layout.top).toBe('0px');expect(layout.translate).not.toBe('none');
     // Exact now promotes only actively changing transforms and clears the hint after settling.
     await page.locator('[aria-label="Design canvas"]').dispatchEvent('wheel',{deltaX:-24,deltaY:-16});
+    // The studio adds no lasting hint of its own: one would keep each preview's first texture size, blurred when zoomed in.
+    await frameBox.evaluate(el=>new Promise<void>(done=>{const check=()=>getComputedStyle(el).willChange==='auto'?done():setTimeout(check,50);check();}));
     // Zooming scales the frame about its top-left corner without scaling its translation.
     const canvasBox=await page.locator('[aria-label="Design canvas"]').boundingBox(),stageBox=await page.locator('#canvas-stage').boundingBox();
     const pivot={clientX:canvasBox.x+canvasBox.width/2,clientY:canvasBox.y+canvasBox.height/2};
@@ -163,14 +167,24 @@ test('studio icons, context menus and canvas gestures share the desktop interact
       expect(s.pressed.opacity).toBe('1');
       expect(s.focus.shadow).toContain('rgb(13, 153, 255)');expect(s.focus.shadow).not.toBe(s.hover.shadow);
     };
-    const layer=page.getByRole('button',{name:'Heading',exact:true}),reduce=page.getByRole('button',{name:'Reduce preview effects',exact:true});
-    if(await reduce.getAttribute('aria-pressed')!=='true')await reduce.click();
+    const layer=page.getByRole('button',{name:'Heading',exact:true});
+    const effects=page.getByTestId('preview-effects'),hideBlur=page.getByTestId('effects-blur-hide');
+    await effects.click();
+    await hideBlur.click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="effects-blur-hide"]')?.getAttribute('aria-pressed')==='true');
+    await page.keyboard.press('Escape');await hideBlur.waitFor({state:'hidden'});
     for(const colorScheme of ['light','dark'] as const){
       await page.emulateMedia({colorScheme});const fills=pressedFill[colorScheme];
       await layer.click();await page.waitForFunction(()=>getComputedStyle(document.querySelector('button[aria-label="Heading"]')!).backgroundColor!=='rgba(0, 0, 0, 0)');
       const select=page.getByRole('button',{name:'Select',exact:true});
       expect(await select.getAttribute('aria-pressed')).toBe('true');await selectedFill(select,fills.action);
-      expect(await reduce.getAttribute('aria-pressed')).toBe('true');await selectedFill(reduce,fills.selected);
+      await selectedFill(effects,fills.selected);
+      await effects.click();await hideBlur.waitFor();
+      expect(await hideBlur.getAttribute('aria-pressed')).toBe('true');
+      const effectSegment=await states(hideBlur,fills.neutral);
+      expect(effectSegment.hover.bg).toBe(effectSegment.idle.bg);
+      expect(effectSegment.hover.border).not.toBe(effectSegment.idle.border);
+      await page.keyboard.press('Escape');await hideBlur.waitFor({state:'hidden'});
       await selectedFill(layer,fills.selected);
       // A selected viewport row's press lands on its nested button, which paints the pressed
       // shade itself instead of dimming its text.
@@ -199,6 +213,31 @@ test('studio icons, context menus and canvas gestures share the desktop interact
       expect(segment.focus.shadow).toContain('rgb(13, 153, 255)');
       await page.keyboard.press('Escape');await system.waitFor({state:'hidden'});
     }
+    // Tidy up's layout menu works from the keyboard and marks the chosen layout.
+    const options=page.getByTestId('layout-options'),layoutMenu=page.getByRole('menu',{name:'Tidy up layout'});
+    const radios=()=>page.locator('#layout-menu [role="menuitemradio"]').evaluateAll(items=>items.map(el=>[el.getAttribute('data-testid'),el.getAttribute('aria-checked')]));
+    const active=()=>page.evaluate(()=>document.activeElement?.getAttribute('data-testid'));
+    expect(await options.getAttribute('aria-label')).toBe('Tidy up layout');
+    await options.focus();await page.keyboard.press('Enter');await layoutMenu.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='layout-column');
+    expect(await radios()).toEqual([['layout-column','true'],['layout-collage','false']]);
+    await page.keyboard.press('ArrowDown');expect(await active()).toBe('layout-collage');
+    await page.keyboard.press('ArrowDown');expect(await active()).toBe('layout-column');
+    await page.keyboard.press('End');expect(await active()).toBe('layout-collage');
+    await page.keyboard.press('Enter');await layoutMenu.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="layout-collage"]')?.getAttribute('aria-checked')==='true');
+    expect(await radios()).toEqual([['layout-column','false'],['layout-collage','true']]);
+    expect(await page.getByTestId('tidy-up').getAttribute('data-tip')).toContain('collage');
+    expect(await options.getAttribute('data-tip')).toBe('Tidy up layout · Collage');
+    await options.focus();await page.keyboard.press('Enter');await layoutMenu.waitFor();
+    await page.keyboard.press('Escape');await layoutMenu.waitFor({state:'hidden'});expect(await active()).toBe('layout-options');
+    // The chosen layout survives a reload.
+    await page.reload({waitUntil:'load'});await options.waitFor();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="tidy-up"]')?.getAttribute('data-tip')?.includes('collage'));
+    await options.click();await layoutMenu.waitFor();
+    expect(await radios()).toEqual([['layout-column','false'],['layout-collage','true']]);
+    await page.getByTestId('layout-column').click();await layoutMenu.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="tidy-up"]')?.getAttribute('data-tip')?.includes('single column'));
     expect(errors).toEqual([]);
   }finally{await page?.context().close();await suite?.browser.close();child.kill('SIGTERM');await child.exited;await rm(temp,{recursive:true,force:true});}
 },60000);

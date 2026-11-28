@@ -57,6 +57,7 @@ export class DesignSession {
   extraProperties=new Map<string,Set<string>>();
   draftError='';
   sourceMap:any=null;
+  private sourceMapGeneration?:string;
   handoff:DesignPatch[]=[];
   /** The app's theme colours, read from the design's folded tokens: `light` and `dark` per name. */
   colors:{name:string;light:string;dark:string}[]=[];
@@ -256,7 +257,7 @@ export class DesignSession {
     const tree=frame?.nodes.map(n=>{
       const ancestors:string[]=[];let at=frame.nodes.find(p=>p.id===n.parent);
       while(at&&ancestors.length<100){ancestors.push(at.id);at=frame.nodes.find(p=>p.id===at!.parent);}
-      return {id:n.id,label:n.label,depth:n.depth,kind:n.kind??n.tag,ancestors,hasChildren:frame.nodes.some(p=>p.parent===n.id),selected:n.id===selected};
+      return {id:n.id,identity:n.identity??n.id,label:n.label,depth:n.depth,kind:n.kind??n.tag,ancestors,hasChildren:frame.nodes.some(p=>p.parent===n.id),selected:n.id===selected};
     })??[];
     const crumbs:typeof tree=[];let at=frame?.nodes.find(n=>n.id===selected);
     while(at&&crumbs.length<30){const entry=tree.find(n=>n.id===at!.id);if(entry)crumbs.unshift(entry);at=frame?.nodes.find(n=>n.id===at!.parent);}
@@ -323,7 +324,16 @@ export class DesignSession {
       const frame=this.picked&&this.bridge?.frames.get(this.picked.frame);
       let targets;
       if(this.app&&frame){
-        if(this.sourceMap?.digest!==frame.plan){try{this.sourceMap=JSON.parse(await readFile(resolve(this.app,'target/web-dist/app.plan.map.json'),'utf8'));}catch{this.sourceMap=null;}}
+        if(this.sourceMap?.digest!==frame.plan||this.sourceMapGeneration!==frame.generation){
+          this.sourceMap=null;
+          this.sourceMapGeneration=frame.generation;
+          try{
+            if(frame.generation){
+              const response=await this.request(this.origin+frame.generation+'app.plan.map.json',{redirect:'error'});
+              if(response.ok)this.sourceMap=await response.json();
+            }else this.sourceMap=JSON.parse(await readFile(resolve(this.app,'target/web-dist/app.plan.map.json'),'utf8'));
+          }catch{/* The preview may have been rebuilt or disconnected. */}
+        }
         if(this.sourceMap?.digest===frame.plan)targets=bindingTargets(this.sourceMap,this.app,binding);
         if(!targets?.length)throw new Error('This build has no matching preview source map. Reconnect after it rebuilds.');
       }else if(binding.shared)throw new Error('Shared style drafts require a local Exact source map.');

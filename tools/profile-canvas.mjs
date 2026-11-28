@@ -127,9 +127,10 @@ async function trial(variant,index){
     await page.waitForTimeout(8000);
     await page.getByRole('button',{name:'Fit all screens',exact:true}).click();await page.waitForTimeout(1500);
     if(reducedEffects.has(variant.name)){
-      const toggle=page.getByRole('button',{name:'Reduce preview effects',exact:true});
-      await toggle.click();
-      await page.waitForFunction(()=>document.querySelector('[aria-label="Reduce preview effects"]')?.getAttribute('aria-pressed')==='true');
+      const effects=page.getByRole('button',{name:'Preview effects',exact:true});
+      await effects.click();
+      for(const id of ['effects-blur-hide','effects-animations-hide']){await page.getByTestId(id).click();await page.waitForFunction(id=>document.querySelector(`[data-testid="${id}"]`)?.getAttribute('aria-pressed')==='true',id);}
+      await effects.click();
       await Promise.all(previews().map(f=>f.waitForFunction(()=>[...document.querySelectorAll('style')].some(s=>s.textContent.includes('animation:none!important')))));
       await page.waitForTimeout(1000);
     }

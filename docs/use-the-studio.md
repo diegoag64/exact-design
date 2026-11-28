@@ -22,7 +22,7 @@ For a connection that also adds the screens, open a setup link:
 http://127.0.0.1:5173/?connect=http://127.0.0.1:5174&name=Ember&viewports=Core
 ```
 
-Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. To load fewer previews at first, add `show` with a comma-separated list of screen names or routes, such as `&show=Today,/welcome`. The link still adds every screen, but only the listed ones start visible; show the others from the Screens panel. Each browser applies a link once. If setup fails, start the app and click **Retry**.
+Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. To load fewer previews at first, add `show` with a comma-separated list of screen names or routes, such as `&show=Today,/welcome`. The link still adds every screen, but only the listed ones start visible, with the hidden ones placed below them; show the others from the Screens panel. Each browser applies a link once. If setup fails, start the app and click **Retry**.
 
 If a preview is blank, use `127.0.0.1` for the editor URL and restart the app with `EXACT_TOOL_PORT` matching the editor port. Keep the app server running.
 
@@ -32,7 +32,8 @@ If a preview is blank, use `127.0.0.1` for the editor URL and restart the app wi
 - Drag a frame title to move it. Hold Option or Alt to bypass snapping.
 - Drag the lower-right handle to resize a frame, or enter dimensions in the inspector.
 - Click **+** beside Viewport to add a linked size or device set.
-- Click **Tidy up** beside Screens to arrange one row per screen. For a workspace that fits one view, such as a demo screenshot, add `layout=collage` to the studio's address (`http://127.0.0.1:5173/?layout=collage`). Tidy up then packs the screens into columns and keeps each screen's viewports side by side. The option applies while it is in the address.
+- Click **Tidy up** beside Screens to arrange the canvas. Click the arrow beside it to choose a layout: **Single column** stacks one row per screen, and **Collage** packs those rows into columns so the workspace fits one view, such as for a demo screenshot. Choosing a layout tidies the canvas in it at once, and the arrow's menu marks the current one. Both layouts keep each screen's viewports side by side, use loaded content heights so frames never overlap, and place hidden screens below the visible ones. The studio remembers the layout for later tidies. Arranged rows follow content heights, including after reload, without adding undo steps. Moving a frame or changing its X or Y returns to free placement. One **Undo** restores the previous arrangement. The chosen layout stays selected.
+- To start a page in the collage, add `layout=collage` to the studio's address (`http://127.0.0.1:5173/?layout=collage`), for example on a setup link. The address selects the collage each time the page loads, until you choose a layout from the menu.
 - Click the zoom percentage to fit all screens.
 - Hover a screen or viewport in the sidebar and click its eye to hide it. A hidden screen hides all of its viewports. Hidden rows stay dimmed with a crossed-out eye; click it to show them again. Showing a viewport inside a hidden screen shows only that viewport.
 
@@ -40,7 +41,9 @@ Linked viewports share screen content. To create independent content, duplicate 
 
 For local previews, use **Auto** beside Height to expand frames to their rendered content. Enter a height to test a fixed device viewport. Modal routes keep the device height. Auto height does not load unrendered items in infinite feeds or virtualized lists.
 
-Use **Preview** to interact with the app. Local previews share supported app data and root state, while navigation and scroll remain separate for each frame.
+Connected Exact lists show a sample of the first five repeated rows on the canvas. Select a viewport and use **List preview** to choose 5, 10, 20, or **All loaded rows**. The choice is saved per viewport. Samples clip vertical row groups inside Exact lists; horizontal carousels, grids, and ordinary page content keep their layout. Rows outside the sample remain in the app's data. Sampling does not create fixtures or load missing rows.
+
+Use **Preview** to scroll and interact with the full app at the viewport's device height, without the canvas sample. Local previews share supported app data and root state, while navigation and scroll remain separate for each frame.
 
 ## Preview on the iOS Simulator
 
@@ -94,6 +97,12 @@ A running cloud iPhone uses your plan's simulator time. It stops when you click 
 3. Change its properties in the inspector. Press Enter or leave the field to preview a value.
 4. Click **Review** to inspect changes grouped by source file.
 5. Revert individual changes if needed, then click **Apply changes**.
+
+### Focus a nested group
+
+In a deep layout, focus one group of the Layers tree to see only what it holds. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. For an element without children, the menu focuses its parent group. The focused tree indents from the group, so nesting stays readable however deep the group sits.
+
+The path above the tree shows the layers icon (**All layers**), the parent group and the focused group. Click the back arrow or the parent to go up one level, the **…** to go up two, or the layers icon to see the whole tree again. Going up keeps the group you came from in view and focused. Hovering a layer or a path item outlines its element in the previews, and selecting works as usual. Selecting an element outside the focused group, on the canvas or with **Select parent**, widens the focus to the closest group that holds both, or shows all layers. If the focused group leaves the page, the tree focuses its nearest parent that remains, and returns to the group when it renders again. Finishing editing clears the focus.
 
 Property edits create a local draft. They do not write source until Apply. Drafts survive reloads and remain after **Done editing**. Use draft undo to undo an edit, or discard to restore the source values.
 
@@ -160,4 +169,4 @@ Use these shortcuts when a text field is not focused:
 - **Command or Control+Z** undoes.
 - **Command or Control+Shift+Z** redoes.
 
-Scroll to pan and pinch to zoom. Use the panel buttons to hide or restore the sidebar and inspector. Below 15% zoom, canvas previews omit backdrop blur to keep navigation smooth. Zoom in, or use full-screen Preview, to see it. On a slower machine or on battery, turn on **Reduce preview effects** (the lightning button beside the zoom controls). Canvas previews then omit backdrop blur at every zoom and skip CSS animations, showing each element at rest. Full-screen Preview always shows the real effects, and the setting is remembered.
+Scroll to pan and pinch to zoom. Use the panel buttons to hide or restore the sidebar and inspector. Below 15% zoom, canvas previews omit backdrop blur to keep navigation smooth. Zoom in, or use full-screen Preview, to see it. On a slower machine, on battery, or with many screens in view, open **Preview effects** (the lightning button beside the zoom controls) and hide **Blur**, **Animations**, or both. Hiding blur omits backdrop blur at every zoom, which makes panning and zooming lighter. Hiding animations skips CSS animations and shows each element at rest. The button is highlighted while either is hidden. Full-screen Preview always shows the real effects, and both settings are remembered.
