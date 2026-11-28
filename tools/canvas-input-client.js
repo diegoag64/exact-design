@@ -70,15 +70,27 @@ addEventListener('pointerup',()=>{if(canvasMode)queueMicrotask(()=>window.__exac
 
 // At small canvas zoom the studio asks for low detail: backdrop blurs are
 // dropped, since the GPU re-renders each one on every frame for little effect.
-// With reduced preview effects it also asks previews to hold still: CSS
-// animations are removed, so elements show their resting style.
+// Hiding blur in Preview effects asks for the same at every zoom. Hiding
+// animations asks previews to hold still: CSS animations are removed, so
+// elements show their resting style.
 const detailStyles={
   low:'*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
   still:'*,*::before,*::after{animation:none!important}',
 };
 const detail={};
+// A running transform animation keeps its layer at the texture size of the largest zoom it has seen.
+// Once the camera rests at a smaller zoom the studio asks for a restart: the animations hold for a few
+// frames, which ends them for the compositor, and resume from the same point at the new size.
+let holding=false;
+function restartAnimations(){
+  if(holding||typeof document.getAnimations!=='function')return;
+  const running=document.getAnimations().filter(a=>a.playState==='running');if(!running.length)return;
+  holding=true;for(const a of running)a.pause();
+  setTimeout(()=>{holding=false;for(const a of running)if(a.playState==='paused')a.play();},80);
+}
 addEventListener('message',e=>{
   if(!canvasMode||e.source!==parent)return;
+  if(e.data?.kind==='exact-design:preview-settle'){restartAnimations();return;}
   // The studio relays regions for frames that do not take the pointer.
   if(e.data?.kind==='exact-design:region'&&typeof e.data.op==='string'){regionInput(e.data.op,e.data.x,e.data.y);return;}
   if(e.data?.kind!=='exact-design:preview-detail')return;
@@ -86,7 +98,8 @@ addEventListener('message',e=>{
   // The studio's Screens theme pins the app as Exact's dev pin does; "System" leaves it to the browser.
   const scheme=e.data.scheme==='light'||e.data.scheme==='dark'?e.data.scheme:null,exact=globalThis.exact??={};
   let pin=document.getElementById('ed-scheme-pin');
-  if(scheme){if(!pin){pin=document.createElement('style');pin.id='ed-scheme-pin';(document.head??document.documentElement).append(pin);}pin.textContent=`:root{color-scheme:${scheme}!important}`;}
+  // The detail arrives with every zoom step; rewriting an unchanged sheet would restyle the page each time.
+  if(scheme){if(!pin){pin=document.createElement('style');pin.id='ed-scheme-pin';(document.head??document.documentElement).append(pin);}const css=`:root{color-scheme:${scheme}!important}`;if(pin.textContent!==css)pin.textContent=css;}
   else pin?.remove();
   if((exact.systemScheme??null)!==scheme){exact.systemScheme=scheme;dispatchEvent(new Event('resize'));}
   for(const [key,css]of Object.entries(detailStyles)){

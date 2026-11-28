@@ -7,6 +7,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 ### Added
 
 - Focus a group in the Layers tree. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. The tree then shows only that group, indented from the group itself, so deep nesting reads clearly again. A path above the tree goes back to the parent group or to all layers. Selection and preview highlights work as usual. Selecting an element outside the group widens the focus to a group that holds both, and if the group leaves the page, the tree shows its nearest remaining parent.
+- A layout menu beside **Tidy up** in the Screens panel. Choose **Single column** or **Collage** to arrange the canvas at once; the menu marks the current layout, works from the keyboard, and the studio remembers the choice for later tidies and loading previews. The `layout=collage` address option still selects the collage when a page loads.
 - A collage arrangement for demos: add `layout=collage` to the studio's address, and **Tidy up** and setup links pack screens into columns so the workspace fits one view. Each screen's viewports stay side by side.
 - Waymark, a second demo app: the companion app for an invented adventure game, with painted backdrops, a scrolling realm map, quests, rewards, badges and statistics. Start it with `bun run demo:waymark`. `bun tools/demo.mjs --app <name>` selects a demo, and Ember stays the default.
 - **Lumen**, a finance example app: a personal finance app built with Exact, with Home, Activity, Cards, Budgets and Goals tabs, Send money, Add to a goal, Payment and Account sheets, and a Welcome screen. Its panels use Liquid Glass on iOS 26. Start it with `bun run demo:lumen` and open the printed setup link. Native previews recognize it.
@@ -26,9 +27,11 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Tooltips for every icon button. They appear quickly on hover or keyboard focus, show the keyboard shortcut, and explain what the button does.
 - Hide screens and individual viewports with the eye button that appears when you hover a row in the Screens panel, or from a viewport's context menu. Hidden frames leave the canvas, stop loading their previews, and are skipped by hit testing, snapping, and **Fit all screens**. Visibility is saved with the workspace and can be undone.
 - A loading veil over the canvas when the page opens. It hides the canvas from the first frame, counts live previews as they render, then fades out so the screens appear together. Fast loads show only the empty canvas, workspaces without visible live previews skip it, a click or **Edit app** dismisses it, it leaves on its own if loading stalls, and it never returns after the first load.
-- **Reduce preview effects** beside the zoom controls. Canvas previews omit backdrop blur at every zoom and skip CSS animations, which keeps the GPU nearly idle while the canvas is still. Full-screen Preview is unchanged, and the setting is remembered.
+- **Preview effects** beside the zoom controls. Its popup shows or hides backdrop blur and CSS animations in canvas previews, each on its own. Hiding blur lightens panning and zooming on a busy canvas; hiding animations keeps the GPU nearly idle while the canvas is still. Full-screen Preview is unchanged, and both settings are remembered.
 
 ### Changed
+
+- Pin the Exact SDK to `d9179742` from the `diegoag64/exact` fork. Load previews from its hashed entry and `mount-*` runtime chunks, and read source maps from the preview's build generation.
 
 - Compress Waymark artwork to WebP at its original dimensions, with lossless ornaments and transparency. Art regeneration includes the compression step.
 
@@ -37,6 +40,13 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - While editing an app, Escape clears the selected element, from the canvas or the studio, and inspection continues. With nothing selected, Escape finishes editing. The inspector also has a **×** beside the selected element's name.
 
 ### Fixed
+
+- Panning a canvas with many screens no longer turns part of the canvas white or drops elements from screens. The browser was asked to keep every moving preview at full display resolution, which at 32% zoom is ten times the pixels in view and exceeded its tile memory (about 800 MB against a 512 MB budget with 30 Ember previews; now about 150 MB). Previews are drawn for the zoom the canvas rests at, so text is sharp above 100% instead of blurred, and zooming out no longer keeps zoomed-in textures. A zoom gesture keeps its textures between steps of one and a half times, and animated backgrounds are redrawn at the new size once the zoom settles.
+- Canvas previews no longer read their whole layer tree every 400ms. They read it again only after the page changes: on the next report while **Edit app** is on, and at most every four seconds otherwise. With 30 previews the reading took about a sixth of the studio's main thread at all times.
+
+- Tidy up in a single column places hidden screens below the visible rows, as the collage does, instead of leaving gaps between visible screens. Setup links with `show` lay out the screens they hide the same way. Layout choices after setup links and bulk adds share their undo step. Later measurements update displayed positions without adding undo or timeline entries.
+
+- Canvas previews show the first five repeated list rows by default, with per-viewport choices for 10, 20, or all loaded rows. Preview keeps the full scrollable app, and tidied screen rows stay separated as late content loads.
 
 - Setup links fetch current screens when another app takes over the same local server URL, instead of reusing the previous app’s cached screens.
 

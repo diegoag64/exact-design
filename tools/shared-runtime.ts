@@ -18,8 +18,9 @@ export function sharedRuntime(source:string){
 // The pinned SDK splits the runtime and TypeScript installer into hashed chunks.
 // Resolve their exported names from the bundle instead of depending on minifier names.
 function runtimeChunk(source:string){
-  const namespace=source.match(/(?:var|let|const) ([\w$]+)=[\w$]+\(\{((?:AGENT_ADMITTED|After):[^;]+?)\}\)/);
-  if(!namespace||!['After:','Store:','W:','commit:','conforms:','useSchedule:'].every(key=>namespace[2].includes(key)))return null;
+  const namespace=[...source.matchAll(/(?:var|let|const) ([\w$]+)=[\w$]+\(\{([^;]+?)\}\)/g)]
+    .find(match=>['After:','Store:','W:','commit:','conforms:','useSchedule:'].every(key=>match[2].includes(key)));
+  if(!namespace)return null;
   const scheduleName=namespace[2].match(/useSchedule:\(\)=>([\w$]+)/)?.[1];
   const schedule=scheduleName&&source.match(new RegExp(`${scheduleName}=([\\w$]+)=>\\{([\\w$]+)=\\1\\}`))?.[2];
   const exported=source.match(/export\{([^}]+)\};?\s*$/)?.[1];
@@ -31,7 +32,7 @@ export function sharedRuntimeChunk(source:string){return runtimeChunk(source)?.s
 
 export async function sharedBundle(source:string,load:(path:string)=>Promise<string>){
   const legacy=sharedRuntime(source);if(legacy)return legacy;
-  const runtime=source.match(/from["'](\.\/rt-[\w-]+\.js)["']/)?.[1];
+  const runtime=source.match(/from["'](\.\/mount-[\w-]+\.js)["']/)?.[1]??source.match(/from["'](\.\/rt-[\w-]+\.js)["']/)?.[1];
   const installer=source.match(/import\{([^}]+)\}from["'](\.\/ts-data-[\w-]+\.js)["']/);
   const data=source.match(/,data:([\w$]+),state:/)?.[1];
   if(!runtime||!data||source.includes('__exactDesignRuntime'))return null;

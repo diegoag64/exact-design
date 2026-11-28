@@ -2,6 +2,7 @@ import {scopePreviewIdentity} from '../tools/preview-identity';
 import {test,expect} from 'bun:test';
 import {selectionPan} from './modules/web/canvas-navigation.js';
 import {installPlanRegions} from './modules/web/plan-regions.js';
+import {heldRaster,oversized,settleZoom} from './modules/web/index.js';
 import {ElementBridge,bridgeFor,stopElementBridges} from '../tools/element-bridge';
 import {DesignSession} from '../tools/design-session';
 import {readFileSync} from 'node:fs';
@@ -512,6 +513,86 @@ test('canvas frames relay gestures independently of inspection while Preview inp
   runInNewContext(script,{URL,location:{href:'http://localhost/?__ed_canvas=0'},window:frameWindow,parent:{postMessage:(p:any)=>packets.push(p)},document:{getElementById:()=>({})},addEventListener:(name:string,fn:Function)=>{preview[name]=fn;}});
   wheel=event({deltaY:20});preview.wheel(wheel);preview.keydown(event());preview.keyup(event());preview.contextmenu(event());
   expect(wheel.prevented).toBeUndefined();expect(packets.length).toBe(count);
+});
+
+test('a held zoom keeps preview textures within one and a half times the zoom',()=>{
+  // Inside a hold the textures stay as drawn while the zoom falls; Chrome follows a zoom-in past the ratio by itself.
+  expect(heldRaster(NaN,0.5)).toBe(0.5);expect(heldRaster(1,0.8)).toBe(1);expect(heldRaster(1,1.4)).toBe(1);
+  expect(heldRaster(1,1.6)).toBe(1.6);expect(heldRaster(2,NaN)).toBe(2);
+  // Textures one and a half times too large restart the hold, before a long zoom-out exhausts tile memory.
+  expect(oversized(1,0.7)).toBe(false);expect(oversized(1.3,0.8)).toBe(true);expect(oversized(NaN,0.5)).toBe(false);
+  // The app's own animations restart once the camera rests well below the largest zoom since the last restart.
+  expect(settleZoom(NaN,0.5,false)).toEqual({peak:0.5,settle:false});
+  expect(settleZoom(0.5,2,true)).toEqual({peak:2,settle:false});
+  expect(settleZoom(2,1,true)).toEqual({peak:2,settle:false});
+  expect(settleZoom(2,1,false)).toEqual({peak:1,settle:true});
+  expect(settleZoom(1,0.9,false)).toEqual({peak:1,settle:false});
+  expect(settleZoom(1,0.8,false)).toEqual({peak:0.8,settle:true});
+  expect(settleZoom(1,NaN,false)).toEqual({peak:1,settle:false});
+});
+
+test('previews report every tick but read their layer tree only after the page changes',async()=>{
+  let inspecting=false,reads=0,mutated!:Function;const posts:any[]=[],picks:any[]=[];
+  const element:any={nodeType:1,isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
+    closest:(selector:string)=>selector==='[data-site]'?element:null,checkVisibility:()=>true,getBoundingClientRect:()=>{reads++;return {left:0,top:0,width:100,height:40};},getAttribute:()=>null};
+  const context:any={URL,crypto:{randomUUID:()=>'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{plan:'plan-1'},
+    requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},setInterval(){},
+    fetch:async(url:string,init:any)=>{(url==='/__exact_design/tree'?posts:picks).push(JSON.parse(init.body));return {ok:true,json:async()=>({commands:[]})};},
+    EventSource:class{},PointerEvent:class{},getComputedStyle:()=>({display:'block'}),
+    MutationObserver:class{constructor(fn:Function){mutated=fn;}observe(){}},
+    document:{head:{append(){}},body:{append(){}},documentElement:{},getElementById:()=>inspecting?{contains:()=>true}:null,elementsFromPoint:()=>[element],querySelectorAll:()=>[element],
+      createElement:()=>({dataset:{},style:{},isConnected:false,setAttribute(){},remove(){}})}};
+  const script=readFileSync(new URL('../tools/element-bridge-client.js',import.meta.url),'utf8');
+  // Stub Exact's native inspector module; the production tick and scan run as they are.
+  runInNewContext(script.replaceAll("import('/__dev/inspect.js')",'Promise.resolve({})')+'\nglobalThis.testClient={tick};',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  const ticks=async(n:number)=>{for(let i=0;i<n;i++)await context.testClient.tick();};
+  // The first report reads the tree: the helper matches selections to this frame before inspection reaches it.
+  expect(posts.length).toBe(1);expect(posts[0]).toMatchObject({frame:'phone',inspecting:false,after:0});expect(posts[0].nodes.map((n:any)=>n.id)).toEqual(['root/0:button']);
+  // Each tick still reports, for liveness and commands, and repeats the tree without reading an element.
+  let read=reads;await ticks(3);expect(posts.length).toBe(4);expect(reads).toBe(read);expect(posts[3].nodes.length).toBe(1);
+  // Outside inspection a changed page is read at most every tenth report.
+  element.textContent='Send';mutated([{target:{nodeType:3,parentElement:element}}]);await ticks(6);expect(reads).toBe(read);expect(posts.at(-1).nodes[0].label).toBe('Save');
+  await ticks(1);expect(reads).toBeGreaterThan(read);expect(posts.at(-1).nodes[0].label).toBe('Send');
+  // A click as inspection begins finds the tree, and the next reports read again: the inspector's instance
+  // table arrives after a pick without changing the page.
+  inspecting=true;context.window.__exactDesignPick(10,10);await new Promise(resolve=>setImmediate(resolve));
+  expect(picks).toMatchObject([{kind:'pick',id:'root/0:button',frame:'phone'}]);
+  read=reads;for(let i=0;i<4;i++){await ticks(1);expect(reads).toBeGreaterThan(read);read=reads;}
+  expect(posts.at(-1)).toMatchObject({inspecting:true});
+  // After that a still page is not read, and the plan drawing is not the app's layers.
+  await ticks(1);expect(reads).toBe(read);
+  mutated([{target:{nodeType:1,closest:()=>({})}}]);await ticks(1);expect(reads).toBe(read);
+  // While inspected, a page change is read on the next tick.
+  element.textContent='Done';mutated([{target:{nodeType:3,parentElement:element}}]);await ticks(1);
+  expect(reads).toBeGreaterThan(read);expect(posts.at(-1).nodes[0].label).toBe('Done');
+  // Every fifth report reads a still page anyway, for changes that leave no mutation.
+  read=reads;await ticks(4);expect(reads).toBe(read);
+  await ticks(1);expect(reads).toBeGreaterThan(read);
+  // Ending inspection keeps the tree in the report.
+  inspecting=false;await ticks(1);expect(posts.at(-1)).toMatchObject({inspecting:false});expect(posts.at(-1).nodes.length).toBe(1);
+});
+
+test('a settled zoom-out restarts running preview animations',()=>{
+  const script=readFileSync(new URL('../tools/canvas-input-client.js',import.meta.url),'utf8');
+  const handlers:Record<string,Function>={},parentWindow={},log:string[]=[],timers:Function[]=[];
+  const animation=(name:string,playState:string)=>({playState,pause(){this.playState='paused';log.push(name+' pause');},play(){this.playState='running';log.push(name+' play');}});
+  const animations=[animation('drift','running'),animation('rise','finished')];
+  const start=(href:string,into:Record<string,Function>)=>runInNewContext(script,{URL,location:{href},window:{},parent:parentWindow,document:{getElementById:()=>null,getAnimations:()=>animations},addEventListener:(name:string,fn:Function)=>{into[name]=fn;},setTimeout:(fn:Function)=>{timers.push(fn);}});
+  start('http://localhost/?__ed_canvas=1',handlers);
+  const settle={kind:'exact-design:preview-settle'};
+  // Only the studio may ask, and only running animations hold.
+  handlers.message({source:{},data:settle});expect(log).toEqual([]);
+  handlers.message({source:parentWindow,data:settle});expect(log).toEqual(['drift pause']);
+  // A request during the hold changes nothing, and the hold ends by itself.
+  handlers.message({source:parentWindow,data:settle});expect(log).toEqual(['drift pause']);expect(timers.length).toBe(1);
+  timers[0]();expect(log).toEqual(['drift pause','drift play']);
+  handlers.message({source:parentWindow,data:settle});expect(log.slice(2)).toEqual(['drift pause']);
+  // An animation the app ended during the hold stays as the app left it.
+  animations[0].playState='finished';timers[1]();expect(log.length).toBe(3);
+  // Full-screen Preview keeps its animations untouched.
+  const preview:Record<string,Function>={};start('http://localhost/?__ed_canvas=0',preview);
+  animations[0].playState='running';preview.message({source:parentWindow,data:settle});expect(log.length).toBe(3);
 });
 
 test('canvas plan loading applies the latest detail and stays lazy for off-only frames',async()=>{
