@@ -53,3 +53,18 @@ export async function sharedBundle(source:string,load:(path:string)=>Promise<str
   const call=calls[0];
   return prefix+source.slice(0,call.index!)+call[0]+`,globalThis.__exactDesignInstallRuntime?.(__exactDesignRuntime,${data})`+source.slice(call.index!+call[0].length);
 }
+
+/** The pinned SDK samples frame pacing on every development page (`host/web/frames.js`). The sampler keeps a
+ *  `requestAnimationFrame` loop while any animation runs and reads `document.getAnimations()` in each callback,
+ *  which forces a style pass. An app with an endless animation therefore never lets a canvas preview rest.
+ *  `canvas-input-client.js` marks embedded canvas previews; there the sampler's activity hook does nothing, so
+ *  its loop never starts. Full-screen Preview and the app's own dev page keep sampling.
+ *  Returns null, leaving the chunk as served, unless exactly one activity hook has the pinned shape. */
+export function quietFrameSampler(source:string){
+  if(!source.includes('createFrameSampler')||source.includes('__exactDesignCanvas'))return null;
+  // function activity(event){event?.exactFlowCapture||(…requestAnimationFrame(tick)…)}
+  const hooks=[...source.matchAll(/function [\w$]+\(([\w$]+)\)\{(?=\1\?\.exactFlowCapture\|\|\([^{}]*requestAnimationFrame\([\w$]+\)[^{}]*\)\})/g)];
+  if(hooks.length!==1)return null;
+  const at=hooks[0].index!+hooks[0][0].length;
+  return source.slice(0,at)+'globalThis.__exactDesignCanvas===!0||'+source.slice(at);
+}

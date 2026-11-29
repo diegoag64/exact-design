@@ -1,6 +1,6 @@
 import {scopePreviewIdentity} from './preview-identity';
 import {eventMessages} from './event-stream';
-import {sharedBundle,sharedRuntimeChunk} from './shared-runtime';
+import {sharedBundle,sharedRuntimeChunk,quietFrameSampler} from './shared-runtime';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {decodeSpacing} from '../studio/spacing';
@@ -251,6 +251,12 @@ export class ElementBridge {
       }
       if(/\/(?:rt|mount)-[\w-]+\.js$/.test(url.pathname)&&response.ok){
         const source=await response.text(),adapted=sharedRuntimeChunk(source);
+        if(adapted){out.delete('etag');out.set('cache-control','no-store');}
+        return new Response(adapted??source,{status:response.status,headers:out});
+      }
+      if(/\/frames-[\w-]+\.js$/.test(url.pathname)&&response.ok){
+        // Chunk requests carry no `__ed_` parameters, so the adapted sampler asks the page whether it is a canvas preview.
+        const source=await response.text(),adapted=quietFrameSampler(source);
         if(adapted){out.delete('etag');out.set('cache-control','no-store');}
         return new Response(adapted??source,{status:response.status,headers:out});
       }

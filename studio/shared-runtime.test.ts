@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
-import {sharedRuntime,sharedBundle,sharedRuntimeChunk} from '../tools/shared-runtime';
+import {sharedRuntime,sharedBundle,sharedRuntimeChunk,quietFrameSampler} from '../tools/shared-runtime';
 const source=readFileSync(new URL('../tools/project-state-hub.js',import.meta.url),'utf8');
 function fixture(){
   const clients=new Map(),messages:any[]=[];
@@ -94,4 +94,36 @@ test('a replacement engine hydrates prior reads before accepting queued writes',
   f.send(view,{op:'ask',id:'write',source:'edit',args:[],mutation:true});const replacement=f.join('replacement','engine');
   expect(f.executions().at(-1).source).toBe('notes');f.reply(replacement,['saved']);
   expect(f.executions().at(-1).source).toBe('edit');f.reply(replacement,true);
+});
+
+// The pinned SDK's frame sampler, as its minified `frames-*.js` chunk shapes the loop: an activity hook starts a
+// requestAnimationFrame loop that continues while an animation runs.
+const sampler='function t({log:n}){let h=0,_=-1/0,c={segments:0},g=null,u,f;let x=()=>document.getAnimations?.().some(e=>e.playState===`running`);function S(e){if(h=0,g=e,document.visibilityState!==`visible`||performance.now()-_>500&&!x())return C();h=requestAnimationFrame(S)}function C(){cancelAnimationFrame(h),h=0,g=null}function w(e){e?.exactFlowCapture||(_=performance.now(),!h&&document.visibilityState===`visible`&&(c.segments++,g=null,u=1/0,f=[],h=requestAnimationFrame(S)))}addEventListener(`keydown`,e=>{e.exactFlowCapture||e.altKey&&n(`trace`)},!0);return w(),{activity:w,lifetime:c}}export{t as createFrameSampler};';
+test('canvas previews never start the development frame sampler; other pages keep it',()=>{
+  const adapted=quietFrameSampler(sampler)!;
+  expect(adapted).not.toBeNull();
+  const start=(source:string,canvas:boolean|undefined)=>{
+    let frames=0,reads=0;const queue:Function[]=[];
+    const create=new Function('globalThis','document','performance','requestAnimationFrame','cancelAnimationFrame','addEventListener',source.replace('export{t as createFrameSampler};','return t;'))(
+      {__exactDesignCanvas:canvas},{visibilityState:'visible',getAnimations:()=>{reads++;return [{playState:'running'}];}},{now:()=>1e6},(fn:Function)=>{frames++;queue.push(fn);return frames;},()=>{},()=>{});
+    const made=create({log:()=>{}});
+    // An endless animation keeps the unadapted loop alive for as long as frames arrive.
+    for(let i=0;i<5&&queue.length;i++)queue.shift()!(i*16);
+    made.activity();
+    return {frames,reads,segments:made.lifetime.segments};
+  };
+  expect(start(sampler,true).frames).toBeGreaterThan(5);
+  expect(start(adapted,true)).toEqual({frames:0,reads:0,segments:0});
+  // Full-screen Preview (`__ed_canvas=0`) and pages without the canvas client sample as the SDK wrote it.
+  expect(start(adapted,false)).toEqual(start(sampler,false));
+  expect(start(adapted,undefined)).toEqual(start(sampler,undefined));
+  expect(start(adapted,false).frames).toBeGreaterThan(5);
+});
+test('unknown or ambiguous frame sampler chunks are served unchanged',()=>{
+  expect(quietFrameSampler('export const frames=1;')).toBeNull();
+  // The SDK's readable source, a renamed hook body, a second hook, and an already adapted chunk all fail closed.
+  expect(quietFrameSampler('export function createFrameSampler(){function activity(event){if(event?.exactFlowCapture)return;raf=requestAnimationFrame(tick);}}')).toBeNull();
+  expect(quietFrameSampler(sampler.replace('h=requestAnimationFrame(S)))}','h=schedule(S)))}'))).toBeNull();
+  expect(quietFrameSampler(sampler+sampler)).toBeNull();
+  expect(quietFrameSampler(quietFrameSampler(sampler)!)).toBeNull();
 });

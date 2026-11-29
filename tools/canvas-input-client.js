@@ -4,6 +4,8 @@ const inspecting=()=>document.getElementById('exact-inspect')||document.getEleme
 // Canvas ownership is explicit and survives inspector shutdown/reloads.
 // Full-screen Preview remains an ordinary interactive app.
 const canvasMode=new URL(location.href).searchParams.get('__ed_canvas')==='1';
+// The proxy's adapted frame sampler reads this: an embedded preview does not sample its own frame pacing.
+window.__exactDesignCanvas=canvasMode;
 const canvasInput=packet=>parent.postMessage({kind:'exact-design:canvas',...packet},'*');
 // Plan view and regions load on first use, so frames that never show them pay nothing.
 // The latest preview detail (plan view and zoom) is replayed when the module arrives.

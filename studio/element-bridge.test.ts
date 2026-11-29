@@ -293,6 +293,20 @@ test('preview proxy injects before bootstrap, forwards routes, and refuses token
     expect(paths.length).toBe(1);
   }finally{bridge.server.stop(true);app.stop(true);}
 });
+test('preview proxy adapts the frame sampler chunk and passes unknown chunks through',async()=>{
+  const sampler='function w(e){e?.exactFlowCapture||(n=performance.now(),!h&&(h=requestAnimationFrame(S)))}export{t as createFrameSampler};';
+  const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>{
+    const path=new URL(req.url).pathname;
+    return new Response(path.endsWith('/frames-known.js')?sampler:'export const frames=1;',{headers:{'content-type':'text/javascript',etag:'"chunk"'}});
+  }}),bridge=new ElementBridge(app.url.origin);
+  try{
+    const known=await fetch(bridge.origin+'/.exact/gen/build/frames-known.js');
+    expect(await known.text()).toBe(sampler.replace('{e?.','{globalThis.__exactDesignCanvas===!0||e?.'));
+    expect(known.headers.get('cache-control')).toBe('no-store');expect(known.headers.get('etag')).toBeNull();
+    const unknown=await fetch(bridge.origin+'/.exact/gen/build/frames-other.js');
+    expect(await unknown.text()).toBe('export const frames=1;');expect(unknown.headers.get('etag')).toBe('"chunk"');
+  }finally{bridge.server.stop(true);app.stop(true);}
+});
 test('tree commands are scoped to a frame and the plan it reported',async()=>{
   const bridge=new ElementBridge('http://127.0.0.1:1');
   const node={id:'node',identity:'[2,[]]',path:'root/0:button',parent:'',depth:0,label:'Save',tag:'button',site:2,instance:[]};
