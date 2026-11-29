@@ -529,14 +529,19 @@ test('a held zoom keeps preview textures within one and a half times the zoom',(
   expect(settleZoom(1,NaN,false)).toEqual({peak:1,settle:false});
 });
 
-test('previews report every tick but read their layer tree only after the page changes',async()=>{
-  let inspecting=false,reads=0,mutated!:Function;const posts:any[]=[],picks:any[]=[];
+test('previews read their layer tree only after the page changes and send it only when it changes',async()=>{
+  let inspecting=false,reads=0,mutated!:Function,held:number|null=null,forget=false;const posts:any[]=[],picks:any[]=[];
   const element:any={nodeType:1,isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
     closest:(selector:string)=>selector==='[data-site]'?element:null,checkVisibility:()=>true,getBoundingClientRect:()=>{reads++;return {left:0,top:0,width:100,height:40};},getAttribute:()=>null};
   const context:any={URL,crypto:{randomUUID:()=>'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{plan:'plan-1'},
     requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},setInterval(){},
-    fetch:async(url:string,init:any)=>{(url==='/__exact_design/tree'?posts:picks).push(JSON.parse(init.body));return {ok:true,json:async()=>({commands:[]})};},
-    EventSource:class{},PointerEvent:class{},getComputedStyle:()=>({display:'block'}),
+    // A helper that holds the last tree it was sent, and can forget it as a restart does.
+    fetch:async(url:string,init:any)=>{
+      const body=JSON.parse(init.body);(url==='/__exact_design/tree'?posts:picks).push(body);
+      if(url==='/__exact_design/tree'){if(forget){held=null;forget=false;}if(body.nodes)held=body.tree;}
+      return {ok:true,json:async()=>({commands:[],tree:body.tree===held?held:null})};
+    },
+    EventSource:class{constructor(){context.events=this;}},PointerEvent:class{},getComputedStyle:()=>({display:'block'}),
     MutationObserver:class{constructor(fn:Function){mutated=fn;}observe(){}},
     document:{head:{append(){}},body:{append(){}},documentElement:{},getElementById:()=>inspecting?{contains:()=>true}:null,elementsFromPoint:()=>[element],querySelectorAll:()=>[element],
       createElement:()=>({dataset:{},style:{},isConnected:false,setAttribute(){},remove(){}})}};
@@ -545,30 +550,64 @@ test('previews report every tick but read their layer tree only after the page c
   runInNewContext(script.replaceAll("import('/__dev/inspect.js')",'Promise.resolve({})')+'\nglobalThis.testClient={tick};',context);
   await new Promise(resolve=>setImmediate(resolve));
   const ticks=async(n:number)=>{for(let i=0;i<n;i++)await context.testClient.tick();};
-  // The first report reads the tree: the helper matches selections to this frame before inspection reaches it.
-  expect(posts.length).toBe(1);expect(posts[0]).toMatchObject({frame:'phone',inspecting:false,after:0});expect(posts[0].nodes.map((n:any)=>n.id)).toEqual(['root/0:button']);
-  // Each tick still reports, for liveness and commands, and repeats the tree without reading an element.
-  let read=reads;await ticks(3);expect(posts.length).toBe(4);expect(reads).toBe(read);expect(posts[3].nodes.length).toBe(1);
+  const sentTree=()=>posts.findLast((post:any)=>post.nodes);
+  // The first report reads and sends the tree: the helper matches selections to this frame before inspection reaches it.
+  expect(posts.length).toBe(1);expect(posts[0]).toMatchObject({frame:'phone',inspecting:false,after:0,tree:1});expect(posts[0].nodes.map((n:any)=>n.id)).toEqual(['root/0:button']);
+  // Until commands are pushed, each tick polls for them, without reading an element or resending the tree the helper holds.
+  let read=reads;await ticks(3);expect(posts.length).toBe(4);expect(reads).toBe(read);expect(posts.slice(1).some((post:any)=>post.nodes)).toBe(false);
   // Outside inspection a changed page is read at most every tenth report.
-  element.textContent='Send';mutated([{target:{nodeType:3,parentElement:element}}]);await ticks(6);expect(reads).toBe(read);expect(posts.at(-1).nodes[0].label).toBe('Save');
-  await ticks(1);expect(reads).toBeGreaterThan(read);expect(posts.at(-1).nodes[0].label).toBe('Send');
+  element.textContent='Send';mutated([{target:{nodeType:3,parentElement:element}}]);await ticks(6);expect(reads).toBe(read);expect(sentTree().nodes[0].label).toBe('Save');
+  await ticks(1);expect(reads).toBeGreaterThan(read);expect(posts.at(-1)).toMatchObject({tree:2});expect(posts.at(-1).nodes[0].label).toBe('Send');
   // A click as inspection begins finds the tree, and the next reports read again: the inspector's instance
   // table arrives after a pick without changing the page.
   inspecting=true;context.window.__exactDesignPick(10,10);await new Promise(resolve=>setImmediate(resolve));
   expect(picks).toMatchObject([{kind:'pick',id:'root/0:button',frame:'phone'}]);
   read=reads;for(let i=0;i<4;i++){await ticks(1);expect(reads).toBeGreaterThan(read);read=reads;}
-  expect(posts.at(-1)).toMatchObject({inspecting:true});
+  // A tree read again unchanged keeps its revision, so it is not sent again.
+  expect(posts.at(-1)).toMatchObject({inspecting:true,tree:2});expect(posts.at(-1).nodes).toBeUndefined();
   // After that a still page is not read, and the plan drawing is not the app's layers.
   await ticks(1);expect(reads).toBe(read);
   mutated([{target:{nodeType:1,closest:()=>({})}}]);await ticks(1);expect(reads).toBe(read);
-  // While inspected, a page change is read on the next tick.
+  // While inspected, a page change is read and sent on the next tick.
   element.textContent='Done';mutated([{target:{nodeType:3,parentElement:element}}]);await ticks(1);
-  expect(reads).toBeGreaterThan(read);expect(posts.at(-1).nodes[0].label).toBe('Done');
+  expect(reads).toBeGreaterThan(read);expect(posts.at(-1)).toMatchObject({tree:3});expect(posts.at(-1).nodes[0].label).toBe('Done');
   // Every fifth report reads a still page anyway, for changes that leave no mutation.
   read=reads;await ticks(4);expect(reads).toBe(read);
   await ticks(1);expect(reads).toBeGreaterThan(read);
-  // Ending inspection keeps the tree in the report.
-  inspecting=false;await ticks(1);expect(posts.at(-1)).toMatchObject({inspecting:false});expect(posts.at(-1).nodes.length).toBe(1);
+  // Ending inspection is reported; the helper still holds the tree.
+  inspecting=false;await ticks(1);expect(posts.at(-1)).toMatchObject({inspecting:false,tree:3});expect(posts.at(-1).nodes).toBeUndefined();
+  // Once commands are pushed, an unchanged page sends nothing until a heartbeat every third tick.
+  context.events.onopen();const count=posts.length;
+  await ticks(2);expect(posts.length).toBe(count);
+  await ticks(1);expect(posts.length).toBe(count+1);expect(posts.at(-1).nodes).toBeUndefined();
+  // A changed report goes out on the next tick.
+  context.location.pathname='/settings';await ticks(1);expect(posts.length).toBe(count+2);expect(posts.at(-1).routeUrl).toBe('/settings');
+  // A helper that lost the tree, as after a restart, asks for it and gets it at once.
+  forget=true;await ticks(3);expect(posts.length).toBe(count+4);
+  expect(posts.at(-2).nodes).toBeUndefined();expect(posts.at(-1)).toMatchObject({tree:3});expect(posts.at(-1).nodes[0].label).toBe('Done');
+  await ticks(2);expect(posts.length).toBe(count+4);
+});
+
+test('the helper keeps a held tree for reports that leave it out, and asks for one it lacks',async()=>{
+  const bridge=new ElementBridge('http://127.0.0.1:1');
+  const node={id:'node',identity:'[2,[]]',path:'root/0:button',parent:'',depth:0,label:'Save',tag:'button',site:2,instance:[]};
+  const post=async(extra:Record<string,unknown>)=>(await fetch(bridge.origin+'/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({frame:'phone',page:'page',build:'build',plan:'plan',inspecting:true,after:0,...extra})})).json();
+  try{
+    // Nothing is held yet, so a report without the tree registers nothing.
+    expect(await post({tree:1})).toEqual({commands:[],tree:null});expect(bridge.frames.has('phone')).toBe(false);
+    expect((await post({tree:1,nodes:[node]})).tree).toBe(1);
+    const seen=bridge.frames.get('phone')!.seen;await Bun.sleep(5);
+    // A heartbeat keeps the nodes and refreshes liveness.
+    expect((await post({tree:1,inspecting:false})).tree).toBe(1);
+    expect(bridge.frames.get('phone')).toMatchObject({inspecting:false,nodes:[node],tree:1});expect(bridge.frames.get('phone')!.seen).toBeGreaterThan(seen);
+    // Another revision, or the same revision from a reloaded page, needs the tree.
+    expect((await post({tree:2})).tree).toBeNull();
+    expect((await post({tree:1,page:'reloaded'})).tree).toBeNull();
+    expect(bridge.frames.get('phone')).toMatchObject({page:'page',tree:1});
+    // A revision must be an integer.
+    const response=await fetch(bridge.origin+'/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({frame:'phone',page:'page',build:'build',plan:'plan',inspecting:true,after:0,tree:'1',nodes:[node]})});
+    expect(response.status).toBe(400);
+  }finally{bridge.server.stop(true);}
 });
 
 test('a settled zoom-out restarts running preview animations',()=>{
