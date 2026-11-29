@@ -1,6 +1,6 @@
 // Browser-owned DOM work belongs in an Exact hatch, outside data sources.
 // The data runtime survives changes to the visible canvas and Preview frames.
-import {installCanvasNavigation} from './canvas-navigation.js';
+import {installCanvasNavigation,canvasFrame} from './canvas-navigation.js';
 import {installMenus} from './menus.js';
 import {installTooltips} from './tooltips.js';
 import {installNumberFields} from './number-fields.js';
@@ -24,6 +24,16 @@ const HOLD=`@keyframes ed-zoom-hold{from{transform:translateZ(0)}to{transform:tr
 // browser composites every frame for it. Previews drop the blurs and park those
 // animations. The gap between the bounds stops flicker at the edge.
 const LOW_DETAIL_BELOW=0.15,FULL_DETAIL_ABOVE=0.18;
+/** The detail level for a zoom at rest. During a zoom gesture the level stays as it was: switching it restyles a
+ *  whole preview, and crossing the threshold mid-gesture did that to every preview in one frame. */
+export function detailTier(low,zoom,moving){
+  if(moving||!Number.isFinite(zoom)||zoom<=0)return low;
+  return low?zoom<FULL_DETAIL_ABOVE:zoom<LOW_DETAIL_BELOW;
+}
+/** Which previews hear a zoom that changed while nothing else did. Plan view and regions size their lines and
+ *  labels by the zoom, so they follow each step. Other previews only keep it for the next plan or region, and
+ *  hear it once the zoom rests. */
+export const zoomAudience=(plan,moving)=>plan||!moving?'all':'regions';
 // An app's own running transform animation keeps the texture size it had at the largest zoom, so after zooming
 // out by this ratio the previews restart their animations and the browser draws them at the new size.
 const SETTLE='exact-design:preview-settle',SETTLE_RATIO=1.25;
@@ -66,13 +76,27 @@ class PreviewEngines {
     this.observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
     // Zoom is read from the frame scale Exact writes, and the effects and plan view settings
     // from the attributes Exact writes on this element, not kept as separate state.
-    this.lowDetail=false;this.sent={low:false,still:false,paused:false,plan:false,planBoxes:false,planText:false,zoom:1,scheme:''};
+    // `lowDetail` is the level for the zoom at rest. A level change reaches the previews one per frame, so
+    // `tiers` remembers what each preview last heard. `regions` holds the previews that show a region.
+    this.lowDetail=false;this.tiers=new WeakMap();this.spreading=0;this.regions=new Set();
+    this.sent={flat:false,still:false,plan:false,planBoxes:false,planText:false,zoom:1,scheme:''};this.stepped=1;
     this.peak=NaN;this.raster=NaN;this.lastZoom=NaN;this.holdTimer=0;this.releasing=false;
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
     this.zoom=new MutationObserver(()=>this.zoomChanged());
     this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
 
-    this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`))this.detail(e.target);};
+    // A preview that loads or reloads starts at the current level, without waiting for its turn.
+    this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`)){this.regions.delete(e.target);this.tiers.set(e.target,this.lowDetail);this.detail(e.target);}};
+    // Each preview reports its region, drawn from the studio's relay or from its own pointer while editing.
+    this.region=e=>{
+      if(e.data?.kind!=='exact-design:canvas'||e.data.op!=='region')return;
+      const frame=canvasFrame(this.root,e);if(!frame)return;
+      if(!e.data.region){this.regions.delete(frame);return;}
+      for(const other of this.regions)if(!other.isConnected)this.regions.delete(other);
+      // A region begun during a zoom gesture needs the zoom of this step, not of the last rest.
+      if(!this.regions.has(frame)){this.regions.add(frame);if(this.stepped!==this.sent.zoom)this.detail(frame,this.stepped);}
+    };
+    addEventListener('message',this.region);
     // Alt-hover distances: keys reach the studio, not the previews, while the studio has focus.
     // Option held for 0.1 steps in a field is not a measuring gesture; a release always clears.
     this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
@@ -97,23 +121,47 @@ class PreviewEngines {
   }
   zoomChanged(){
     const zoom=parseFloat(this.root.querySelector(FRAME)?.style.scale);
-    if(Number.isFinite(zoom))this.lowDetail=this.lowDetail?zoom<FULL_DETAIL_ABOVE:zoom<LOW_DETAIL_BELOW;
     if(Number.isFinite(zoom)&&zoom!==this.lastZoom){const known=Number.isFinite(this.lastZoom);this.lastZoom=zoom;if(known)this.hold(zoom);}
-    const settled=settleZoom(this.peak,zoom,!!this.holdTimer);this.peak=settled.peak;
+    // The hold timer runs from the first zoom step until the zoom has rested, and calls back here when it ends.
+    const moving=!!this.holdTimer;
+    this.lowDetail=detailTier(this.lowDetail,zoom,moving);
+    const settled=settleZoom(this.peak,zoom,moving);this.peak=settled.peak;
     if(settled.settle)for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:SETTLE},'*');
     // Preview effects: hidden blur drops backdrop filters at every zoom, hidden animations hold still.
-    const still=this.root.dataset.previewAnimations==='off',low=this.root.dataset.previewBlur==='off'||this.lowDetail;
+    const still=this.root.dataset.previewAnimations==='off',flat=this.root.dataset.previewBlur==='off';
     // Plan view and regions keep their lines and labels at screen size, so previews also get the zoom.
     const plan=this.root.dataset.planView==='on',scale=Number.isFinite(zoom)&&zoom>0?zoom:this.sent.zoom;
     // The studio's own theme pins this page; the screens' theme is pinned inside each canvas preview.
     const studioTheme=this.root.dataset.studioTheme,pinned=studioTheme==='light'||studioTheme==='dark'?studioTheme:'';
     pinScheme(document,pinned);
     const screen=this.root.dataset.screenTheme,scheme=screen==='light'||screen==='dark'?screen:'';
-    // Low detail also parks looping animations where they are; each continues from there above the threshold.
-    const next={low,still,paused:this.lowDetail,plan,planBoxes:this.root.dataset.planBoxes==='on',planText:this.root.dataset.planText==='on',zoom:scale,scheme};
-    if(Object.keys(next).every(key=>next[key]===this.sent[key]))return;
-    this.sent=next;
-    for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))this.detail(frame);
+    const next={flat,still,plan,planBoxes:this.root.dataset.planBoxes==='on',planText:this.root.dataset.planText==='on',scheme};
+    // A setting reaches every preview at once. So does the zoom, where every preview draws with it or it rests.
+    if(Object.keys(next).some(key=>next[key]!==this.sent[key])||(scale!==this.sent.zoom&&zoomAudience(plan,moving)==='all')){
+      this.sent={...next,zoom:scale};this.stepped=scale;
+      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))this.detail(frame);
+    }else if(scale!==this.stepped){
+      // Other style changes arrive between zoom steps; a step is relayed once.
+      this.stepped=scale;
+      for(const frame of this.regions){if(frame.isConnected)this.detail(frame,scale);else this.regions.delete(frame);}
+    }
+    if(!moving)this.spread();
+  }
+  // A level change restyles a whole preview, so the previews switch one per frame, and only while the zoom rests.
+  // A gesture that begins meanwhile pauses the rest until it settles, at the level that then applies.
+  spread(){
+    if(this.spreading)return;
+    const step=()=>{
+      this.spreading=0;if(this.holdTimer)return;
+      let switched=false;
+      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`)){
+        // A preview that has heard nothing shows full detail.
+        if((this.tiers.get(frame)??false)===this.lowDetail)continue;
+        if(switched){this.spreading=requestAnimationFrame(step);return;}
+        this.tiers.set(frame,this.lowDetail);this.detail(frame);switched=true;
+      }
+    };
+    step();
   }
   // Each zoom step extends the hold. Entering it draws the previews once at the current zoom.
   hold(zoom){
@@ -128,8 +176,13 @@ class PreviewEngines {
     this.releasing=true;this.holdStyle.remove();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{this.releasing=false;if(this.holdTimer)document.head.append(this.holdStyle);}));
   }
-  detail(frame){frame.contentWindow?.postMessage({kind:DETAIL,...this.sent},'*');}
-  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.observer.disconnect();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();for(const frame of this.frames.values())frame.remove();this.frames.clear();}
+  detail(frame,zoom=this.sent.zoom){
+    if(!this.tiers.has(frame))this.tiers.set(frame,this.lowDetail);
+    const low=this.tiers.get(frame),{flat,...sent}=this.sent;
+    // Low detail drops backdrop filters and parks looping animations; hidden blur drops the filters at every zoom.
+    frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low},'*');
+  }
+  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.observer.disconnect();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();for(const frame of this.frames.values())frame.remove();this.frames.clear();}
 }
 export function element(context){
   if(context.hatch==='preview-engines'&&!hosts.has(context.element))hosts.set(context.element,new PreviewEngines(context.element));

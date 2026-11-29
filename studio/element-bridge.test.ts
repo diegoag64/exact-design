@@ -2,7 +2,7 @@ import {scopePreviewIdentity} from '../tools/preview-identity';
 import {test,expect} from 'bun:test';
 import {selectionPan} from './modules/web/canvas-navigation.js';
 import {installPlanRegions} from './modules/web/plan-regions.js';
-import {heldRaster,oversized,settleZoom} from './modules/web/index.js';
+import {heldRaster,oversized,settleZoom,detailTier,zoomAudience} from './modules/web/index.js';
 import {ElementBridge,bridgeFor,stopElementBridges} from '../tools/element-bridge';
 import {DesignSession} from '../tools/design-session';
 import {readFileSync} from 'node:fs';
@@ -541,6 +541,17 @@ test('a held zoom keeps preview textures within one and a half times the zoom',(
   expect(settleZoom(1,0.9,false)).toEqual({peak:1,settle:false});
   expect(settleZoom(1,0.8,false)).toEqual({peak:0.8,settle:true});
   expect(settleZoom(1,NaN,false)).toEqual({peak:1,settle:false});
+});
+test('the detail level changes only at rest, with a gap between its bounds; the zoom reaches who draws with it',()=>{
+  // Full detail holds down to 15% and returns above 18%.
+  expect(detailTier(false,0.16,false)).toBe(false);expect(detailTier(false,0.149,false)).toBe(true);
+  expect(detailTier(true,0.17,false)).toBe(true);expect(detailTier(true,0.18,false)).toBe(false);
+  // A gesture crossing either bound keeps the level it began with, and an unknown zoom changes nothing.
+  expect(detailTier(false,0.05,true)).toBe(false);expect(detailTier(true,1,true)).toBe(true);
+  expect(detailTier(true,NaN,false)).toBe(true);expect(detailTier(false,0,false)).toBe(false);
+  // Plan view follows every zoom step. Otherwise only previews with a region do, and the rest hear the resting zoom.
+  expect(zoomAudience(true,true)).toBe('all');expect(zoomAudience(true,false)).toBe('all');
+  expect(zoomAudience(false,true)).toBe('regions');expect(zoomAudience(false,false)).toBe('all');
 });
 
 test('previews read their layer tree only after the page changes and send it only when it changes',async()=>{
