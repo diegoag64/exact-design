@@ -56,8 +56,14 @@ export function designPreview(){
     if(at!==sequence)return;
     const text=rules.join('\n');if(text!==last){sheet.textContent=text;last=text;}
   }
-  let plan=globalThis.exact?.plan;
-  const timer=setInterval(()=>{if(plan!==globalThis.exact?.plan){plan=globalThis.exact?.plan;void render().catch(()=>{});}},100);
-  addEventListener('pagehide',()=>{clearInterval(timer);observer.disconnect();});
-  return {apply:values=>{patches=values;return render();}};
+  // A rebuilt plan changes which patches apply, so the preview renders again when it changes. Only drafts need
+  // that, so the check runs only while there are patches: with 50 previews and no drafts, polling all the time
+  // was 500 timer callbacks a second.
+  let plan=globalThis.exact?.plan,timer=0;
+  function watch(){
+    if(patches.length&&!timer){plan=globalThis.exact?.plan;timer=setInterval(()=>{if(plan!==globalThis.exact?.plan){plan=globalThis.exact?.plan;void render().catch(()=>{});}},100);}
+    else if(!patches.length&&timer){clearInterval(timer);timer=0;}
+  }
+  addEventListener('pagehide',()=>{clearInterval(timer);timer=0;observer.disconnect();});
+  return {apply:values=>{patches=values;watch();return render();}};
 }

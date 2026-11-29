@@ -792,3 +792,28 @@ test('a full frame table evicts frames left by closed pages, but never live ones
     expect((await post('new~view-2')).status).toBe(429);
   }finally{bridge.server.stop(true);}
 });
+
+test('draft previews watch for a rebuilt plan only while they have patches',async()=>{
+  const saved={document:globalThis.document,MutationObserver:globalThis.MutationObserver,setInterval:globalThis.setInterval,clearInterval:globalThis.clearInterval,addEventListener:globalThis.addEventListener,CSS:(globalThis as any).CSS,exact:(globalThis as any).exact};
+  const timers=new Map<number,Function>();let serial=0;
+  const sheet:any={dataset:{},textContent:''};
+  Object.assign(globalThis,{
+    document:{head:{append(){}},body:{},getElementById:()=>null,querySelectorAll:()=>[],createElement:(tag:string)=>tag==='style'?sheet:{style:{value:'',setProperty(_:string,v:string){this.value=v;},getPropertyValue(){return this.value;}}}},
+    MutationObserver:class{observe(){}disconnect(){}},
+    setInterval:(fn:Function)=>{timers.set(++serial,fn);return serial;},clearInterval:(id:number)=>{timers.delete(id);},
+    addEventListener(){},CSS:{supports:()=>true},exact:{plan:'plan-1'},
+  });
+  try{
+    const {designPreview}=await import('../tools/design-preview-client.js');
+    const preview=designPreview();
+    // Without drafts nothing polls.
+    expect(timers.size).toBe(0);
+    // A draft for the next plan waits for it, then renders once it arrives.
+    await preview.apply([{property:'color',value:'#fff',plan:'plan-2',site:3}]);
+    expect(timers.size).toBe(1);expect(sheet.textContent).toBe('');
+    (globalThis as any).exact.plan='plan-2';[...timers.values()][0]();await new Promise(resolve=>setImmediate(resolve));
+    expect(sheet.textContent).toBe('#exact-root [data-site="3"]{color:#fff!important}');
+    // Discarding the drafts stops the check.
+    await preview.apply([]);expect(timers.size).toBe(0);expect(sheet.textContent).toBe('');
+  }finally{Object.assign(globalThis,saved);}
+});
