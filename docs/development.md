@@ -126,6 +126,23 @@ The pinned SDK starts a frame sampler on every development page (`host/web/frame
 
 The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations at every zoom reduced idle work without improving navigation timings, and it changes what a readable preview shows, so previews keep their animations at normal zoom. Below the low-detail zoom (15%) the decision is narrower: looping animations are parked, because their motion is not visible at that size and one running animation makes the browser composite every frame. With nothing animating, the compositor reuses its tiles while the canvas is still. Animations that end by themselves are left to finish.
 
+These idle and zoom changes were measured against `063d905` on 2026-11-29: Ember previews in headless Chromium at 1280×800 and device scale 2, on an 8-core Mac at load averages of 2–6, six alternating trials for each cell. CPU is process CPU time as a percentage of one core, which a busy machine does not stretch the way wall-clock timings are. Each value is the median before → after.
+
+| Measure | 30 previews | 50 previews |
+| --- | --- | --- |
+| Idle at fit zoom, all processes | 105% → 15% | 177% → 24% |
+| Idle at fit zoom, renderer | 41% → 8% | 75% → 15% |
+| Idle at fit zoom, GPU process | 49% → 0.1% | 80% → 0.1% |
+| Idle at 100% with one preview in view, all processes | 64% → 48% | 79% → 64% |
+| Uploads at idle | 3.5 MB/s → 15 kB/s | 5.8 MB/s → 28 kB/s |
+| Time until the loading veil clears | 2.8 s → 2.5 s | 4.8 s → 3.4 s |
+| Longest frame while zooming across 15% | 67 ms → 17 ms | 83 ms → 17 ms |
+| Pan at fit zoom, frames over 20 ms of 240 | 0 → 0 | 7 → 2 |
+| Pan at fit zoom, all processes | 86% → 69% | 119% → 85% |
+| Memory at the end of a trial, all processes | 1.6 GB → 1.5 GB | 1.9 GB → 1.8 GB |
+
+What remains at idle is timer work: each preview checks `exact.plan` every 100ms (`design-preview-client.js`), runs its 400ms report tick, and posts a report every 1.2 seconds. With 50 previews that is about 600 timer callbacks and 44 requests a second. At 100% the preview in view also runs its own animations. A pan step still costs the main thread about as much as before, and memory did not change. Loading takes about 7 CPU-seconds across the browser's processes for 30 previews and 10 for 50 before the veil clears, down from 8 and 13.
+
 ## Native iOS previews
 
 The **Native preview** drawer shows screenshots of the app's native build running in the iOS Simulator. While it is open, the studio asks the helper for one frame per connected screen with a route, on the drawer's device and appearance; the frame id is the screen id. The canvas never shows native frames, and `loadWorkspace` turns native frames saved by earlier builds into fixed-height web frames. The studio helper (`tools/discovery-server.ts`) owns the pipeline in `tools/native-previews.ts`; under the test launchers (`EXACT_DESIGN_TEST=1`) it serves the canned states in `tools/native-fixture.ts` instead, so no Xcode is needed for `test:ui` or `verify`. `nativeDevices` in `studio/devices.ts` names each native device's CoreSimulator device type; these devices are not viewport presets.
