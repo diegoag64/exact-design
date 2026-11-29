@@ -70,7 +70,9 @@ function createProjectState(clients,post){
       const entries=packet.entries.filter(e=>Array.isArray(e)&&e.length===3&&typeof e[0]==='string'&&e[0].length<=512&&typeof e[1]==='string'&&e[1].length<=8192).filter(e=>!packet.seed||!state.has(e[0])||state.get(e[0])[1]!==e[1]);
       for(const entry of entries)state.set(entry[0],entry);
       while(state.size>500)state.delete(state.keys().next().value);
-      for(const view of views())emit(view,{event:'state',entries,ack:view===client?packet.seq:undefined});
+      // A joining view's seed usually adds nothing: the shared state already holds every slot. Other views
+      // then have nothing to apply, so only the sender hears, for its acknowledgement.
+      for(const view of views())if(entries.length||view===client)emit(view,{event:'state',entries,ack:view===client?packet.seq:undefined});
       return true;
     }
     if(packet.op==='project:ask'&&client.project.role==='view'){

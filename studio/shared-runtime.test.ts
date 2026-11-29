@@ -1,5 +1,6 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {sharedRuntime,sharedBundle,sharedRuntimeChunk,quietFrameSampler} from '../tools/shared-runtime';
 const source=readFileSync(new URL('../tools/project-state-hub.js',import.meta.url),'utf8');
 function fixture(){
@@ -36,6 +37,82 @@ test('late view seeds cannot overwrite shared edits; slot shapes gate new defaul
   const c=f.join('tablet');expect(f.messages.filter(m=>m.client==='tablet'&&m.event==='state').at(-1).entries[0][2]).toBe('Sunday');
   f.send(c,{op:'state',entries:[['query','"n"',2]],seed:true,seq:2});
   expect(f.messages.filter(m=>m.client==='phone'&&m.event==='state').at(-1).entries).toEqual([['query','"n"',2]]);
+});
+test('a seed that adds nothing is acknowledged to its sender and not broadcast',()=>{
+  const f=fixture(),a=f.join('phone'),b=f.join('tablet'),c=f.join('desktop');
+  const states=(id:string)=>f.messages.filter(m=>m.client===id&&m.event==='state');
+  // Each join answers the joining view alone, with the current state, even when that is empty.
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([1,1,1]);
+  f.send(a,{op:'state',entries:[['query','"s"','']],seed:true,seq:1});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([2,2,2]);expect(states('phone').at(-1).ack).toBe(1);
+  // The other views already hold the slot: only the sender hears, and its acknowledgement keeps its order.
+  f.send(b,{op:'state',entries:[['query','"s"','']],seed:true,seq:1});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([2,3,2]);
+  expect(states('tablet').at(-1)).toMatchObject({entries:[],ack:1});
+  // An edit still reaches every view, and a later joiner receives it.
+  f.send(c,{op:'state',entries:[['query','"s"','Sunday']],seq:2});
+  expect([a,b,c].map(v=>states(v.id).at(-1).entries)).toEqual(Array(3).fill([['query','"s"','Sunday']]));
+  expect([a,b,c].map(v=>states(v.id).at(-1).ack)).toEqual([undefined,undefined,2]);
+  f.join('late');expect(states('late')[0].entries).toEqual([['query','"s"','Sunday']]);
+  // A packet with no valid entries is acknowledged the same way.
+  f.send(a,{op:'state',entries:[['query',7,'x']],seq:2});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([4,4,3]);expect(states('phone').at(-1)).toMatchObject({entries:[],ack:2});
+  // Authority stays with the first view throughout.
+  expect(f.messages.filter(m=>m.event==='authority'&&m.value).map(m=>m.client)).toEqual(['phone']);
+});
+test('a shared preview joins on signals, without polling, and commits only state it can write',()=>{
+  const script=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
+  const sent:any[]=[],commits:string[]=[],timers=new Map<number,{fn:Function,ms:number}>(),writes:any[]=[];
+  let listener!:(packet:any)=>void,timerId=0;
+  const After:Function[]=[];
+  const runtime={After,commit(fn:Function,label:string){commits.push(label);fn();for(const hook of [...After])hook();},conforms:()=>true,W:(slot:any,value:any)=>{slot.n.value=value;writes.push([slot.n.devName,value]);},Store:{},Resources:[]};
+  const slot=(name:string,value:any)=>{const read:any=()=>read.n.value;read.n={devName:name,devType:'s',t:'s',value};return read;};
+  const context:any={URL,location:{pathname:'/'},document:{baseURI:'http://localhost/.exact/gen/build/'},addEventListener(){},
+    setTimeout:(fn:Function,ms:number)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:(id:number)=>{timers.delete(id);},
+    __exactDesignHub:{available:true,send:(packet:any)=>sent.push(packet),listen:(fn:any)=>{listener=fn;}}};
+  context.window=context;runInNewContext(script,context);
+  const run=(ms:number)=>{const due=[...timers].filter(([,t])=>t.ms===ms);for(const [id,t]of due){timers.delete(id);t.fn();}return due.length;};
+  context.__exactDesignInstallRuntime(runtime,{ts(){}});
+  expect(sent).toEqual([{op:'project:hello',role:'view',version:'/.exact/gen/build/'}]);
+  // Waiting costs one slow fallback timer, not a 1ms poll.
+  expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  // The hub answers before the app has mounted: the join waits for the mount.
+  listener({event:'state',entries:[]});
+  expect(sent.length).toBe(1);expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  // The app mounts with a commit; Exact assigns its state when that commit returns.
+  runtime.commit(()=>{},'mount');context.exact={state:[[slot('query','')]]};
+  expect([...timers.values()].map(t=>t.ms)).toEqual([0]);expect(run(0)).toBe(1);
+  expect(sent.at(-1)).toEqual({op:'project:state',entries:[['query','"s"','']],seq:1,seed:true});
+  expect(timers.size).toBe(0);expect(commits).toEqual(['mount']);
+  // An acknowledgement and an empty packet write nothing, so they commit nothing.
+  listener({event:'state',entries:[],ack:1});listener({event:'state',entries:[]});
+  expect(commits).toEqual(['mount']);expect(timers.size).toBe(0);
+  listener({event:'state',entries:[['query','"s"','Sunday'],['missing','"s"','x']]});
+  expect(commits).toEqual(['mount','shared preview state']);expect(writes).toEqual([['query','Sunday']]);
+  // Later commits no longer look for the mount.
+  runtime.commit(()=>{},'edit');expect(timers.size).toBe(0);
+});
+test('a shared preview that mounts without a commit still joins, and state queued before it applies once',()=>{
+  const script=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
+  const sent:any[]=[],commits:string[]=[],timers=new Map<number,{fn:Function,ms:number}>(),writes:any[]=[];
+  let listener!:(packet:any)=>void,timerId=0;
+  const After:Function[]=[];
+  const runtime={After,commit(fn:Function,label:string){commits.push(label);fn();for(const hook of [...After])hook();},conforms:()=>true,W:(slot:any,value:any)=>{slot.n.value=value;writes.push([slot.n.devName,value]);},Store:{},Resources:[]};
+  const slot=(name:string,value:any)=>{const read:any=()=>read.n.value;read.n={devName:name,devType:'s',t:'s',value};return read;};
+  const context:any={URL,location:{pathname:'/'},document:{baseURI:'http://localhost/.exact/gen/build/'},addEventListener(){},
+    setTimeout:(fn:Function,ms:number)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:(id:number)=>{timers.delete(id);},
+    __exactDesignHub:{available:true,send:(packet:any)=>sent.push(packet),listen:(fn:any)=>{listener=fn;}}};
+  context.window=context;runInNewContext(script,context);
+  context.__exactDesignInstallRuntime(runtime,{ts(){}});
+  context.exact={state:[[slot('query','')]]};
+  // Mounted but not yet answered: the fallback keeps waiting, and the hub's answer starts sharing at once.
+  for(const [id,t]of [...timers]){timers.delete(id);t.fn();}
+  expect(sent.length).toBe(1);expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  listener({event:'authority',value:true});
+  listener({event:'state',entries:[['query','"s"','Sunday']]});
+  expect(writes).toEqual([['query','Sunday']]);expect(timers.size).toBe(0);
+  expect(commits).toEqual(['shared preview state','shared preview mounted']);
+  expect(sent.at(-1)).toMatchObject({op:'project:state',seed:true,seq:1});
 });
 test('closing a visible screen keeps data authority; losing the engine never replays a mutation',()=>{
   const f=fixture(),a=f.join('phone'),b=f.join('tablet'),engine=f.join('engine','engine');
