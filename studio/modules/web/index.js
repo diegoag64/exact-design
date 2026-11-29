@@ -20,7 +20,9 @@ const PAINT=`${FRAME}{will-change:auto!important;transform:translateZ(0)}[data-r
 // rested for HOLD_MS, when Chrome draws the previews at the zoom they rest at.
 const HOLD=`@keyframes ed-zoom-hold{from{transform:translateZ(0)}to{transform:translateZ(1px)}}${FRAME}{animation:ed-zoom-hold 1s linear infinite}`,HOLD_MS=200,HOLD_RATIO=1.5;
 // Below this zoom a backdrop blur spans a few screen pixels, but the GPU still
-// re-renders it each frame. The gap between the bounds stops flicker at the edge.
+// re-renders it each frame, and a looping animation moves a pixel or two while the
+// browser composites every frame for it. Previews drop the blurs and park those
+// animations. The gap between the bounds stops flicker at the edge.
 const LOW_DETAIL_BELOW=0.15,FULL_DETAIL_ABOVE=0.18;
 // An app's own running transform animation keeps the texture size it had at the largest zoom, so after zooming
 // out by this ratio the previews restart their animations and the browser draws them at the new size.
@@ -64,7 +66,7 @@ class PreviewEngines {
     this.observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
     // Zoom is read from the frame scale Exact writes, and the effects and plan view settings
     // from the attributes Exact writes on this element, not kept as separate state.
-    this.lowDetail=false;this.sent={low:false,still:false,plan:false,planBoxes:false,planText:false,zoom:1,scheme:''};
+    this.lowDetail=false;this.sent={low:false,still:false,paused:false,plan:false,planBoxes:false,planText:false,zoom:1,scheme:''};
     this.peak=NaN;this.raster=NaN;this.lastZoom=NaN;this.holdTimer=0;this.releasing=false;
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
     this.zoom=new MutationObserver(()=>this.zoomChanged());
@@ -107,7 +109,8 @@ class PreviewEngines {
     const studioTheme=this.root.dataset.studioTheme,pinned=studioTheme==='light'||studioTheme==='dark'?studioTheme:'';
     pinScheme(document,pinned);
     const screen=this.root.dataset.screenTheme,scheme=screen==='light'||screen==='dark'?screen:'';
-    const next={low,still,plan,planBoxes:this.root.dataset.planBoxes==='on',planText:this.root.dataset.planText==='on',zoom:scale,scheme};
+    // Low detail also parks looping animations where they are; each continues from there above the threshold.
+    const next={low,still,paused:this.lowDetail,plan,planBoxes:this.root.dataset.planBoxes==='on',planText:this.root.dataset.planText==='on',zoom:scale,scheme};
     if(Object.keys(next).every(key=>next[key]===this.sent[key]))return;
     this.sent=next;
     for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))this.detail(frame);

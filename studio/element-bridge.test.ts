@@ -646,6 +646,39 @@ test('a settled zoom-out restarts running preview animations',()=>{
   animations[0].playState='running';preview.message({source:parentWindow,data:settle});expect(log.length).toBe(3);
 });
 
+test('low detail parks looping preview animations and resumes them where they were',()=>{
+  const script=readFileSync(new URL('../tools/canvas-input-client.js',import.meta.url),'utf8');
+  const handlers:Record<string,Function>={},parentWindow={},log:string[]=[],timers:Function[]=[];
+  const animation=(name:string,playState:string,endTime:number)=>({playState,effect:{getComputedTiming:()=>({endTime})},pause(){this.playState='paused';log.push(name+' pause');},play(){this.playState='running';log.push(name+' play');}});
+  const drift=animation('drift','running',Infinity),rise=animation('rise','running',700),stopped=animation('stopped','paused',Infinity);
+  const animations=[drift,rise,stopped];
+  const start=(href:string,into:Record<string,Function>)=>runInNewContext(script,{URL,location:{href},window:{},parent:parentWindow,document:{getElementById:()=>null,head:{append(){}},createElement:()=>({remove(){}}),getAnimations:()=>animations},addEventListener:(name:string,fn:Function)=>{into[name]=fn;},setTimeout:(fn:Function)=>{timers.push(fn);},dispatchEvent(){}});
+  start('http://localhost/?__ed_canvas=1',handlers);
+  const full={kind:'exact-design:preview-detail',zoom:0.2,paused:false},low={...full,zoom:0.1,paused:true},settle={kind:'exact-design:preview-settle'};
+  // Only looping animations wait. An entry animation finishes, or its element would stay at its first frame.
+  handlers.message({source:parentWindow,data:low});expect(log).toEqual(['drift pause']);
+  handlers.message({source:parentWindow,data:low});expect(log).toEqual(['drift pause']);
+  // One that starts during the hold waits too.
+  const pulse=animation('pulse','running',Infinity);animations.push(pulse);
+  handlers.animationstart({});expect(log).toEqual(['drift pause','pulse pause']);
+  // Above the threshold they continue; an animation the app had paused itself stays paused.
+  handlers.message({source:parentWindow,data:full});expect(log.slice(2)).toEqual(['drift play','pulse play']);
+  expect(stopped.playState).toBe('paused');
+  handlers.animationstart({});expect(log.length).toBe(4);
+  // An animation the app ended during the hold is not started again.
+  handlers.message({source:parentWindow,data:low});drift.playState='idle';
+  handlers.message({source:parentWindow,data:full});expect(log.slice(4)).toEqual(['drift pause','pulse pause','pulse play']);
+  // Low detail that begins during a settle restart keeps its looping animations paused when the restart ends.
+  log.length=0;drift.playState='running';
+  handlers.message({source:parentWindow,data:settle});expect(log).toEqual(['drift pause','rise pause','pulse pause']);
+  handlers.message({source:parentWindow,data:low});timers.at(-1)!();
+  expect(log.slice(3)).toEqual(['rise play']);expect(drift.playState).toBe('paused');
+  handlers.message({source:parentWindow,data:full});expect(log.slice(4)).toEqual(['drift play','pulse play']);
+  // Full-screen Preview ignores the request.
+  const preview:Record<string,Function>={};start('http://localhost/?__ed_canvas=0',preview);log.length=0;
+  preview.message({source:parentWindow,data:low});expect(log).toEqual([]);
+});
+
 test('canvas plan loading applies the latest detail and stays lazy for off-only frames',async()=>{
   const script=readFileSync(new URL('../tools/canvas-input-client.js',import.meta.url),'utf8');
   const handlers:Record<string,Function>={},parentWindow={},calls:any[]=[],module={detail:(packet:any)=>calls.push(packet)};

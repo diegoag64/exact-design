@@ -38,6 +38,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 - While editing an app, Escape clears the selected element, from the canvas or the studio, and inspection continues. With nothing selected, Escape finishes editing. The inspector also has a **×** beside the selected element's name.
 
+- Below 15% zoom, canvas previews pause looping animations as well as dropping backdrop blur. Each animation waits at its current frame and continues from it once you zoom above 18%, so a zoomed-out canvas no longer keeps the GPU drawing every frame. Animations that end by themselves still finish, and full-screen Preview is unchanged.
+
 ### Fixed
 
 - Panning a canvas with many screens no longer turns part of the canvas white or drops elements from screens. The browser was asked to keep every moving preview at full display resolution, which at 32% zoom is ten times the pixels in view and exceeded its tile memory (about 800 MB against a 512 MB budget with 30 Ember previews; now about 150 MB). Previews are drawn for the zoom the canvas rests at, so text is sharp above 100% instead of blurred, and zooming out no longer keeps zoomed-in textures. A zoom gesture keeps its textures between steps of one and a half times, and animated backgrounds are redrawn at the new size once the zoom settles.

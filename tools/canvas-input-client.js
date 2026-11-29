@@ -80,6 +80,27 @@ const detailStyles={
   still:'*,*::before,*::after{animation:none!important}',
 };
 const detail={};
+// Low detail also parks looping animations. While one runs, the browser composites every frame, for motion
+// of a pixel or two at that size. Each waits at its current frame and continues from there, so nothing
+// snaps to a resting style. Animations that end by themselves keep running: an entry animation paused at
+// its first frame would leave its element hidden.
+let parked=false;const waiting=new Set();
+const endless=a=>{try{return a.effect?.getComputedTiming().endTime===Infinity;}catch{return false;}};
+function parkEndless(){
+  if(typeof document.getAnimations!=='function')return;
+  for(const a of waiting)if(a.playState!=='paused')waiting.delete(a);
+  for(const a of document.getAnimations())if(a.playState==='running'&&endless(a)){a.pause();waiting.add(a);}
+}
+function park(on){
+  if(on===parked)return;
+  parked=on;
+  if(on){parkEndless();return;}
+  // Only the animations this hold paused continue; one the app paused or ended stays as the app left it.
+  for(const a of waiting)if(a.playState==='paused')a.play();
+  waiting.clear();
+}
+// An animation that starts during the hold, after a navigation or a reload, waits too.
+addEventListener('animationstart',()=>{if(parked)parkEndless();},true);
 // A running transform animation keeps its layer at the texture size of the largest zoom it has seen.
 // Once the camera rests at a smaller zoom the studio asks for a restart: the animations hold for a few
 // frames, which ends them for the compositor, and resume from the same point at the new size.
@@ -88,7 +109,11 @@ function restartAnimations(){
   if(holding||typeof document.getAnimations!=='function')return;
   const running=document.getAnimations().filter(a=>a.playState==='running');if(!running.length)return;
   holding=true;for(const a of running)a.pause();
-  setTimeout(()=>{holding=false;for(const a of running)if(a.playState==='paused')a.play();},80);
+  setTimeout(()=>{
+    holding=false;
+    // Low detail may have begun meanwhile: its looping animations stay paused and wait for it to end.
+    for(const a of running)if(a.playState==='paused'){if(parked&&endless(a))waiting.add(a);else a.play();}
+  },80);
 }
 addEventListener('message',e=>{
   if(!canvasMode||e.source!==parent)return;
@@ -108,6 +133,7 @@ addEventListener('message',e=>{
     if(e.data[key]&&!detail[key]){detail[key]=document.createElement('style');detail[key].textContent=css;(document.head??document.documentElement).append(detail[key]);}
     else if(!e.data[key]&&detail[key]){detail[key].remove();detail[key]=null;}
   }
+  park(e.data.paused===true);
 });
 
 addEventListener('wheel',e=>{

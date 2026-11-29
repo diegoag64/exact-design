@@ -54,16 +54,30 @@ test('offscreen layer selections pan the camera without scrolling or resizing th
       await zoomBy(target/await frameScale());
       await page.waitForFunction(target=>Math.abs(parseFloat(document.querySelector('#canvas-stage > [data-testid^="frame-"]').style.scale)-target)<0.0001,target);
     };
-    await probe('blur(4px)');
+    // Below 15% looping animations also wait at their current frame, and continue from it above 18%.
+    const loop=(expected:string)=>Promise.all(previewFrames.map(preview=>preview.waitForFunction(expected=>{
+      let el=document.getElementById('loop-probe');
+      if(!el){
+        const keyframes=document.createElement('style');keyframes.textContent='@keyframes probe-loop{to{opacity:.5}}@keyframes probe-once{to{margin-left:1px}}';document.head.append(keyframes);
+        el=document.createElement('div');el.id='loop-probe';el.style.animation='probe-loop 1s linear infinite,probe-once 600s linear';document.body.append(el);
+      }
+      // An animation that ends by itself keeps running, so an entry animation never stops at its first frame.
+      const [looping,once]=el.getAnimations();
+      // A pause applies with the next frame; from then on the value holds.
+      return looping?.playState===expected&&!(expected==='paused'&&looping.pending)&&once?.playState==='running';
+    },expected,{polling:50,timeout:3000})));
+    await probe('blur(4px)');await loop('running');
     // Multiplicative steps can overshoot 15%, depending on the fitted starting scale.
     await zoomTo(0.16);
-    await probe('blur(4px)');
+    await probe('blur(4px)');await loop('running');
     await zoomTo(0.14);
-    await probe('none');
+    await probe('none');await loop('paused');
+    const held=()=>Promise.all(previewFrames.map(preview=>preview.evaluate(()=>getComputedStyle(document.getElementById('loop-probe')!).opacity)));
+    const parkedAt=await held();await page.waitForTimeout(150);expect(await held()).toEqual(parkedAt);
     await zoomTo(0.17);
-    await probe('none');
-    await zoomTo(0.19);await probe('blur(4px)');
-    await zoomTo(0.16);await probe('blur(4px)');
+    await probe('none');await loop('paused');
+    await zoomTo(0.19);await probe('blur(4px)');await loop('running');
+    await zoomTo(0.16);await probe('blur(4px)');await loop('running');
     await page.getByRole('button',{name:'Fit all screens',exact:true}).click();await probe('blur(4px)');
     // Preview effects hide blurs at every zoom and CSS animations, each on its own.
     const motion=(expected:string)=>Promise.all(previewFrames.map(preview=>preview.waitForFunction(expected=>{
