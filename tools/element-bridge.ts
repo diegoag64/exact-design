@@ -1,14 +1,14 @@
 import {scopePreviewIdentity} from './preview-identity';
 import {eventMessages} from './event-stream';
-import {sharedBundle,sharedRuntimeChunk} from './shared-runtime';
+import {sharedBundle,sharedRuntimeChunk,quietFrameSampler} from './shared-runtime';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {decodeSpacing} from '../studio/spacing';
 export type ElementNode={id:string;identity:string;path:string;parent:string;depth:number;label:string;kind?:string;tag:string;site:number;instance:unknown[]};
 /** Frames that reported recently. Frame ids are scoped to a studio page, so a reload leaves the old page's
- *  frames in the table until they expire; live frames report every 400ms. A frame without a time counts as live. */
+ *  frames in the table until they expire; live frames report at least every 1.2s. A frame without a time counts as live. */
 export function liveFrames(frames:Map<string,ElementFrame>){const now=Date.now();return [...frames.values()].filter(f=>f.seen===undefined||now-f.seen<5000);}
-export type ElementFrame={frame:string;page?:string;build:string;plan:string;generation?:string;inspecting:boolean;nodes:ElementNode[];seen:number;contentHeight?:number;viewportHeight?:number;fullHeight?:boolean;width?:number;url?:string;routeUrl?:string};
+export type ElementFrame={frame:string;page?:string;build:string;plan:string;generation?:string;inspecting:boolean;nodes:ElementNode[];tree?:number;seen:number;contentHeight?:number;viewportHeight?:number;fullHeight?:boolean;width?:number;url?:string;routeUrl?:string};
 const generationPath=/^\/\.exact\/gen\/[a-f0-9]{32}\/$/;
 const entryPath=/\/app(?:-[\w-]+)?\.js$/;
 const script=readFileSync(new URL('./element-bridge-client.js',import.meta.url),'utf8');
@@ -185,23 +185,27 @@ export class ElementBridge {
     }
     if(url.pathname==='/__exact_design/tree' && req.method==='POST'){
       const body=await req.json();
-      if(typeof body.frame!=='string'||body.frame.length>100||typeof body.build!=='string'||body.build.length>200||typeof body.plan!=='string'||body.plan.length>100||!Array.isArray(body.nodes)||body.nodes.length>600)return new Response(null,{status:400});
+      if(typeof body.frame!=='string'||body.frame.length>100||typeof body.build!=='string'||body.build.length>200||typeof body.plan!=='string'||body.plan.length>100||(body.nodes!==undefined&&(!Array.isArray(body.nodes)||body.nodes.length>600))||(body.tree!==undefined&&!Number.isSafeInteger(body.tree)))return new Response(null,{status:400});
+      const previous=this.frames.get(body.frame);
+      // A report leaves out a tree the helper already holds. After a restart, an expiry or a new page, the
+      // helper holds no tree for it and asks for it; the frame registers when the tree arrives.
+      const held=body.nodes===undefined&&body.tree!==undefined&&previous?.page===body.page&&previous.tree===body.tree;
+      if(body.nodes===undefined&&!held)return Response.json({commands:[],tree:null});
       for(const [key,frame]of this.frames)if(Date.now()-frame.seen>30000){this.frames.delete(key);this.commands.delete(key);}
-      // Frame ids are scoped to a studio page, so each reload registers new ones. Live frames report every 400ms;
+      // Frame ids are scoped to a studio page, so each reload registers new ones. Live frames report at least every 1.2s;
       // at capacity, make room by dropping the frame a closed page left behind longest ago.
       if(!this.frames.has(body.frame)&&this.frames.size>=200){
         const stalest=[...this.frames.values()].reduce((a,b)=>b.seen<a.seen?b:a);
         if(Date.now()-stalest.seen<5000)return new Response(null,{status:429});
         this.frames.delete(stalest.frame);this.commands.delete(stalest.frame);
       }
-      const nodes=body.nodes.filter((n:any)=>n&&typeof n.id==='string'&&n.id.length<2048&&typeof n.identity==='string'&&n.identity.length<2048&&typeof n.path==='string'&&n.path.length<4096&&typeof n.parent==='string'&&n.parent.length<2048&&typeof n.label==='string'&&n.label.length<=120&&typeof n.tag==='string'&&n.tag.length<40&&Number.isSafeInteger(n.depth)&&n.depth>=0&&n.depth<1000&&Number.isSafeInteger(n.site)&&Array.isArray(n.instance));
-      const previous=this.frames.get(body.frame);
-      const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,generation:typeof body.generation==='string'&&generationPath.test(body.generation)?body.generation:undefined,inspecting:body.inspecting===true,nodes,seen:Date.now()};
+      const nodes=held?previous!.nodes:body.nodes.filter((n:any)=>n&&typeof n.id==='string'&&n.id.length<2048&&typeof n.identity==='string'&&n.identity.length<2048&&typeof n.path==='string'&&n.path.length<4096&&typeof n.parent==='string'&&n.parent.length<2048&&typeof n.label==='string'&&n.label.length<=120&&typeof n.tag==='string'&&n.tag.length<40&&Number.isSafeInteger(n.depth)&&n.depth>=0&&n.depth<1000&&Number.isSafeInteger(n.site)&&Array.isArray(n.instance));
+      const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,generation:typeof body.generation==='string'&&generationPath.test(body.generation)?body.generation:undefined,inspecting:body.inspecting===true,nodes,tree:body.tree,seen:Date.now()};
       this.frames.set(body.frame,frame);
       this.size(frame,{...body,height:body.contentHeight});
       this.syncHover();
       if(previous?.page!==frame.page||previous?.plan!==frame.plan||previous?.inspecting!==frame.inspecting)for(const listener of this.feedback)listener(frame,{kind:'ready'});
-      return Response.json({commands:(this.commands.get(body.frame)||[]).filter(c=>c.seq>Number(body.after))});
+      return Response.json({commands:(this.commands.get(body.frame)||[]).filter(c=>c.seq>Number(body.after)),tree:frame.tree??null});
     }
     if(url.pathname.startsWith('/__exact_design/')||url.pathname.startsWith('/__forma')||url.pathname.startsWith('/__tamber'))return new Response(null,{status:404});
     const target=new URL(url.pathname+url.search,this.target);for(const key of [...target.searchParams.keys()])if(key.startsWith('__ed_'))target.searchParams.delete(key);
@@ -247,6 +251,12 @@ export class ElementBridge {
       }
       if(/\/(?:rt|mount)-[\w-]+\.js$/.test(url.pathname)&&response.ok){
         const source=await response.text(),adapted=sharedRuntimeChunk(source);
+        if(adapted){out.delete('etag');out.set('cache-control','no-store');}
+        return new Response(adapted??source,{status:response.status,headers:out});
+      }
+      if(/\/frames-[\w-]+\.js$/.test(url.pathname)&&response.ok){
+        // Chunk requests carry no `__ed_` parameters, so the adapted sampler asks the page whether it is a canvas preview.
+        const source=await response.text(),adapted=quietFrameSampler(source);
         if(adapted){out.delete('etag');out.set('cache-control','no-store');}
         return new Response(adapted??source,{status:response.status,headers:out});
       }

@@ -355,6 +355,33 @@ test('plan view draws previews as line plans, regions measure from the canvas an
       await page.getByTestId('canvas-stage').focus();await page.keyboard.press('Escape');
       await page.getByRole('button',{name:'Edit app design',exact:true}).waitFor({timeout:3000});
     }
+    // With plan view off, previews hear the zoom once it rests. One that shows a region follows every step of
+    // the gesture, so its lines and labels stay at screen size while the zoom changes.
+    const shown=await iframe.boundingBox();
+    await page.mouse.move(shown.x+shown.width/2,shown.y+shown.height/2);
+    await page.getByTestId('canvas-stage').focus();await page.keyboard.press('Alt+KeyA');await copyButton.waitFor({timeout:5000});
+    await frame.evaluate(()=>{
+      const seen=(window as any).regionStrokes=new Set<number>();
+      const read=()=>{for(const outline of document.querySelectorAll('#ed-plan rect[fill="none"][stroke="var(--accent)"]'))seen.add(Number(outline.getAttribute('stroke-width')));};
+      read();new MutationObserver(read).observe(document.getElementById('ed-plan')!,{subtree:true,childList:true,attributes:true});
+    });
+    // The zoom is anchored on the screen, so it stays in view: a preview scrolled out of the canvas stops drawing.
+    const steps:number[]=await page.evaluate(async at=>{
+      const canvas=document.querySelector('[aria-label="Design canvas"]')!,zooms:number[]=[];
+      // Steps closer together than the 200ms the zoom takes to rest.
+      for(let i=0;i<6;i++){
+        canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,clientX:at.x,clientY:at.y,deltaY:(1-0.9)/0.005}));
+        await new Promise(done=>setTimeout(done,60));
+        zooms.push(parseFloat((document.querySelector('#canvas-stage > [data-testid^="frame-"]') as HTMLElement).style.scale));
+      }
+      return zooms;
+    },{x:shown.x+shown.width/2,y:shown.y+shown.height/2});
+    expect(new Set(steps).size).toBe(6);
+    await frame.waitForFunction(zoom=>[...(window as any).regionStrokes].some((width:number)=>Math.abs(width*zoom/1.5-1)<1e-3),steps.at(-1)!,{polling:50,timeout:5000});
+    const strokes:number[]=await frame.evaluate(()=>[...(window as any).regionStrokes]);
+    // The region's outline is 1.5 screen pixels at each zoom it heard; the steps before the last arrive only mid-gesture.
+    expect(steps.slice(0,-1).filter(zoom=>strokes.some(width=>Math.abs(width*zoom/1.5-1)<1e-3)).length).toBeGreaterThanOrEqual(2);
+    await page.getByTestId('canvas-stage').focus();await page.keyboard.press('Escape');await copyButton.waitFor({state:'detached',timeout:3000});
     expect(errors).toEqual([]);
   }finally{
     await page?.context().close();await suite?.browser.close();helper.stop(true);stopElementBridges();

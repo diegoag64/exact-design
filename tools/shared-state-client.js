@@ -29,6 +29,8 @@
     function apply(entries,ack){
       if(!ready){initial.push(...entries);return;}
       if(ack)for(const [name,seq]of unacknowledged)if(seq<=ack)unacknowledged.delete(name);
+      // An acknowledgement or an empty join reply writes nothing, so it needs no commit.
+      if(!entries.length)return;
       const live=new Map(slots().map(slot=>[slot.n.devName,slot]));
       receiving=true;
       try{
@@ -63,7 +65,7 @@
         window.__exactDesignAuthority=packet.value;
         if(ready&&packet.value)runtime.commit(()=>{},'shared preview authority');return;
       }
-      if(packet.event==='state'){joined=true;apply(packet.entries,packet.ack);}
+      if(packet.event==='state'){joined=true;apply(packet.entries,packet.ack);if(!ready)mounted();}
       if(packet.event==='invalidate'){
         if(!ready)return;
         runtime.commit(()=>{for(const resource of runtime.Resources)if(!data.reserved?.[resource.source])runtime.R(resource);},'shared preview data changed');
@@ -80,8 +82,16 @@
       const id=String(++serial);pending.set(id,{resolve,reject});send({op:'ask',id,source,args,target,mutation});
     })});
     send({op:'hello',role:'view',version});
+    // Sharing begins once the app has mounted and the hub has answered the hello. Both are signalled, by the hub's
+    // first state packet and by the commit the app mounts with; Exact assigns `exact.state` after that commit
+    // returns, so the check runs in a task of its own. The slow timer only covers a mount that commits nothing.
+    let watch=0;
+    const settled=()=>{if(!ready){clearTimeout(watch);watch=setTimeout(mounted,0);}};
     function mounted(){
-      if(!globalThis.exact?.state||!joined){setTimeout(mounted,1);return;}
+      clearTimeout(watch);watch=0;
+      if(ready)return;
+      if(!globalThis.exact?.state||!joined){watch=setTimeout(mounted,50);return;}
+      const hook=runtime.After.indexOf(settled);if(hook>=0)runtime.After.splice(hook,1);
       for(const slot of slots())baseline.set(slot.n.devName,JSON.stringify(slot()));
       ready=true;apply(initial);initial=[];
       // Seed only slots absent from the shared state, retaining current filters
@@ -91,7 +101,7 @@
       runtime.After.push(publish);
       if(window.__exactDesignAuthority)runtime.commit(()=>{},'shared preview mounted');
     }
-    setTimeout(mounted,1);
+    runtime.After.push(settled);mounted();
     addEventListener('pagehide',()=>{for(const request of pending.values())request.reject(new Error('Preview closed.'));pending.clear();},{once:true});
   };
 })();

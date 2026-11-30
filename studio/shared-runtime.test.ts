@@ -1,6 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
-import {sharedRuntime,sharedBundle,sharedRuntimeChunk} from '../tools/shared-runtime';
+import {runInNewContext} from 'node:vm';
+import {sharedRuntime,sharedBundle,sharedRuntimeChunk,quietFrameSampler} from '../tools/shared-runtime';
 const source=readFileSync(new URL('../tools/project-state-hub.js',import.meta.url),'utf8');
 function fixture(){
   const clients=new Map(),messages:any[]=[];
@@ -36,6 +37,82 @@ test('late view seeds cannot overwrite shared edits; slot shapes gate new defaul
   const c=f.join('tablet');expect(f.messages.filter(m=>m.client==='tablet'&&m.event==='state').at(-1).entries[0][2]).toBe('Sunday');
   f.send(c,{op:'state',entries:[['query','"n"',2]],seed:true,seq:2});
   expect(f.messages.filter(m=>m.client==='phone'&&m.event==='state').at(-1).entries).toEqual([['query','"n"',2]]);
+});
+test('a seed that adds nothing is acknowledged to its sender and not broadcast',()=>{
+  const f=fixture(),a=f.join('phone'),b=f.join('tablet'),c=f.join('desktop');
+  const states=(id:string)=>f.messages.filter(m=>m.client===id&&m.event==='state');
+  // Each join answers the joining view alone, with the current state, even when that is empty.
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([1,1,1]);
+  f.send(a,{op:'state',entries:[['query','"s"','']],seed:true,seq:1});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([2,2,2]);expect(states('phone').at(-1).ack).toBe(1);
+  // The other views already hold the slot: only the sender hears, and its acknowledgement keeps its order.
+  f.send(b,{op:'state',entries:[['query','"s"','']],seed:true,seq:1});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([2,3,2]);
+  expect(states('tablet').at(-1)).toMatchObject({entries:[],ack:1});
+  // An edit still reaches every view, and a later joiner receives it.
+  f.send(c,{op:'state',entries:[['query','"s"','Sunday']],seq:2});
+  expect([a,b,c].map(v=>states(v.id).at(-1).entries)).toEqual(Array(3).fill([['query','"s"','Sunday']]));
+  expect([a,b,c].map(v=>states(v.id).at(-1).ack)).toEqual([undefined,undefined,2]);
+  f.join('late');expect(states('late')[0].entries).toEqual([['query','"s"','Sunday']]);
+  // A packet with no valid entries is acknowledged the same way.
+  f.send(a,{op:'state',entries:[['query',7,'x']],seq:2});
+  expect([a,b,c].map(v=>states(v.id).length)).toEqual([4,4,3]);expect(states('phone').at(-1)).toMatchObject({entries:[],ack:2});
+  // Authority stays with the first view throughout.
+  expect(f.messages.filter(m=>m.event==='authority'&&m.value).map(m=>m.client)).toEqual(['phone']);
+});
+test('a shared preview joins on signals, without polling, and commits only state it can write',()=>{
+  const script=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
+  const sent:any[]=[],commits:string[]=[],timers=new Map<number,{fn:Function,ms:number}>(),writes:any[]=[];
+  let listener!:(packet:any)=>void,timerId=0;
+  const After:Function[]=[];
+  const runtime={After,commit(fn:Function,label:string){commits.push(label);fn();for(const hook of [...After])hook();},conforms:()=>true,W:(slot:any,value:any)=>{slot.n.value=value;writes.push([slot.n.devName,value]);},Store:{},Resources:[]};
+  const slot=(name:string,value:any)=>{const read:any=()=>read.n.value;read.n={devName:name,devType:'s',t:'s',value};return read;};
+  const context:any={URL,location:{pathname:'/'},document:{baseURI:'http://localhost/.exact/gen/build/'},addEventListener(){},
+    setTimeout:(fn:Function,ms:number)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:(id:number)=>{timers.delete(id);},
+    __exactDesignHub:{available:true,send:(packet:any)=>sent.push(packet),listen:(fn:any)=>{listener=fn;}}};
+  context.window=context;runInNewContext(script,context);
+  const run=(ms:number)=>{const due=[...timers].filter(([,t])=>t.ms===ms);for(const [id,t]of due){timers.delete(id);t.fn();}return due.length;};
+  context.__exactDesignInstallRuntime(runtime,{ts(){}});
+  expect(sent).toEqual([{op:'project:hello',role:'view',version:'/.exact/gen/build/'}]);
+  // Waiting costs one slow fallback timer, not a 1ms poll.
+  expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  // The hub answers before the app has mounted: the join waits for the mount.
+  listener({event:'state',entries:[]});
+  expect(sent.length).toBe(1);expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  // The app mounts with a commit; Exact assigns its state when that commit returns.
+  runtime.commit(()=>{},'mount');context.exact={state:[[slot('query','')]]};
+  expect([...timers.values()].map(t=>t.ms)).toEqual([0]);expect(run(0)).toBe(1);
+  expect(sent.at(-1)).toEqual({op:'project:state',entries:[['query','"s"','']],seq:1,seed:true});
+  expect(timers.size).toBe(0);expect(commits).toEqual(['mount']);
+  // An acknowledgement and an empty packet write nothing, so they commit nothing.
+  listener({event:'state',entries:[],ack:1});listener({event:'state',entries:[]});
+  expect(commits).toEqual(['mount']);expect(timers.size).toBe(0);
+  listener({event:'state',entries:[['query','"s"','Sunday'],['missing','"s"','x']]});
+  expect(commits).toEqual(['mount','shared preview state']);expect(writes).toEqual([['query','Sunday']]);
+  // Later commits no longer look for the mount.
+  runtime.commit(()=>{},'edit');expect(timers.size).toBe(0);
+});
+test('a shared preview that mounts without a commit still joins, and state queued before it applies once',()=>{
+  const script=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
+  const sent:any[]=[],commits:string[]=[],timers=new Map<number,{fn:Function,ms:number}>(),writes:any[]=[];
+  let listener!:(packet:any)=>void,timerId=0;
+  const After:Function[]=[];
+  const runtime={After,commit(fn:Function,label:string){commits.push(label);fn();for(const hook of [...After])hook();},conforms:()=>true,W:(slot:any,value:any)=>{slot.n.value=value;writes.push([slot.n.devName,value]);},Store:{},Resources:[]};
+  const slot=(name:string,value:any)=>{const read:any=()=>read.n.value;read.n={devName:name,devType:'s',t:'s',value};return read;};
+  const context:any={URL,location:{pathname:'/'},document:{baseURI:'http://localhost/.exact/gen/build/'},addEventListener(){},
+    setTimeout:(fn:Function,ms:number)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:(id:number)=>{timers.delete(id);},
+    __exactDesignHub:{available:true,send:(packet:any)=>sent.push(packet),listen:(fn:any)=>{listener=fn;}}};
+  context.window=context;runInNewContext(script,context);
+  context.__exactDesignInstallRuntime(runtime,{ts(){}});
+  context.exact={state:[[slot('query','')]]};
+  // Mounted but not yet answered: the fallback keeps waiting, and the hub's answer starts sharing at once.
+  for(const [id,t]of [...timers]){timers.delete(id);t.fn();}
+  expect(sent.length).toBe(1);expect([...timers.values()].map(t=>t.ms)).toEqual([50]);
+  listener({event:'authority',value:true});
+  listener({event:'state',entries:[['query','"s"','Sunday']]});
+  expect(writes).toEqual([['query','Sunday']]);expect(timers.size).toBe(0);
+  expect(commits).toEqual(['shared preview state','shared preview mounted']);
+  expect(sent.at(-1)).toMatchObject({op:'project:state',seed:true,seq:1});
 });
 test('closing a visible screen keeps data authority; losing the engine never replays a mutation',()=>{
   const f=fixture(),a=f.join('phone'),b=f.join('tablet'),engine=f.join('engine','engine');
@@ -94,4 +171,36 @@ test('a replacement engine hydrates prior reads before accepting queued writes',
   f.send(view,{op:'ask',id:'write',source:'edit',args:[],mutation:true});const replacement=f.join('replacement','engine');
   expect(f.executions().at(-1).source).toBe('notes');f.reply(replacement,['saved']);
   expect(f.executions().at(-1).source).toBe('edit');f.reply(replacement,true);
+});
+
+// The pinned SDK's frame sampler, as its minified `frames-*.js` chunk shapes the loop: an activity hook starts a
+// requestAnimationFrame loop that continues while an animation runs.
+const sampler='function t({log:n}){let h=0,_=-1/0,c={segments:0},g=null,u,f;let x=()=>document.getAnimations?.().some(e=>e.playState===`running`);function S(e){if(h=0,g=e,document.visibilityState!==`visible`||performance.now()-_>500&&!x())return C();h=requestAnimationFrame(S)}function C(){cancelAnimationFrame(h),h=0,g=null}function w(e){e?.exactFlowCapture||(_=performance.now(),!h&&document.visibilityState===`visible`&&(c.segments++,g=null,u=1/0,f=[],h=requestAnimationFrame(S)))}addEventListener(`keydown`,e=>{e.exactFlowCapture||e.altKey&&n(`trace`)},!0);return w(),{activity:w,lifetime:c}}export{t as createFrameSampler};';
+test('canvas previews never start the development frame sampler; other pages keep it',()=>{
+  const adapted=quietFrameSampler(sampler)!;
+  expect(adapted).not.toBeNull();
+  const start=(source:string,canvas:boolean|undefined)=>{
+    let frames=0,reads=0;const queue:Function[]=[];
+    const create=new Function('globalThis','document','performance','requestAnimationFrame','cancelAnimationFrame','addEventListener',source.replace('export{t as createFrameSampler};','return t;'))(
+      {__exactDesignCanvas:canvas},{visibilityState:'visible',getAnimations:()=>{reads++;return [{playState:'running'}];}},{now:()=>1e6},(fn:Function)=>{frames++;queue.push(fn);return frames;},()=>{},()=>{});
+    const made=create({log:()=>{}});
+    // An endless animation keeps the unadapted loop alive for as long as frames arrive.
+    for(let i=0;i<5&&queue.length;i++)queue.shift()!(i*16);
+    made.activity();
+    return {frames,reads,segments:made.lifetime.segments};
+  };
+  expect(start(sampler,true).frames).toBeGreaterThan(5);
+  expect(start(adapted,true)).toEqual({frames:0,reads:0,segments:0});
+  // Full-screen Preview (`__ed_canvas=0`) and pages without the canvas client sample as the SDK wrote it.
+  expect(start(adapted,false)).toEqual(start(sampler,false));
+  expect(start(adapted,undefined)).toEqual(start(sampler,undefined));
+  expect(start(adapted,false).frames).toBeGreaterThan(5);
+});
+test('unknown or ambiguous frame sampler chunks are served unchanged',()=>{
+  expect(quietFrameSampler('export const frames=1;')).toBeNull();
+  // The SDK's readable source, a renamed hook body, a second hook, and an already adapted chunk all fail closed.
+  expect(quietFrameSampler('export function createFrameSampler(){function activity(event){if(event?.exactFlowCapture)return;raf=requestAnimationFrame(tick);}}')).toBeNull();
+  expect(quietFrameSampler(sampler.replace('h=requestAnimationFrame(S)))}','h=schedule(S)))}'))).toBeNull();
+  expect(quietFrameSampler(sampler+sampler)).toBeNull();
+  expect(quietFrameSampler(quietFrameSampler(sampler)!)).toBeNull();
 });

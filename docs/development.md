@@ -122,7 +122,26 @@ The decoration renderer in `studio/render.ts` caches the current serialized scen
 
 Frame intervals do not show texture cost. To see it, record a `disabled-by-default-memory-infra` trace, request a detailed memory dump (`Tracing.requestMemoryDump`), and sum the renderer's `cc/tile_memory` allocators about seven seconds after the camera rests, when the compositor has dropped pooled tiles. In a `cc` trace, `LayerTreeHostImpl::CalculateRenderPasses` reports `missing tiles` for each drawn frame, and `DidPrepareTiles` reports the tile budget (`hard_memory_limit_in_bytes`, 512 MB on desktop) and `did_oom_on_last_assign`. Measure after zooming in and back out as well as on a fresh load: a preview's texture scale depends on the zooms it has passed through.
 
-The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations reduced idle work without improving navigation timings, so previews retain their normal animation behavior.
+The pinned SDK starts a frame sampler on every development page (`host/web/frames.js`). Its `requestAnimationFrame` loop continues while an animation runs and calls `document.getAnimations()` on each frame, which forces a style pass, so an app with a looping animation kept every canvas preview's main thread working. The preview proxy adapts the served `frames-*.js` chunk (`quietFrameSampler` in `tools/shared-runtime.ts`): where `canvas-input-client.js` has set `__exactDesignCanvas`, the sampler's activity hook does nothing and the loop never starts. Chunk requests carry no `__ed_` parameters, so the page answers at run time. Full-screen Preview keeps its sampler, and a chunk that does not match the pinned shape is served unchanged. Check the adapter after each SDK upgrade.
+
+The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations at every zoom reduced idle work without improving navigation timings, and it changes what a readable preview shows, so previews keep their animations at normal zoom. Below the low-detail zoom (15%) the decision is narrower: looping animations are parked, because their motion is not visible at that size and one running animation makes the browser composite every frame. With nothing animating, the compositor reuses its tiles while the canvas is still. Animations that end by themselves are left to finish.
+
+These idle and zoom changes were measured against `063d905` on 2026-11-29: Ember previews in headless Chromium at 1280×800 and device scale 2, on an 8-core Mac at load averages of 2–6, six alternating trials for each cell. CPU is process CPU time as a percentage of one core, which a busy machine does not stretch the way wall-clock timings are. Each value is the median before → after.
+
+| Measure | 30 previews | 50 previews |
+| --- | --- | --- |
+| Idle at fit zoom, all processes | 105% → 15% | 177% → 24% |
+| Idle at fit zoom, renderer | 41% → 8% | 75% → 15% |
+| Idle at fit zoom, GPU process | 49% → 0.1% | 80% → 0.1% |
+| Idle at 100% with one preview in view, all processes | 64% → 48% | 79% → 64% |
+| Uploads at idle | 3.5 MB/s → 15 kB/s | 5.8 MB/s → 28 kB/s |
+| Time until the loading veil clears | 2.8 s → 2.5 s | 4.8 s → 3.4 s |
+| Longest frame while zooming across 15% | 67 ms → 17 ms | 83 ms → 17 ms |
+| Pan at fit zoom, frames over 20 ms of 240 | 0 → 0 | 7 → 2 |
+| Pan at fit zoom, all processes | 86% → 69% | 119% → 85% |
+| Memory at the end of a trial, all processes | 1.6 GB → 1.5 GB | 1.9 GB → 1.8 GB |
+
+What remains at idle is timer work: each preview checks `exact.plan` every 100ms (`design-preview-client.js`), runs its 400ms report tick, and posts a report every 1.2 seconds. With 50 previews that is about 600 timer callbacks and 44 requests a second. At 100% the preview in view also runs its own animations. A pan step still costs the main thread about as much as before, and memory did not change. Loading takes about 7 CPU-seconds across the browser's processes for 30 previews and 10 for 50 before the veil clears, down from 8 and 13.
 
 ## Native iOS previews
 

@@ -90,8 +90,11 @@ function presentElement(el,css){
 // the helper to match a selection to this frame. While inspected, every RESCAN reports it is read anyway,
 // for changes that leave no mutation, such as an image or a font arriving. Reports are counted, not
 // timed: they keep the helper's five-second liveness whatever clock drives the page.
-const RESCAN=5,IDLE=10,SETTLE=4;
-let stale=true,quiet=0,settling=0,read=false,inspected=false,rows=[],rowsText='[]';
+// Each tick takes a report, but sends it only when it differs from the last one the helper accepted, and
+// sends the tree only when the helper does not hold its revision. An unchanged page sends a small report
+// every HEARTBEAT ticks (1.2s), for liveness. With 30 previews, resending every tree every 400ms uploaded 3.3 MB/s.
+const RESCAN=5,IDLE=10,SETTLE=4,HEARTBEAT=3;
+let stale=true,quiet=0,settling=0,read=false,inspected=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
 // Exact's inspector loads its instance table on the first selection, which changes each row's identity
 // without changing the page, and the helper waits 1.5s for a tree that matches a selection. So a pick, a
 // selection and the start of inspection are each followed by SETTLE reports that read the tree again.
@@ -123,7 +126,7 @@ function scan(){
   }
   return list;
 }
-function readTree(){stale=false;quiet=0;read=true;rows=scan();rowsText=JSON.stringify(rows);}
+function readTree(){stale=false;quiet=0;read=true;rows=scan();const text=JSON.stringify(rows);if(text!==rowsText||!tree)tree++;rowsText=text;}
 // A hover or a click can arrive before the first report after inspection begins.
 function ready(){if(!rows.length&&document.getElementById('exact-inspect')){unsettle();readTree();}}
 function snapshot(){
@@ -189,14 +192,25 @@ async function tick(){
       // The instance table changes each row's identity without changing the page.
       if(inspector.prepareStudioInstances){await inspector.prepareStudioInstances();instancePlan=plan;stale=true;}
     }
-    // The tree's text is kept from its last read, so an unchanged report costs no serialization of 600 rows.
-    const body=JSON.stringify({...snapshot(),nodes:undefined,after:command}).slice(0,-1)+',"nodes":'+rowsText+'}';
-    const response=await fetch('/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body});
-    if(!response.ok)return;
-    const tasks=(await response.json()).commands||[];
-    if(hoverPending)void sendHover();
-    if(!pushed)for(const task of tasks)await deliver(task);
-  }catch{}finally{working=false;}
+    const report=JSON.stringify({...snapshot(),nodes:undefined,tree});
+    // Commands arrive by push; without it, every tick polls for them. A hover the helper refused retries now.
+    if(report===sent&&held===tree&&pushed&&!hoverPending&&++unsent<HEARTBEAT)return;
+    for(let attempt=0;attempt<2;attempt++){
+      // The tree's text is kept from its last read, so sending it costs no serialization of 600 rows.
+      const body=report.slice(0,-1)+',"after":'+command+(held===tree?'':',"nodes":'+rowsText)+'}';
+      const response=await fetch('/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body});
+      if(!response.ok){sent='';return;}
+      const result=await response.json();
+      held=result.tree??-1;
+      // A helper that restarted, or expired this frame, asks for the tree again.
+      if(held!==tree)continue;
+      sent=report;unsent=0;
+      if(hoverPending)void sendHover();
+      if(!pushed)for(const task of result.commands||[])await deliver(task);
+      return;
+    }
+    sent='';
+  }catch{sent='';}finally{working=false;}
 }
 setInterval(tick,400);void tick();
 import('/__exact_design/spacing-client.js').then(m=>{spacingObserver=m.observeSpacing(id=>nodes.get(id),feedback);spacingObserver.select(measurement.id,measurement.plan);}).catch(()=>{});
