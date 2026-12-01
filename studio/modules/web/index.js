@@ -82,8 +82,12 @@ class PreviewEngines {
     this.sent={flat:false,still:false,plan:false,planBoxes:false,planText:false,zoom:1,scheme:''};this.stepped=1;
     this.peak=NaN;this.raster=NaN;this.lastZoom=NaN;this.holdTimer=0;this.releasing=false;
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
-    this.zoom=new MutationObserver(()=>this.zoomChanged());
-    this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
+    // A frame the size filter parks holds its looping animations, and continues them when it is shown again.
+    this.zoom=new MutationObserver(records=>{
+      for(const record of records)if(record.attributeName==='data-parked'){const frame=record.target.querySelector?.('iframe');if(frame)this.detail(frame);}
+      this.zoomChanged();
+    });
+    this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-parked','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
 
     // A preview that loads or reloads starts at the current level, without waiting for its turn.
     this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`)){this.regions.delete(e.target);this.tiers.set(e.target,this.lowDetail);this.detail(e.target);}};
@@ -178,9 +182,10 @@ class PreviewEngines {
   }
   detail(frame,zoom=this.sent.zoom){
     if(!this.tiers.has(frame))this.tiers.set(frame,this.lowDetail);
-    const low=this.tiers.get(frame),{flat,...sent}=this.sent;
+    const low=this.tiers.get(frame),{flat,...sent}=this.sent,parked=frame.closest?.('[data-parked]')?.dataset.parked==='on';
     // Low detail drops backdrop filters and parks looping animations; hidden blur drops the filters at every zoom.
-    frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low},'*');
+    // A frame the size filter parks is not drawn, so its looping animations wait too.
+    frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low||parked},'*');
   }
   close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.observer.disconnect();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();for(const frame of this.frames.values())frame.remove();this.frames.clear();}
 }

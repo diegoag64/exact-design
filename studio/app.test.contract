@@ -1290,8 +1290,13 @@ test "the size filter shows one device kind on the canvas and in the screens lis
   expect state doc.groups.0.hidden == false
   expect tree has "frame-view-2"
   expect tree has "frame-view-5"
-  expect tree missing "frame-view-3"
-  expect tree missing "frame-view-4"
+  // The other sizes were drawn, so they stay loaded, parked out of sight.
+  expect state doc.views.1.id == "view-3"
+  expect state doc.views.1.hidden == true
+  expect state doc.views.1.parked == true
+  expect state doc.views.0.parked == false
+  expect tree has "frame-view-3"
+  expect tree has "frame-view-4"
   expect tree has "view-view-2"
   expect tree missing "view-view-4"
   tap "filter-desktop"
@@ -1299,15 +1304,25 @@ test "the size filter shows one device kind on the canvas and in the screens lis
   expect state doc.filter == "desktop"
   expect state doc.active == "view-4"
   expect tree has "frame-view-4"
-  expect tree missing "frame-view-2"
+  expect state doc.views.0.parked == true
+  expect state doc.views.2.parked == false
+  // A reload loads only the shown size.
   reload
   clock data
   expect state doc.filter == "desktop"
+  expect state doc.views.0.parked == false
   expect tree missing "frame-view-2"
+  tap "filter-phone"
+  clock data
+  expect state doc.views.2.parked == true
+  tap "filter-desktop"
+  clock data
+  // The eye unloads a frame, parked or shown.
   tap "visibility-screen-2"
   clock data
   expect state doc.groups.0.hidden == true
   expect tree missing "frame-view-4"
+  expect tree missing "frame-view-2"
   tap "undo"
   clock data
   expect state doc.filter == "desktop"
@@ -1338,7 +1353,8 @@ test "the size filter appears with a second device kind and ends when a new size
   expect state doc.active == "view-2"
   expect state doc.canUndo == true
   expect tree has "frame-view-2"
-  expect tree missing "frame-view-1"
+  expect state doc.views.0.id == "view-1"
+  expect state doc.views.0.parked == true
   tap "add-viewport"
   tap "variant-desktop"
   clock data

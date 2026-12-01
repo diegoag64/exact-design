@@ -458,3 +458,14 @@ test('showing a screen under a filter shows its matching viewports',()=>{
   // Hiding the screen hides every size, as it does without a filter.
   e.setHidden(today.id,true);e.setFilter('');expect(e.shownFrames.some(v=>v.screenId===today.id)).toBe(false);
 });
+test('only the size filter marks a viewport as filtered; hidden viewports and screens are not',()=>{
+  const e=ember(),[today,welcome]=e.document.screens,of=(screen:{id:string},name:string)=>e.document.views.find(v=>v.screenId===screen.id&&v.name===name)!;
+  expect(e.isFiltered(of(today,'Tablet').id)).toBe(false);
+  e.setHidden(of(today,'Desktop').id,true);e.setHidden(welcome.id,true);e.setFilter('phone');
+  expect(e.isFiltered(of(today,'Tablet').id)).toBe(true);
+  expect(e.isFiltered(of(today,'Phone').id)).toBe(false);
+  // The eye already keeps these off the canvas, with or without the filter.
+  expect(e.isFiltered(of(today,'Desktop').id)).toBe(false);
+  expect(e.isFiltered(of(welcome,'Tablet').id)).toBe(false);
+  expect(e.isFiltered('missing')).toBe(false);
+});

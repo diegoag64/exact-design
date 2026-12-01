@@ -47,8 +47,14 @@ function framePreview(source:string,id:string,height:number,auto:boolean,canvas:
   }
   return url.href;
 }
+// Viewports this page has drawn. One the size filter then hides stays on the canvas, parked: loaded but not
+// drawn. Choosing its size again shows it at once; loading every preview of a size together starts as many
+// apps in the same moment, and their entry animations stutter. Hiding with the eye, or reloading, unloads.
+const drawn=new Set<string>();
 const snapshot = () => {
   const document = editor.document,frames=editor.frames,shown=editor.shownFrames,bounds=shown.length?shown:frames;
+  for(const id of drawn)if(!editor.isFiltered(id))drawn.delete(id);
+  for(const view of shown)drawn.add(view.id);
   const screens = new Map(document.screens.map(screen => [screen.id, {...screen, source:screenSource(screen,document.project)}]));
   const targets = editor.selected === editor.active ? snapTargets(editor.frame, shown) : {x: [], y: []};
   return {
@@ -73,7 +79,7 @@ const snapshot = () => {
       const screen = screens.get(view.screenId)!;
       const previewSource=framePreview(screen.source,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true,view.listRows??5);
       const {heightMode,hidden:_,listRows,...geometry}=view;
-      return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, previewSource, layers: screen.source ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id)};
+      return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, previewSource, layers: screen.source ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id), parked: drawn.has(view.id)&&editor.isFiltered(view.id)};
     }),
     previewHeight:editor.view.height,
     previewSource:framePreview(editor.source,'preview-'+editor.active,editor.view.height,false,false),

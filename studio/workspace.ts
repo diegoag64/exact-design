@@ -103,6 +103,8 @@ export class WorkspaceEditor {
   /** Frames drawn on the canvas: a viewport is shown when neither it nor its screen is hidden and the size filter includes it. */
   get shownFrames(){return this.frames.filter(v=>this.isShown(v.id));}
   isShown(viewId: string){const v=this.document.views.find(v=>v.id===viewId);return !!v&&!v.hidden&&this.matches(v)&&!this.document.screens.find(s=>s.id===v.screenId)?.hidden;}
+  /** True when only the size filter keeps a viewport off the canvas: neither it nor its screen is hidden. */
+  isFiltered(viewId: string){const v=this.document.views.find(v=>v.id===viewId);return !!v&&!v.hidden&&!this.matches(v)&&!this.document.screens.find(s=>s.id===v.screenId)?.hidden;}
   /** True when the size filter includes a viewport; every viewport matches while it is off. */
   matches(v: {width: number}){return !this.document.filter||kindOfWidth(v.width)===this.document.filter;}
   /** Show only the viewports of one device kind, or all of them with ''. A kind no viewport has is refused.
