@@ -615,6 +615,42 @@ test('previews read their layer tree only after the page changes and send it onl
   await ticks(2);expect(posts.length).toBe(count+4);
 });
 
+test('feedback for the app plan waits for a report that carries it',async()=>{
+  let helper:string|null=null,down=false;const log:string[]=[];
+  const element:any={nodeType:1,isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
+    closest:(selector:string)=>selector==='[data-site]'?element:null,checkVisibility:()=>true,getBoundingClientRect:()=>({left:0,top:0,width:100,height:40}),getAttribute:()=>null};
+  // The app has not started when the preview script first reports, so that report has no plan.
+  const context:any={URL,crypto:{randomUUID:()=>'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{},
+    requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},setInterval(){},
+    // A helper that refuses feedback for a plan other than the frame's last report, as the bridge does.
+    fetch:async(url:string,init:any)=>{
+      const body=JSON.parse(init.body);
+      if(url==='/__exact_design/tree'){
+        if(down)return {ok:false,json:async()=>({})};
+        helper=body.plan;log.push('tree:'+body.plan);return {ok:true,json:async()=>({commands:[],tree:body.tree})};
+      }
+      const ok=body.plan===helper;log.push(`${body.kind}:${body.plan}:${ok?200:409}`);return {ok,json:async()=>({})};
+    },
+    EventSource:class{},PointerEvent:class{},getComputedStyle:()=>({display:'block'}),
+    document:{head:{append(){}},body:{append(){}},documentElement:{},getElementById:()=>({contains:()=>true}),elementsFromPoint:()=>[element],querySelectorAll:()=>[element],
+      createElement:()=>({dataset:{},style:{},isConnected:false,setAttribute(){},remove(){}})}};
+  const script=readFileSync(new URL('../tools/element-bridge-client.js',import.meta.url),'utf8');
+  runInNewContext(script.replaceAll("import('/__dev/inspect.js')",'Promise.resolve({})'),context);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  await settle();expect(log).toEqual(['tree:']);
+  // Once the app starts, feedback stamped with its plan sends the report first and is accepted.
+  context.exact.plan='plan-1';context.window.__exactDesignPick(10,10);await settle();
+  expect(log).toEqual(['tree:','tree:plan-1','pick:plan-1:200']);
+  // Feedback for the reported plan goes out without another report.
+  context.window.__exactDesignPick(10,10);await settle();
+  expect(log.slice(3)).toEqual(['pick:plan-1:200']);
+  // While no report gets through, feedback the helper would refuse is not sent.
+  down=true;context.exact.plan='plan-2';context.window.__exactDesignPick(10,10);await settle();
+  expect(log.length).toBe(4);
+  down=false;context.window.__exactDesignPick(10,10);await settle();
+  expect(log.slice(4)).toEqual(['tree:plan-2','pick:plan-2:200']);
+});
+
 test('the helper keeps a held tree for reports that leave it out, and asks for one it lacks',async()=>{
   const bridge=new ElementBridge('http://127.0.0.1:1');
   const node={id:'node',identity:'[2,[]]',path:'root/0:button',parent:'',depth:0,label:'Save',tag:'button',site:2,instance:[]};

@@ -1,7 +1,7 @@
 // Runs only in the local development proxy, never in the app's source.
 const frame=new URL(location.href).searchParams.get('__ed_frame')||'preview';
 const page=crypto.randomUUID();
-const nodes=new Map();let command=0,selectionCommand=0,working=false,pushed=false;
+const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
 let pageObserver;
 let spacingObserver,measurement={id:'',plan:''};
 let draftObserver,draft={patches:[],revision:0};
@@ -18,7 +18,14 @@ async function renderDraft(){
     if(current===draft)void feedback({kind:'draft-status',revision:current.revision,plan:globalThis.exact?.plan||'',error:''});}
   catch(error){if(current===draft)void feedback({kind:'draft-status',revision:current.revision,plan:globalThis.exact?.plan||'',error:String(error.message??error).slice(0,300)});}
 }
+// The helper refuses feedback whose plan is not the one this frame last reported. The first report leaves
+// before the app has started, so feedback for the app's plan waits for a report that carries it.
 async function feedback(packet){
+  if(packet.plan!==helperPlan&&packet.plan===(globalThis.exact?.plan||'')){
+    if(ticking)await ticking;
+    if(packet.plan!==helperPlan)await tick();
+    if(packet.plan!==helperPlan)return false;
+  }
   try{return (await fetch('/__exact_design/feedback',{method:'POST',headers:{'content-type':'application/json'},keepalive:packet.kind==='hover',body:JSON.stringify({...packet,frame,page})})).ok;}catch{return false;}
 }
 window.__exactDesignPick=(x,y)=>{
@@ -182,8 +189,9 @@ async function deliver(task){
 const events=new EventSource('/__exact_design/events?frame='+encodeURIComponent(frame));
 events.onopen=()=>{pushed=true;};events.onerror=()=>{pushed=false;clearHover();};
 events.onmessage=e=>{try{void deliver(JSON.parse(e.data)).catch(()=>{});}catch{}};
-async function tick(){
-  if(working)return;working=true;
+// One report runs at a time; a tick during one waits for it.
+function tick(){return ticking??=reportFrame().finally(()=>{ticking=null;});}
+async function reportFrame(){
   try{
     const plan=globalThis.exact?.plan;
     if(plan&&instancePlan!==plan&&document.getElementById('exact-inspect')){
@@ -192,7 +200,7 @@ async function tick(){
       // The instance table changes each row's identity without changing the page.
       if(inspector.prepareStudioInstances){await inspector.prepareStudioInstances();instancePlan=plan;stale=true;}
     }
-    const report=JSON.stringify({...snapshot(),nodes:undefined,tree});
+    const state=snapshot(),report=JSON.stringify({...state,nodes:undefined,tree});
     // Commands arrive by push; without it, every tick polls for them. A hover the helper refused retries now.
     if(report===sent&&held===tree&&pushed&&!hoverPending&&++unsent<HEARTBEAT)return;
     for(let attempt=0;attempt<2;attempt++){
@@ -204,13 +212,13 @@ async function tick(){
       held=result.tree??-1;
       // A helper that restarted, or expired this frame, asks for the tree again.
       if(held!==tree)continue;
-      sent=report;unsent=0;
+      sent=report;unsent=0;helperPlan=state.plan;
       if(hoverPending)void sendHover();
       if(!pushed)for(const task of result.commands||[])await deliver(task);
       return;
     }
     sent='';
-  }catch{sent='';}finally{working=false;}
+  }catch{sent='';}
 }
 setInterval(tick,400);void tick();
 import('/__exact_design/spacing-client.js').then(m=>{spacingObserver=m.observeSpacing(id=>nodes.get(id),feedback);spacingObserver.select(measurement.id,measurement.plan);}).catch(()=>{});
