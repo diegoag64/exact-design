@@ -19,6 +19,11 @@ fn propertyIcon(property: string, value: string): string = property == "flex-dir
 fn minutes(n: number): string = `${n} ${n == 1 ? "minute" : "minutes"}`
 fn duration(s: number): string = s < 60 ? `${s} s` : `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
 fn deviceIcon(name: string): string = name.includes("Phone") or name == "Android" ? "smartphone" : name.includes("iPad") or name == "Tablet" ? "tablet" : "monitor"
+// A viewport's device kind comes from its width, so a custom size shows the icon of the size filter that includes it.
+fn kindIcon(kind: string): string = kind == "phone" ? "smartphone" : kind == "tablet" ? "tablet" : "monitor"
+fn kindName(kind: string): string = kind == "phone" ? "phone" : kind == "tablet" ? "tablet" : "desktop"
+fn kindRange(kind: string): string = kind == "phone" ? "Narrower than 600" : kind == "tablet" ? "600 to 1199 wide" : "1200 wide and up"
+fn viewportCount(n: number): string = `${n} ${n == 1 ? "viewport" : "viewports"}`
 fn propertyPrefix(property: string): string = property == "left" ? "X" : property == "top" ? "Y" : property == "width" ? "W" : property == "height" ? "H" : ""
 fn propertyGlyph(property: string): string = property == "rotate" ? "rotate-cw" : property == "opacity" ? "blend" : property == "border-radius" ? "radius" : property == "font-size" ? "a-large-small" : property == "line-height" ? "baseline" : property == "letter-spacing" ? "whole-word" : property == "z-index" ? "layers" : property == "border-width" ? "minus" : property == "gap" or property == "row-gap" or property == "column-gap" ? "between-horizontal-start" : ""
 fn compoundIcon(property: string): string = property == "padding" ? "square-dashed" : property == "margin" ? "scan" : property == "border-radius" ? "radius" : "between-horizontal-start"
@@ -144,6 +149,7 @@ shape CanvasView
 shape LibraryView
   id: string
   name: string
+  kind: string
   x: number
   y: number
   width: number
@@ -156,8 +162,14 @@ shape ScreenGroup
   route: string
   source: string
   hidden: bool
+  filtered: bool
   views: LibraryView[]
   layers: Layer[]
+
+// One choice of the size filter: `kind` is "" for every size, or phone, tablet or desktop; `count` is its viewports.
+shape SizeFilter
+  kind: string
+  count: number
 
 shape Document
   previewHeight: number
@@ -167,6 +179,8 @@ shape Document
   projectName: string
   projectUrl: string
   route: string
+  filter: string
+  filters: SizeFilter[]
   groups: ScreenGroup[]
   frameX: number
   frameY: number
@@ -1379,19 +1393,28 @@ component Studio
                   else
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=4 padding="0 12px 0 16px"
                       SectionHeading(label="Screens")
-                      SmallButton(icon=(collage ? "layout-grid" : "rows-2"), label="Tidy up", hint=(collage ? "Tidy up · Pack screens into columns as a collage · Each screen's viewports stay side by side" : "Tidy up · Arrange one row per screen in a single column"), selected=false, disabled=false, testId="tidy-up", press=tidyUp)
+                      SmallButton(icon=(collage ? "layout-grid" : "rows-2"), label="Tidy up", hint=(scene.filter != "" ? `Tidy up · Line up the ${kindName(scene.filter)} sizes left to right, in list order · Choose All to use the ${collage ? "collage" : "single column"}` : collage ? "Tidy up · Pack screens into columns as a collage · Each screen's viewports stay side by side" : "Tidy up · Arrange one row per screen in a single column"), selected=false, disabled=false, testId="tidy-up", press=tidyUp)
                       button popovertarget="layout-menu" class=SmallTool width=24 padding=0 margin-left=-4 aria-label="Tidy up layout" aria-haspopup="menu" data-tip=`Tidy up layout · ${layoutName}` testId="layout-options" color="ink.secondary" background-color="transparent"
                         Icon(name="chevron-down", size=12, angle=0)
                       SmallButton(icon="plus", label="Add screen", hint="Add screen · Choose a route from your project or start a blank screen", selected=false, disabled=false, testId="add-screen", press=addScreen)
+                    // The size filter: one device kind on the canvas and in the list below. It appears once the workspace mixes kinds.
+                    if scene.filter != "" or scene.filters.filter(f => f.kind != "" and f.count > 0).length > 1
+                      row class=Segmented role="group" aria-label="Sizes shown" flex-shrink=0 margin="0 12px 8px 16px" testId="size-filter"
+                        for f in scene.filters key=f.kind
+                          button press=command("filter", f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
+                            text (f.kind == "" ? "All" : f.kind == "phone" ? "Phone" : f.kind == "tablet" ? "Tablet" : "Desktop")
                     scroll flex=1 min-height=0
                       column padding="0 8px 12px" gap=1
                         if scene.groups.length == 0
                           text "No screens yet. Add one to start." padding="8px" font="type.caption" color="ink.muted"
                         for group in scene.groups key=group.id
                           row class=TreeRow hover=hoverRow(group.id) height=28 flex-shrink=0 align-items="center" padding="0 2px 0 4px"
-                            button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
-                              Icon(name="chevron-right", size=12, angle=(collapsed.includes(group.id) ? 0 : 90))
-                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=group.name data-tip=(group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary")
+                            if group.filtered
+                              column width=16 flex-shrink=0
+                            else
+                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
+                                Icon(name="chevron-right", size=12, angle=(collapsed.includes(group.id) ? 0 : 90))
+                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=group.name data-tip=(group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary")
                               :active
                                 background-color="surface.field"
                               :hover
@@ -1399,7 +1422,8 @@ component Studio
                               column color="ink.muted" flex-shrink=0
                                 Icon(name=(group.source == "" ? "frame" : "globe"), size=14, angle=0)
                               text group.name font="type.body" font-weight=500 flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
-                            VisibilityButton(name="screen", hidden=group.hidden, revealed=(hoveredRow == group.id), testId=`visibility-${group.id}`, press=setVisibility(group.id, not group.hidden))
+                            if not group.filtered
+                              VisibilityButton(name="screen", hidden=group.hidden, revealed=(hoveredRow == group.id), testId=`visibility-${group.id}`, press=setVisibility(group.id, not group.hidden))
                           if not collapsed.includes(group.id)
                             for v in group.views key=v.id
                               row class=(doc.active == v.id and doc.frameSelected ? TreeRowSelected : TreeRow) hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2
@@ -1409,7 +1433,7 @@ component Studio
                                   :hover
                                     background-color="transparent"
                                   column color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : "ink.muted") flex-shrink=0
-                                    Icon(name=deviceIcon(v.name), size=14, angle=0)
+                                    Icon(name=kindIcon(v.kind), size=14, angle=0)
                                   text v.name font="type.body" flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                   text `${v.width} × ${v.height}` font="type.caption" color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : "ink.secondary") font-variant-numeric="tabular-nums"
                                 VisibilityButton(name="viewport", hidden=v.hidden, revealed=(hoveredRow == v.id), testId=`visibility-${v.id}`, press=setVisibility(v.id, not v.hidden))

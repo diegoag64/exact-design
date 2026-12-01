@@ -70,3 +70,10 @@ test('build-time storage refusal is propagated and does not mark the workspace l
   d.fs.readFile=async()=>{throw {code:'bake'};};await expect(store.load(d.fs)).rejects.toMatchObject({code:'bake'});
   d.fs.readFile=read;await store.load(d.fs);expect(d.reads()).toBe(1);expect(store.error).toBe('');
 });
+
+test('the size filter is saved with the workspace and restored without an undo step',async()=>{
+  const d=disk(),editor=new WorkspaceEditor(),store=new WorkspacePersistence(editor);await store.load(d.fs);
+  editor.addView('Phone');editor.setFilter('phone');await store.save(d.fs);
+  const restored=new WorkspaceEditor();await new WorkspacePersistence(restored).load(d.fs);
+  expect(restored.document.filter).toBe('phone');expect(restored.shownFrames.map(v=>v.name)).toEqual(['Phone']);expect(restored.past).toEqual([]);
+});

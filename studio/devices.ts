@@ -27,6 +27,9 @@ export const nativeDevices: Device[] = [
   { name: 'Native iPad Pro 11', width: 834, height: 1210, kind: 'tablet', simulator: 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB', remote: 'iPad Pro 11-inch (M5)' },
 ];
 export const DEFAULT_NATIVE_DEVICE = 'native-iphone-17';
+export const deviceKinds: DeviceKind[] = ['phone', 'tablet', 'desktop'];
+/** The device kind of a viewport width. Every preset's kind follows these ranges, so a custom size is classed the same way. */
+export const kindOfWidth = (width: number): DeviceKind => width < 600 ? 'phone' : width < 1200 ? 'tablet' : 'desktop';
 /** Named groups of devices, added together and laid out narrowest first. */
 export const deviceSets: Record<string, string[]> = {
   Core: ['Phone', 'Tablet', 'Desktop'],
