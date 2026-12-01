@@ -9,7 +9,7 @@ import { screenSource,localPreview,projectUrl } from './project';
 import { parseRoutes, type DiscoveredScreen } from './discovery';
 import { snapTargets } from './snapping';
 import { render } from './render';
-import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE } from './devices';
+import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOfWidth, type DeviceKind } from './devices';
 const catalog=deviceOptions();
 const editor = new WorkspaceEditor();
 const persistence = new WorkspacePersistence(editor);
@@ -47,17 +47,28 @@ function framePreview(source:string,id:string,height:number,auto:boolean,canvas:
   }
   return url.href;
 }
+// Viewports this page has drawn. One the size filter then hides stays on the canvas, parked: loaded but not
+// drawn. Choosing its size again shows it at once; loading every preview of a size together starts as many
+// apps in the same moment, and their entry animations stutter. Hiding with the eye, or reloading, unloads.
+const drawn=new Set<string>();
 const snapshot = () => {
   const document = editor.document,frames=editor.frames,shown=editor.shownFrames,bounds=shown.length?shown:frames;
+  for(const id of drawn)if(!editor.isFiltered(id))drawn.delete(id);
+  for(const view of shown)drawn.add(view.id);
   const screens = new Map(document.screens.map(screen => [screen.id, {...screen, source:screenSource(screen,document.project)}]));
   const targets = editor.selected === editor.active ? snapTargets(editor.frame, shown) : {x: [], y: []};
   return {
     frameX: editor.frame.x, frameY: editor.frame.y, snapX: targets.x, snapY: targets.y,
     drawing: JSON.stringify({...document,views:shown, screens:[...screens.values()], active: editor.active}),
     projectName: document.project.name, projectUrl: document.project.url, route: editor.screen.route,
+    // The size filter, and how many viewports each choice shows; '' is every size.
+    filter: document.filter??'',
+    filters: ['' as const,...deviceKinds].map(kind=>({kind,count:kind?document.views.filter(v=>kindOfWidth(v.width)===kind).length:document.views.length})),
+    // Under a size filter a screen lists only its matching viewports; `filtered` marks a screen that has none.
     groups: [...screens.values()].map(screen=>({id:screen.id,name:screen.name,route:screen.route,source:screen.source,
       hidden:!frames.some(v=>v.screenId===screen.id&&editor.isShown(v.id)),
-      views:frames.filter(v=>v.screenId===screen.id).map(({id,name,x,y,width,height})=>({id,name,x,y,width,height,hidden:!editor.isShown(id)})),
+      filtered:!frames.some(v=>v.screenId===screen.id&&editor.matches(v)),
+      views:frames.filter(v=>v.screenId===screen.id&&editor.matches(v)).map(({id,name,x,y,width,height})=>({id,name,kind:kindOfWidth(width),x,y,width,height,hidden:!editor.isShown(id)})),
       layers:editor.screen.id===screen.id && !screen.source ? editor.layers : []})),
     name: document.name,
     // Screens the native preview drawer can capture: each connected screen with a route, keyed by screen id.
@@ -68,7 +79,7 @@ const snapshot = () => {
       const screen = screens.get(view.screenId)!;
       const previewSource=framePreview(screen.source,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true,view.listRows??5);
       const {heightMode,hidden:_,listRows,...geometry}=view;
-      return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, previewSource, layers: screen.source ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id)};
+      return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, previewSource, layers: screen.source ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id), parked: drawn.has(view.id)&&editor.isFiltered(view.id)};
     }),
     previewHeight:editor.view.height,
     previewSource:framePreview(editor.source,'preview-'+editor.active,editor.view.height,false,false),
@@ -88,7 +99,9 @@ const reply = (fit=false,error='') => {
   return {ok:error==='',error,fit,minX:d.minX,minY:d.minY,maxX:d.maxX,maxY:d.maxY};
 };
 async function logWorkspace(storage:any,before:string,kind:string,target:string,timestamp:number,named=''){
-  const after=JSON.stringify(editor.document),changes=workspaceChanges(JSON.parse(before),editor.document);
+  // The size filter is a view of the workspace, so it never appears in the timeline.
+  const unfiltered=({filter:_,...rest}:any)=>rest;
+  const after=JSON.stringify(editor.document),changes=workspaceChanges(unfiltered(JSON.parse(before)),unfiltered(editor.document));
   if(changes.length)await history.append(storage.fs,{time:new Date(timestamp).toISOString(),kind:'workspace-'+kind,project:editor.document.project.url,label:named||(kind==='property'?'Edit '+changes.map(c=>c.property).join(', '):kind==='move'?'Move / resize':kind==='arrange'?'Tidy up':kind==='variants'?'Add device set':kind==='add-all'?'Add all screens':kind==='setup'?'Set up project':kind.charAt(0).toUpperCase()+kind.slice(1)),target,changes,beforeState:before,afterState:after});
 }
 const sources: Sources = {
@@ -249,12 +262,13 @@ const sources: Sources = {
     if(op === 'redo') editor.redo();
     if(op === 'delete') editor.remove();
     if(op === 'hide' || op === 'show') editor.setHidden(key, op === 'hide');
+    if(op === 'filter' && (key === '' || deviceKinds.includes(key as DeviceKind))) editor.setFilter(key as DeviceKind|'');
     const saved=await persistence.save(storage.fs,op==='save');
     // Record an initial automatic layout choice; later measurements do not mutate the document.
     const settled=op==='arrange'&&key.endsWith('settle');
     if(saved)try{await logWorkspace(storage,before,op,settled?'All screens':target,timestamp,settled?'Tidy up as previews load':'');}catch{status='Could not save the timeline. Your workspace is saved.';}
     if(op==='save'&&saved&&!status)status='Saved';
-    return reply(['screen','duplicate','variant','variants'].includes(op)||(op==='arrange'&&!key.endsWith('settle'))||(op==='property'&&['source','route'].includes(key)));
+    return reply(['screen','duplicate','variant','variants','filter'].includes(op)||(op==='arrange'&&!key.endsWith('settle'))||(op==='property'&&['source','route'].includes(key)));
   },
 };
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native);

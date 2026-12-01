@@ -39,6 +39,16 @@ If a preview is blank, use `127.0.0.1` for the editor URL and restart the app wi
 
 Linked viewports share screen content. To create independent content, duplicate the screen instead.
 
+### Show one size
+
+To work on one size of your app, choose **Phone**, **Tablet** or **Desktop** under the Screens heading. The canvas and the Screens list then show only the viewports of that size. Choose **All** to see every size again. Previews you have already seen stay loaded while their size is filtered out, so switching between sizes is immediate. The control appears once the workspace has more than one kind of size.
+
+- Phone sizes are narrower than 600, tablet sizes run from 600 to 1199, and desktop sizes start at 1200. A custom size is sorted by its width.
+- In a tidied workspace, the matching screens line up left to right in the order of the Screens list and wrap into rows that fit the view. **All** returns them to the layout you chose for **Tidy up**. Frames you placed by hand stay where they are; click **Tidy up** to line them up.
+- A screen with no viewport of the chosen size stays in the list, dimmed. The eye buttons work as usual: showing a screen shows its viewports of the chosen size.
+- The choice is saved with the workspace. It is not an undo step, and undo leaves it alone.
+- Adding a viewport of another size, or resizing one out of the chosen range, returns to **All** so that frame stays visible. New screens keep the choice when they include a viewport of that size.
+
 For local previews, use **Auto** beside Height to expand frames to their rendered content. Enter a height to test a fixed device viewport. Modal routes keep the device height. Auto height does not load unrendered items in infinite feeds or virtualized lists.
 
 Connected Exact lists show a sample of the first five repeated rows on the canvas. Select a viewport and use **List preview** to choose 5, 10, 20, or **All loaded rows**. The choice is saved per viewport. Samples clip vertical row groups inside Exact lists; horizontal carousels, grids, and ordinary page content keep their layout. Rows outside the sample remain in the app's data. Sampling does not create fixtures or load missing rows.

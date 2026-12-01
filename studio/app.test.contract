@@ -1266,6 +1266,113 @@ test "a setup link with a show list adds every screen and leaves only the listed
   clock data
   expect state doc.groups.length == 1
 
+test "the size filter shows one device kind on the canvas and in the screens list"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+  reload
+  clock data
+  clock +600 real
+  clock data
+  expect tree missing "setup-error"
+  expect state doc.views.length == 6
+  expect state doc.filter == ""
+  expect state doc.filters.1.count == 2
+  expect tree has "size-filter"
+  expect tree has "frame-view-2"
+  expect tree has "frame-view-4"
+  tap "filter-phone"
+  clock data
+  expect state doc.filter == "phone"
+  expect state doc.active == "view-2"
+  expect state doc.groups.0.views.length == 1
+  expect state doc.groups.0.views.0.kind == "phone"
+  expect state doc.groups.0.hidden == false
+  expect tree has "frame-view-2"
+  expect tree has "frame-view-5"
+  // The other sizes were drawn, so they stay loaded, parked out of sight.
+  expect state doc.views.1.id == "view-3"
+  expect state doc.views.1.hidden == true
+  expect state doc.views.1.parked == true
+  expect state doc.views.0.parked == false
+  expect tree has "frame-view-3"
+  expect tree has "frame-view-4"
+  expect tree has "view-view-2"
+  expect tree missing "view-view-4"
+  tap "filter-desktop"
+  clock data
+  expect state doc.filter == "desktop"
+  expect state doc.active == "view-4"
+  expect tree has "frame-view-4"
+  expect state doc.views.0.parked == true
+  expect state doc.views.2.parked == false
+  // A reload loads only the shown size.
+  reload
+  clock data
+  expect state doc.filter == "desktop"
+  expect state doc.views.0.parked == false
+  expect tree missing "frame-view-2"
+  tap "filter-phone"
+  clock data
+  expect state doc.views.2.parked == true
+  tap "filter-desktop"
+  clock data
+  // The eye unloads a frame, parked or shown.
+  tap "visibility-screen-2"
+  clock data
+  expect state doc.groups.0.hidden == true
+  expect tree missing "frame-view-4"
+  expect tree missing "frame-view-2"
+  tap "undo"
+  clock data
+  expect state doc.filter == "desktop"
+  expect state doc.groups.0.hidden == false
+  expect tree has "frame-view-4"
+  tap "filter-all"
+  clock data
+  expect state doc.filter == ""
+  expect state doc.groups.0.views.length == 3
+  expect tree has "frame-view-2"
+  expect tree has "frame-view-3"
+
+test "the size filter appears with a second device kind and ends when a new size falls outside it"
+  size 1440x900
+  expect tree missing "size-filter"
+  tap "view-view-1"
+  clock data
+  tap "add-viewport"
+  tap "variant-phone"
+  clock data
+  expect tree has "size-filter"
+  expect state doc.filters.1.count == 1
+  expect state doc.filters.2.count == 1
+  expect disabled "filter-desktop"
+  tap "filter-phone"
+  clock data
+  expect state doc.filter == "phone"
+  expect state doc.active == "view-2"
+  expect state doc.canUndo == true
+  expect tree has "frame-view-2"
+  expect state doc.views.0.id == "view-1"
+  expect state doc.views.0.parked == true
+  tap "add-viewport"
+  tap "variant-desktop"
+  clock data
+  expect state doc.filter == ""
+  expect state doc.views.length == 3
+  expect tree has "frame-view-1"
+  tap "filter-desktop"
+  clock data
+  expect state doc.filter == "desktop"
+  tap "undo"
+  clock data
+  expect state doc.views.length == 2
+  expect state doc.filter == ""
+  tap "undo"
+  clock data
+  expect state doc.views.length == 1
+  expect tree missing "size-filter"
+
 test "a setup link to an unreachable app explains the failure"
   size 1440x900
   at "/?connect=http://127.0.0.1:9&name=Nowhere"

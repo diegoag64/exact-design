@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { WorkspaceEditor, loadWorkspace } from './workspace';
-import { resolveDevices } from './devices';
+import { resolveDevices, devices, kindOfWidth } from './devices';
 import { initial } from './model';
 test('old documents migrate without losing edits',()=>{ const d=initial();d.layers[0].text='Saved';const w=loadWorkspace(d);expect(w.screens[0].layers[0].text).toBe('Saved');expect(loadWorkspace(w)).toEqual(w); });
 test('variants share content but retain independent geometry',()=>{const e=new WorkspaceEditor();e.addView('Phone');expect(e.document.screens.length).toBe(1);expect(e.view.width).toBe(390);e.selected='title';e.property('text','Shared');e.select('view-1');expect(e.screen.layers[0].text).toBe('Shared');expect(e.view.width).toBe(720);});
@@ -346,4 +346,126 @@ test('saved native canvas frames load as editable web frames of the same size',(
   const view=loadWorkspace(saved).views[0]!;
   expect('platform' in view).toBe(false);expect(view).toMatchObject({name:'iPhone 17',width:402,height:874,heightMode:'fixed'});
   expect(loadWorkspace(structuredClone(loadWorkspace(saved)))).toEqual(loadWorkspace(saved));
+});
+
+const ember=()=>{
+  const e=new WorkspaceEditor();e.connectProject('Ember','http://127.0.0.1:5174');
+  e.addScreens([{name:'Today',route:'/'},{name:'Diary',route:'/diary'},{name:'Profile',route:'/profile'},{name:'Welcome',route:'/welcome'}],'Core',true);
+  e.change(d=>{d.views=d.views.filter(v=>v.screenId!=='screen-1');d.screens=d.screens.filter(s=>s.id!=='screen-1');});e.reconcile();
+  return e;
+};
+/** Positions measured from the workspace's top-left frame, since the rows start below the removed starter screen. */
+const placed=(e:WorkspaceEditor)=>{const all=e.frames,x0=Math.min(...all.map(v=>v.x)),y0=Math.min(...all.map(v=>v.y));return e.shownFrames.map(v=>[v.x-x0,v.y-y0]);};
+const apart=(frames:{x:number;y:number;width:number;height:number}[])=>frames.every((a,i)=>frames.every((b,j)=>i>=j||a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+test('every preset falls in the width range of its device kind',()=>{
+  for(const d of devices)expect(kindOfWidth(d.width)).toBe(d.kind);
+  expect([599,600,1199,1200].map(kindOfWidth)).toEqual(['phone','tablet','tablet','desktop']);
+});
+test('a size filter shows one device kind on the canvas without adding an undo step',()=>{
+  const e=ember(),depth=e.past.length,views=JSON.stringify(e.document.views);
+  expect(e.setFilter('phone')).toBe(true);
+  expect(e.shownFrames.map(v=>v.name)).toEqual(['Phone','Phone','Phone','Phone']);
+  expect(e.past.length).toBe(depth);expect(JSON.stringify(e.document.views)).toBe(views);
+  // The other sizes take no clicks, and the filter is saved with the workspace.
+  const desktop=e.frames.find(v=>v.name==='Desktop')!;e.hit(desktop.x+10,desktop.y+10);expect(e.active).not.toBe(desktop.id);
+  expect(loadWorkspace(e.document).filter).toBe('phone');
+  expect(e.setFilter('phone')).toBe(false);
+  expect(e.setFilter('')).toBe(true);expect(e.shownFrames.length).toBe(12);expect('filter' in e.document).toBe(false);
+});
+test('a size filter survives undo and redo, which restore the document it is looking at',()=>{
+  const e=ember();e.select(e.document.views[0].id);e.setFilter('tablet');
+  const id=e.active;e.property('name','Home');e.setFilter('');
+  e.undo();expect(e.screen.name).toBe('Today');expect(e.document.filter).toBeUndefined();
+  e.setFilter('desktop');e.redo();expect(e.screen.name).toBe('Home');expect(e.document.filter).toBe('desktop');
+  expect(e.document.views.find(v=>v.id===id)!.name).toBe('Tablet');expect(kindOfWidth(e.view.width)).toBe('desktop');
+});
+test('the active viewport follows the filter to the same screen and keeps a frame selection',()=>{
+  const e=ember(),diary=e.document.screens.find(s=>s.route==='/diary')!,of=(name:string)=>e.document.views.find(v=>v.screenId===diary.id&&v.name===name)!;
+  e.select(of('Desktop').id);e.setFilter('phone');
+  expect(e.active).toBe(of('Phone').id);expect(e.selected).toBe(of('Phone').id);
+  // A hidden match gives way to a frame on the canvas only when the screen has no other.
+  e.setFilter('');e.setHidden(of('Tablet').id,true);e.selected='';e.setFilter('tablet');
+  expect(e.active).toBe(of('Tablet').id);expect(e.selected).toBe('');
+});
+test('a kind no viewport has is refused, and a saved filter with no match is dropped',()=>{
+  const e=new WorkspaceEditor();expect(e.setFilter('phone')).toBe(false);expect(e.shownFrames.length).toBe(1);
+  expect(e.setFilter('tablet')).toBe(true);
+  const saved=structuredClone(e.document) as any;saved.filter='desktop';expect(loadWorkspace(saved).filter).toBeUndefined();
+  saved.filter='watch';expect(()=>loadWorkspace(saved)).toThrow('Invalid size filter');
+});
+test('a tidied workspace flows the filtered screens left to right in library order and restores its rows',()=>{
+  for(const collage of [false,true]){
+    const e=ember();e.arrange(false,collage);
+    const rows=JSON.stringify(e.frames),saved=JSON.stringify(e.document.views);
+    e.contentSizes.set(e.document.views[0].id,{source:'http://127.0.0.1:5174/',width:390,viewportHeight:844,height:1996});
+    e.setFilter('phone');
+    const shown=e.shownFrames;
+    expect(shown.map(v=>e.document.screens.find(s=>s.id===v.screenId)!.name)).toEqual(['Today','Diary','Profile','Welcome']);
+    // One line: equal tops, 80 apart, starting where the workspace starts.
+    expect(placed(e)).toEqual([[0,0],[470,0],[940,0],[1410,0]]);
+    expect(shown[0].height).toBe(1996);
+    // The other sizes wait in rows below the flow, so nothing overlaps if a drag freezes these positions.
+    expect(apart(e.frames)).toBe(true);
+    expect(Math.min(...e.frames.filter(v=>v.name!=='Phone').map(v=>v.y))-shown[0].y).toBeGreaterThanOrEqual(1996+160);
+    expect(JSON.stringify(e.document.views)).toBe(saved);
+    e.contentSizes.clear();e.setFilter('');expect(JSON.stringify(e.frames)).toBe(rows);
+  }
+});
+test('filtered screens wrap into even lines, keep several matching sizes together, and leave hidden screens out',()=>{
+  const e=ember();e.arrange();e.setFilter('desktop');
+  // Four 1440 × 900 frames are nearest a wide screen as two lines of two.
+  expect(placed(e)).toEqual([[0,0],[1520,0],[0,1060],[1520,1060]]);
+  const diary=e.document.screens.find(s=>s.route==='/diary')!;e.setHidden(diary.id,true);
+  expect(placed(e)).toEqual([[0,0],[1520,0],[0,1060]]);
+  expect(apart(e.frames)).toBe(true);
+  e.setHidden(diary.id,false);e.setFilter('phone');e.select(e.shownFrames[0].id);e.addViews('Apple devices');
+  // The set added tablets and a laptop, so the filter ended; phones alone keep each screen's sizes side by side.
+  expect(e.document.filter).toBeUndefined();
+  e.setFilter('phone');
+  const today=e.shownFrames.filter(v=>v.screenId===e.screen.id).sort((a,b)=>a.x-b.x);
+  expect(today.map(v=>v.name)).toEqual(['Phone','iPhone SE','iPhone Pro Max']);expect(new Set(today.map(v=>v.y)).size).toBe(1);
+  expect(apart(e.frames)).toBe(true);
+});
+test('a free-placed workspace keeps its positions under a filter, and a drag freezes the flow without overlaps',()=>{
+  const e=ember(),views=JSON.stringify(e.frames.filter(v=>v.name==='Phone'));
+  e.setFilter('phone');expect(JSON.stringify(e.shownFrames)).toBe(views);
+  e.arrange();const moved=e.shownFrames[1];e.select(moved.id);e.move(0,40);
+  expect(e.document.arranged).toBeUndefined();expect(e.frame.y).toBe(moved.y+40);expect(apart(e.frames)).toBe(true);
+  e.setFilter('');expect(apart(e.frames)).toBe(true);
+});
+test('adding or resizing a viewport outside the filter ends it, while new screens keep it',()=>{
+  const e=ember();e.setFilter('phone');e.select(e.shownFrames[0].id);
+  e.addView('iPhone SE');expect(e.document.filter).toBe('phone');expect(e.view.name).toBe('iPhone SE');
+  e.addView('Desktop');expect(e.document.filter).toBeUndefined();expect(e.view.name).toBe('Desktop');
+  e.setFilter('phone');e.select(e.shownFrames[0].id);e.property('width','700');expect(e.document.filter).toBeUndefined();expect(e.view.width).toBe(700);
+  e.undo();e.setFilter('phone');e.select(e.shownFrames[0].id);e.move(400,0,true);expect(e.document.filter).toBeUndefined();
+  e.undo();e.setFilter('desktop');
+  e.addScreens([{name:'Activity',route:'/activity'}],'Core',true);
+  expect(e.document.filter).toBe('desktop');expect(e.view.name).toBe('Desktop');expect(e.selected).toBe(e.active);expect(e.screen.name).toBe('Activity');
+  e.addScreens([{name:'Add food',route:'/diary/add'}],'Phone',true);expect(e.document.filter).toBeUndefined();expect(e.view.name).toBe('Phone');
+});
+test('deleting the last viewport of the filtered kind ends the filter',()=>{
+  const e=new WorkspaceEditor();e.addView('Phone');e.setFilter('phone');
+  e.select(e.active);e.remove();expect(e.document.views.length).toBe(1);expect(e.document.filter).toBeUndefined();expect(e.shownFrames.length).toBe(1);
+  e.undo();expect(e.document.views.length).toBe(2);expect(e.document.filter).toBeUndefined();
+});
+test('showing a screen under a filter shows its matching viewports',()=>{
+  const e=ember(),today=e.document.screens[0],phone=e.document.views.find(v=>v.screenId===today.id&&v.name==='Phone')!;
+  e.setHidden(phone.id,true);e.setFilter('phone');
+  expect(e.shownFrames.some(v=>v.screenId===today.id)).toBe(false);
+  expect(e.setHidden(today.id,false)).toBe(true);
+  expect(e.isShown(phone.id)).toBe(true);
+  // Hiding the screen hides every size, as it does without a filter.
+  e.setHidden(today.id,true);e.setFilter('');expect(e.shownFrames.some(v=>v.screenId===today.id)).toBe(false);
+});
+test('only the size filter marks a viewport as filtered; hidden viewports and screens are not',()=>{
+  const e=ember(),[today,welcome]=e.document.screens,of=(screen:{id:string},name:string)=>e.document.views.find(v=>v.screenId===screen.id&&v.name===name)!;
+  expect(e.isFiltered(of(today,'Tablet').id)).toBe(false);
+  e.setHidden(of(today,'Desktop').id,true);e.setHidden(welcome.id,true);e.setFilter('phone');
+  expect(e.isFiltered(of(today,'Tablet').id)).toBe(true);
+  expect(e.isFiltered(of(today,'Phone').id)).toBe(false);
+  // The eye already keeps these off the canvas, with or without the filter.
+  expect(e.isFiltered(of(today,'Desktop').id)).toBe(false);
+  expect(e.isFiltered(of(welcome,'Tablet').id)).toBe(false);
+  expect(e.isFiltered('missing')).toBe(false);
 });
