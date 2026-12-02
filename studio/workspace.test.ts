@@ -253,7 +253,7 @@ test('project setup connects, adds missing routes once, replaces the untouched s
   const e=new WorkspaceEditor();expect(e.isPristine()).toBe(true);
   const routes=[{name:'Today',route:'/'},{name:'Diary',route:'/diary'},{name:'Note',route:'/note/:id'}];
   expect(e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core')).toBe(2);
-  expect(e.document.project).toEqual({name:'Ember',url:'http://127.0.0.1:5174'});
+  expect(e.document.project).toEqual({name:'Ember',url:'http://127.0.0.1:5174',identity:''});
   expect(e.document.screens.map(s=>s.name)).toEqual(['Today','Diary']);expect(e.document.views.length).toBe(6);
   expect(e.document.views.some(v=>v.id===e.active)).toBe(true);
   e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core');expect(e.document.views.length).toBe(6);expect(e.past.length).toBe(1);
@@ -510,13 +510,35 @@ test('adding a device gives every screen a viewport of it and tidies; removing o
 test('onboarding connects with the chosen screens and device sizes in one undo step',()=>{
   const e=new WorkspaceEditor();
   expect(e.onboard('Rakazo','http://127.0.0.1:8765',[{name:'Inbox',route:'/?__ed_state=inbox'},{name:'Chat',route:'/chat/7'}],[{name:'Phone',width:440,height:956},{name:'Desktop',width:1440,height:900}])).toBe(2);
-  expect(e.document.project).toEqual({name:'Rakazo',url:'http://127.0.0.1:8765'});
+  expect(e.document.project).toEqual({name:'Rakazo',url:'http://127.0.0.1:8765',identity:''});
   expect(e.document.screens.map(s=>s.route)).toEqual(['/?__ed_state=inbox','/chat/7']);
   expect(e.document.views.map(v=>[v.name,v.width])).toEqual([['Phone',440],['Desktop',1440],['Phone',440],['Desktop',1440]]);
   e.undo();expect(e.isPristine()).toBe(true);expect(e.document.devices).toBeUndefined();
   expect(()=>e.onboard('A','http://127.0.0.1:1',[{name:'A',route:'/'}],[])).toThrow('at least one device');
   expect(()=>e.onboard('A','http://127.0.0.1:1',[],[{name:'Phone',width:390,height:844}])).toThrow('at least one screen');
   expect(()=>e.onboard('A','http://127.0.0.1:1',[{name:'A',route:'/'}],[{name:'Phone, big',width:390,height:844}])).toThrow('100 to 10000');
+});
+test('reviewing onboarding adds and removes listed screens and devices in one undo step, and keeps the rest',()=>{
+  const e=new WorkspaceEditor();
+  e.onboard('Rakazo','http://127.0.0.1:8765',[{name:'Inbox',route:'/?__ed_state=inbox'},{name:'Chat',route:'/chat/7'}],[{name:'Phone',width:440,height:956}]);
+  e.addScreen('Sketch','','Phone',false);
+  const sketch=e.document.screens.find(s=>s.name==='Sketch')!.id,inbox=e.document.screens[0].id,depth=e.past.length;
+  const offered=['/?__ed_state=inbox','/chat/7','/settings'];
+  expect(e.review([{name:'Inbox',route:'/?__ed_state=inbox'},{name:'Settings',route:'/settings'}],offered,[{name:'Phone',width:430,height:932},{name:'Desktop',width:1440,height:900}])).toBe(2);
+  expect(e.past.length).toBe(depth+1);
+  // Chat was listed and left out; Settings is new; the drawn Sketch screen and the kept Inbox screen stay.
+  expect(e.document.screens.map(s=>s.route)).toEqual(['/?__ed_state=inbox','','/settings']);
+  expect(e.document.screens[0].id).toBe(inbox);expect(e.document.screens[1].id).toBe(sketch);
+  for(const screen of e.document.screens)
+    expect(e.document.views.filter(v=>v.screenId===screen.id).map(v=>[v.name,v.width]).sort()).toEqual([['Desktop',1440],['Phone',430]]);
+  // Leaving a device out removes it everywhere.
+  e.review([{name:'Inbox',route:'/?__ed_state=inbox'},{name:'Settings',route:'/settings'}],offered,[{name:'Desktop',width:1440,height:900}]);
+  expect(e.document.views.every(v=>v.name==='Desktop')).toBe(true);
+  e.undo();e.undo();
+  expect(e.document.screens.map(s=>s.route)).toEqual(['/?__ed_state=inbox','/chat/7','']);
+  expect(e.document.views.every(v=>v.name==='Phone'&&v.width===440)).toBe(true);
+  expect(()=>new WorkspaceEditor().review([{name:'A',route:'/'}],['/'],[{name:'Phone',width:390,height:844}])).toThrow('Connect a project first');
+  expect(()=>e.review([],offered,[{name:'Phone',width:390,height:844}])).toThrow('at least one screen');
 });
 test('saved device sizes are validated on load',()=>{
   const e=connected();e.setDevice('Phone',440,956);

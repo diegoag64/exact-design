@@ -10,7 +10,7 @@ Start the editor with the [README setup commands](../README.md#run-locally).
 EXACT_TOOL_PORT=5173 bun exact.mjs web --port 5174
 ```
 
-2. In the editor, click **Connect project** above Screens.
+2. In the editor, click the project name above Screens and choose **Project settings…**.
 3. Enter a project name and `http://127.0.0.1:5174`, then click **Connect**.
 4. Set up the app in the onboarding that opens:
 	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
@@ -28,9 +28,30 @@ A setup link opens the same onboarding with the app and its choices filled in:
 http://127.0.0.1:5173/?connect=http://127.0.0.1:5174&name=Ember&viewports=Core
 ```
 
-Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. Each browser applies a link once, but while no project is connected the link offers onboarding again each time it opens, so closing onboarding never leaves the link unusable. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. A link for the app that is already connected also adds its missing screens at once. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. If setup fails, start the app and click **Retry**.
+Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. A link opens its app's own workspace. The first time, or while that workspace has none of the app's screens, it opens onboarding; closing onboarding leaves the app unconnected, and opening the link again offers onboarding again. Once the workspace has the app's screens, the link opens it as you left it. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. A link with a different `show` list sets which screens are visible again. If setup fails, start the app and click **Retry**.
 
 If a preview is blank, use `127.0.0.1` for the editor URL and restart the app with `EXACT_TOOL_PORT` matching the editor port. Keep the app server running.
+
+## Work on several projects
+
+Each app you connect is a project with its own workspace: its screens, layout, camera, drafts and timeline. Projects never share a canvas.
+
+- Click the project name above Screens to open the project menu. Choose a project to switch to it. The project you leave keeps its camera and everything else.
+- **Connect another app…** opens a new app in its own workspace, starting with onboarding. A setup link for another app does the same.
+- **Project settings…** renames the shown project or changes its address. Entering the address of an app that already has a project opens that project instead.
+- **Review screens and devices…** opens onboarding again for the shown project. Its screens and devices start chosen. Check a screen to add it, clear one to remove it, and change the devices or their sizes, then click **Apply**. The changes are one undo step. Screens you drew, and routes onboarding doesn't list, stay as they are.
+- Each tab's address names its project (`/?project=…`). Open two tabs to work on two apps side by side; reloading a tab keeps its project. A tab opened without one shows the project you opened last.
+
+The studio identifies an app by its folder, which Exact's local editing server reports, not by its address. An app that restarts on another port keeps its project. If a different app answers at a project's address, the studio says so: the project's screens pause, editing is refused, and **Open** opens the running app in its own workspace. Click the refresh button in the notice to check again. A setup link or **Project settings** that points at an address where another app's project ran asks before opening the new app in a **New workspace**; × cancels and leaves everything as it was.
+
+Two cases need your choice before the studio ties an app to saved work:
+
+- **Saved before identities.** Projects migrated from an earlier version don't know their app yet. When an app answers at their address, the notice asks: **Confirm** ties it to the project, and **Open separately** opens the app in a new workspace. A setup link to that address asks the same with **Use saved** and **New workspace**. Drafts saved before migration stay with the address until you confirm.
+- **An app that can't be identified.** A server without Exact's editing API, or one that isn't running, can't say which app it is. A setup link to an address with saved work asks whether to **Use saved** or start a **New workspace**, and changing a connected project to such an address asks the same. Editing stays paused until the project's own app answers there.
+
+While another app answers at a project's address, its route list is not offered: **Add all** and **Remove** wait until the project's own app is back.
+
+When the app no longer lists a screen's route, the Screens panel marks that screen and the canvas shows why instead of the app's not-found page. Click **Remove** in the panel to delete those screens in one undo step, or add the route back to your app.
 
 ### Preview screens with fixture data
 
@@ -219,7 +240,9 @@ Click **Export** to copy Contract source for the active viewport. Add button act
 
 ## Save and navigate
 
-The workspace saves automatically. Reopen the same browser URL and port to restore it. Use **Save** to retry a failed write. Workspace saves and app design drafts are separate.
+Each project's workspace saves automatically, in this browser's storage for the studio's address and port. Reopen that address to restore it. Use **Save** to retry a failed write. Workspace saves and app design drafts are separate.
+
+Saved data from earlier versions, one workspace for the whole studio, moves into projects the first time the studio opens. Its screens, layout, selection, drafts and timeline are kept, and the original files are left unchanged. Drafts and timeline entries saved for other app addresses become projects of their own, named after the address.
 
 Use these shortcuts when a text field is not focused:
 

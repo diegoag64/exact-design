@@ -1,4 +1,4 @@
-import { projectUrl, screenRoute, screenSource, type Project } from './project';
+import { projectUrl, screenRoute, screenSource, validIdentity, type Project } from './project';
 import { hasRouteParameters } from './discovery';
 import { snapMove, FRAME_GAP } from './snapping';
 import { Editor, initial, validate, exportContract, resolveLayer, type Layer } from './model';
@@ -13,7 +13,7 @@ export type Workspace = { version: 2; name: string; arranged?: boolean; arranged
 import { presets, deviceSets, deviceKinds, kindOfWidth, type DeviceKind } from './devices';
 export { presets } from './devices';
 export type NewScreen = { name: string; route: string };
-export const createWorkspace = (): Workspace => ({ version: 2, name: 'Untitled', project: {name: '', url: ''}, screens: [{ id: 'screen-1', name: 'Home', source: '', route: '', layers: initial().layers.map(n => n.kind === 'button' ? n : {...n, widthMode: 'fill', right: 720 - n.x - n.width, fontSize: n.id === 'title' ? 28 : n.id === 'card-title' ? 18 : n.fontSize, height: n.id === 'card-title' ? 44 : n.id === 'card-copy' ? 48 : n.height}) }], views: [{ id: 'view-1', screenId: 'screen-1', name: 'Custom', x: 0, y: 0, width: 720, height: 520 }] });
+export const createWorkspace = (): Workspace => ({ version: 2, name: 'Untitled', project: {name: '', url: '', identity: ''}, screens: [{ id: 'screen-1', name: 'Home', source: '', route: '', layers: initial().layers.map(n => n.kind === 'button' ? n : {...n, widthMode: 'fill', right: 720 - n.x - n.width, fontSize: n.id === 'title' ? 28 : n.id === 'card-title' ? 18 : n.fontSize, height: n.id === 'card-title' ? 44 : n.id === 'card-copy' ? 48 : n.height}) }], views: [{ id: 'view-1', screenId: 'screen-1', name: 'Custom', x: 0, y: 0, width: 720, height: 520 }] });
 export function loadWorkspace(value: unknown): Workspace {
   if ((value as {version?: number})?.version === 1) {
     const old = validate(value), next = createWorkspace();
@@ -31,6 +31,9 @@ export function loadWorkspace(value: unknown): Workspace {
   }
   d.project ??= {name:'',url:''};
   if(typeof d.project.name !== 'string' || typeof d.project.url !== 'string' || (d.project.url && (!d.project.name.trim() || projectUrl(d.project.url)!==d.project.url))) throw new Error('Invalid project');
+  // Workspaces saved before identities have none: they stay unverified until the person confirms their app.
+  d.project.identity ??= '';
+  if(!validIdentity(d.project.identity) || (d.project.identity && !d.project.url)) throw new Error('Invalid project identity');
   const ids = new Set<string>();
   for (const s of d.screens) {
     if (!s || typeof s.id !== 'string' || !s.id || ids.has(s.id) || typeof s.name !== 'string') throw new Error('Invalid screen');
@@ -204,11 +207,14 @@ export class WorkspaceEditor {
     if(!this.matches({width}))this.clearFilter();
     this.active=id; this.selected=id;
   }
-  connectProject(name: string, value: string) {
+  /** Connect this workspace to an app at `value`. `identity` is the verified app identity the caller resolved, or '' to keep
+   *  the current one: callers decide whether an app may join this workspace (see ProjectStore.resolve). */
+  connectProject(name: string, value: string, identity = '') {
     if(!name.trim()) throw new Error('Give your project a name.');
     const url=projectUrl(value);
+    if(!validIdentity(identity)) throw new Error('Invalid project identity');
     this.change(d=>{
-      d.project={name:name.trim().slice(0,120),url};
+      d.project={name:name.trim().slice(0,120),url,identity:identity||d.project.identity||''};
       for(const screen of d.screens) {
         if(!screen.route && (screen.source===url || screen.source.startsWith(url+'/'))) {
           screen.route=screen.source.slice(url.length)||'/'; screen.source='';
@@ -219,7 +225,7 @@ export class WorkspaceEditor {
   disconnectProject() {
     this.change(d=>{
       for(const screen of d.screens) if(screen.route) {screen.source=screenSource(screen,d.project);screen.route='';}
-      d.project={name:'',url:''};
+      d.project={name:'',url:'',identity:''};
     });
   }
   /** One screen; like the studio, only a device set starts a settling window for it. */
@@ -347,22 +353,48 @@ export class WorkspaceEditor {
     const before=this.document,depth=this.past.length;
     try { work(); } finally { if(this.document!==before&&this.past.length>depth){ this.past.length=depth; this.past.push(before); } }
   }
-  /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
-   *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */
   /** Connect a project with the screens and device sizes its onboarding chose, in one undo step with its tidy. */
-  onboard(name: string, url: string, routes: NewScreen[], devices: DeviceSize[]) {
+  onboard(name: string, url: string, routes: NewScreen[], devices: DeviceSize[], identity = '') {
     if(!devices.length) throw new Error('Choose at least one device.');
     if(!routes.length) throw new Error('Choose at least one screen.');
     const before=this.document;let count=0;
-    this.batch(()=>{this.setDevices(devices);count=this.setupProject(name,url,routes,devices.map(d=>d.name).join(','));});
+    this.batch(()=>{this.setDevices(devices);count=this.setupProject(name,url,routes,devices.map(d=>d.name).join(','),[],identity);});
     this.settling=this.document!==before;
     return count;
   }
-  setupProject(name: string, url: string, routes: NewScreen[], choice: string, show: string[] = []) {
+  /** Apply a review of a connected project's onboarding, in one undo step with its tidy. `routes` are the chosen screens,
+   *  `offered` every route the review listed. A listed route left unchosen loses its screen; a newly chosen one gains a
+   *  screen. The chosen devices take their sizes and appear on every screen, and other devices are removed. Screens
+   *  whose route the review did not list, such as drawn screens, keep their place. Kept screens keep their layout. */
+  review(routes: NewScreen[], offered: string[], devices: DeviceSize[]) {
+    if(!this.document.project.url) throw new Error('Connect a project first.');
+    if(!devices.length) throw new Error('Choose at least one device.');
+    if(!routes.length) throw new Error('Choose at least one screen.');
+    const before=this.document,names=new Set(devices.map(d=>d.name));
+    this.batch(()=>{
+      for(const size of devices) this.setDevice(size.name,size.width,size.height);
+      const have=new Set(this.document.screens.map(s=>s.route)),missing=routes.filter(r=>!have.has(screenRoute(r.route)));
+      if(missing.length) this.addScreens(missing,devices.map(d=>d.name).join(','),true);
+      const chosen=new Set(routes.map(r=>screenRoute(r.route))),listed=new Set(offered.map(screenRoute));
+      const dropped=new Set(this.document.screens.filter(s=>s.route&&listed.has(s.route)&&!chosen.has(s.route)).map(s=>s.id));
+      if(dropped.size) this.change(d=>{d.screens=d.screens.filter(s=>!dropped.has(s.id));d.views=d.views.filter(v=>!dropped.has(v.screenId));});
+      // Add the chosen devices to every screen before removing the others, so no screen is left without a viewport.
+      for(const size of devices) this.addDevice(size.name);
+      for(const name of new Set(this.document.views.map(v=>v.name))) if(name!=='Custom'&&!names.has(name)) this.removeDevice(name);
+    });
+    this.reconcile();
+    this.settling=this.document!==before;
+    return this.document.screens.filter(s=>s.route).length;
+  }
+  /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
+   *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */
+  setupProject(name: string, url: string, routes: NewScreen[], choice: string, show: string[] = [], identity = '') {
     const pristine=this.isPristine(),starter=this.document.screens[0]?.id,before=this.document;
     this.batch(()=>{
-      if(this.document.project.url!==projectUrl(url)) this.connectProject(name||'Project',url);
+      if(this.document.project.url!==projectUrl(url)||(identity&&this.document.project.identity!==identity)) this.connectProject(name||this.document.project.name||'Project',url,identity);
       const have=new Set(this.document.screens.map(s=>s.route)),missing=routes.filter(r=>!hasRouteParameters(r.route)&&!have.has(screenRoute(r.route)));
+      // `show` only sets which of the project's screens are visible, to see a few at once: the setup still adds every
+      // screen, and the person can show or hide any of them afterwards.
       const wanted=new Set(show.map(entry=>entry.trim().toLowerCase()).filter(Boolean)),listed=(s:{name:string;route:string})=>wanted.has(s.name.toLowerCase())||wanted.has(s.route);
       const filtering=wanted.size>0&&[...this.document.screens,...missing.map(r=>({name:r.name.trim(),route:screenRoute(r.route)}))].some(s=>s.route&&listed(s));
       if(missing.length) {this.addScreens(missing,choice,true,filtering?row=>!listed(row):undefined);this.change(d=>{d.arranged=true;});}
