@@ -84,7 +84,10 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     const zoomed=await camera(),zoomedBox=await frameBox.boundingBox();
     expect(zoomed.zoom/unzoomed.zoom).toBeCloseTo(1.1,5);
     expect(zoomedBox.width/unzoomedBox.width).toBeCloseTo(1.1,3);
-    expect((zoomedBox.x-stageBox.x-zoomed.px)/zoomed.zoom).toBeCloseTo((unzoomedBox.x-stageBox.x-unzoomed.px)/unzoomed.zoom,1);
+    // Frames sit on whole screen pixels (live previews would show a seam otherwise), so a frame's world position is
+    // exact to half a screen pixel at each zoom.
+    const unzoomedWorld=(unzoomedBox.x-stageBox.x-unzoomed.px)/unzoomed.zoom,zoomedWorld=(zoomedBox.x-stageBox.x-zoomed.px)/zoomed.zoom;
+    expect(Math.abs(zoomedWorld-unzoomedWorld)).toBeLessThanOrEqual(0.5/zoomed.zoom+0.5/unzoomed.zoom+0.01);
     expect((zoomedBox.y-stageBox.y-zoomed.py)/zoomed.zoom).toBeCloseTo((unzoomedBox.y-stageBox.y-unzoomed.py)/unzoomed.zoom,1);
     await page.locator('[aria-label="Design canvas"]').dispatchEvent('wheel',{...pivot,ctrlKey:true,deltaY:200*(1-1/1.1)});
     expect((await camera()).zoom).toBeCloseTo(unzoomed.zoom,5);

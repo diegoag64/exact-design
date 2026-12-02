@@ -117,6 +117,8 @@ Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use
 
 ## Canvas interaction
 
+Live previews come from another origin, so the browser composites each one apart from the canvas and snaps it to device pixels on its own. Each frame's position is rounded to whole pixels, and nothing is painted behind a live preview: a colour there would show as a hairline at the frame's edges at some zoom levels. The preview proxy gives a page without a background of its own the browser's default `Canvas` colour, as a tab would. Blank screens keep their paper.
+
 | Input | Behavior |
 | --- | --- |
 | Trackpad / wheel | Pan without selecting or moving app elements |
