@@ -1,0 +1,15 @@
+{
+  "fetch": [
+    {"prefix": "https://api.fixture.test/me", "status": 200, "body": {"name": "Ada"}},
+    {"prefix": "https://api.fixture.test/notes", "status": 200, "body": [{"id": 7, "title": "Launch"}]},
+    {"prefix": "http://192.0.2.1", "fail": true}
+  ],
+  "store": {"session.token": "fixture-token"},
+  "states": [
+    {"id": "library", "name": "Library, signed in", "route": "/"},
+    {"id": "empty", "name": "Library, empty", "route": "/", "fetch": [
+      {"prefix": "https://api.fixture.test/notes", "status": 200, "body": []}
+    ]},
+    {"id": "signed-out", "name": "Sign in", "route": "/", "store": {"session.token": null}}
+  ]
+}

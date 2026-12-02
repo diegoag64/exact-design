@@ -6,6 +6,8 @@ routes nav
     project "/project"
     addScreen "/add-screen"
     expo "/expo"
+    onboard "/setup"
+    devices "/devices"
 
 shape SnapTarget
   value: number
@@ -210,6 +212,8 @@ shape Document
   status: string
   resizing: bool
   devices: DeviceOption[]
+  workspaceDevices: WorkspaceDevice[]
+  customViewports: number
   nativeDevices: DeviceOption[]
   deviceSets: DeviceSet[]
 
@@ -227,6 +231,55 @@ shape DeviceSet
   slug: string
   label: string
   count: number
+  members: string[]
+
+// A device this workspace shows, with its size here and how many viewports and screens use it.
+shape WorkspaceDevice
+  name: string
+  slug: string
+  kind: string
+  width: number
+  height: number
+  viewports: number
+  screens: number
+  preset: bool
+  label: string
+
+// A device in onboarding: whether it is chosen, and its size for this workspace.
+shape ChosenDevice
+  name: string
+  slug: string
+  kind: string
+  width: number
+  height: number
+  chosen: bool
+
+// A line of test data in onboarding: a store value, an answer, a blocked address, or what a state changes.
+// `label` and `target` say what it is, `detail` what it gives, and `tip` is its tooltip.
+shape DataLine
+  id: string
+  icon: string
+  label: string
+  target: string
+  detail: string
+  tip: string
+
+// Shared test data from one file. `kind` is "store", "answers" (for one server, `origin`) or "blocked".
+shape DataGroup
+  id: string
+  kind: string
+  title: string
+  origin: string
+  source: string
+  note: string
+  lines: DataLine[]
+
+// What every preview state starts with. `files` names where to edit it. An older helper reports none (`reported`).
+shape SharedData
+  reported: bool
+  summary: string
+  files: string
+  groups: DataGroup[]
 
 shape Reply
   error: string
@@ -241,12 +294,23 @@ shape DiscoveredScreen
   name: string
   route: string
   dynamic: bool
+  // A preview state's id, or "" for a route the app lists; `path` is the route without Studio's parameters.
+  state: string
+  path: string
   added: bool
+  // A plain route whose path a preview state also opens: Add all skips it.
+  covered: bool
+  // Onboarding's preview of the screen, and what a state changes in the shared test data.
+  previewSource: string
+  changes: DataLine[]
 
 shape Discovery
   owner: string
   routes: DiscoveredScreen[]
   error: string
+  // A preview-states.json that does not read; the app's routes still list.
+  notice: string
+  shared: SharedData
 
 shape HistoryChange
   id: string
@@ -860,6 +924,8 @@ component Studio
   action follow(url: string)
     nav = go(nav, url)
   action closeLibrary
+    if top(nav).name == "onboard"
+      onboardClosed = true
     nav = back(nav)
   action projectSettings
     if editing
@@ -871,7 +937,8 @@ component Studio
   action addScreen
     screenName = ""
     screenPath = "/"
-    screenPreset = "Phone"
+    // New screens start with the workspace's narrowest device, such as the iPhone Pro Max onboarding chose.
+    screenPreset = match first(doc.workspaceDevices) { case some(d) => d.name, case none => "Phone" }
     screenKind = doc.projectUrl == "" ? "blank" : "add"
     libraryChanged = none
     nav = go(nav, path("addScreen"))
@@ -887,6 +954,118 @@ component Studio
     screenPath = value
   action choosePreset(value: string)
     screenPreset = value
+  // Onboarding: the first connection of an app chooses its screens and devices, with a preview and the app's test data.
+  state onboardUrl = ""
+  state onboardName = ""
+  state onboardTab = "screens"
+  state onboardToggled: string[] = []
+  state onboardFocus = ""
+  state onboardDevices: ChosenDevice[] = []
+  // Onboarding and the Screens panel share one revision, so a refresh in either reads the app again for both.
+  resource onboarding = discover(onboardUrl, doc.groups.map(g => g.route), discoveryRevision) as shape Discovery else empty()
+  derive onboardReady = onboarding.owner == onboardUrl and onboardUrl != "" and not pending(onboarding)
+  derive onboardRoutes = onboarding.routes.filter(r => not r.dynamic)
+  derive onboardPatterns = onboarding.routes.filter(r => r.dynamic).length
+  // A plain route a state covers starts unchosen; a click flips a route from where it started.
+  derive onboardChosen = onboardRoutes.filter(r => r.covered == onboardToggled.includes(r.route))
+  derive onboardStates = onboardRoutes.filter(r => r.state != "")
+  derive onboardChanged = onboardStates.filter(r => r.changes.length > 0).length
+  derive onboardNarrow = viewport.width < 700
+  derive onboardShown = onboardRoutes.filter(r => r.route == onboardFocus).length > 0 ? onboardRoutes.filter(r => r.route == onboardFocus) : onboardChosen.concat(onboardRoutes).slice(0, 1)
+  derive onboardShownRoute = onboardShown.map(r => r.route).join("")
+  // The screen shown before stays loaded under the current one, so a switch never shows a blank or half-drawn frame:
+  // a fixture preview stays transparent until it has settled, and the last screen shows through it meanwhile.
+  state onboardPrevious = ""
+  derive onboardFrames = onboardRoutes.filter(r => r.route == onboardShownRoute or r.route == onboardPrevious)
+  // Screens whose preview is showing: a fixture preview says so once it has settled, a live one when it loads.
+  state onboardShowing: string[] = []
+  derive onboardLoading = onboardShownRoute != "" and not onboardShowing.includes(onboardShownRoute)
+  action onboardFrameLoaded(route: string, live: bool)
+    if live and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
+  action onboardFrameMessage(route: string, data: string)
+    if data == "exact-design:preview-shown" and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
+  derive onboardPicked = onboardDevices.filter(d => d.chosen)
+  // The dialog fits the window; the preview shows the whole device frame, scaled to fit its pane in both directions,
+  // since an app's own overscroll setting can keep a wheel over the preview from scrolling the pane.
+  derive onboardDialogHeight = min(640, max(360, viewport.height - 40))
+  derive onboardPaneHeight = max(120, onboardDialogHeight - 216)
+  derive onboardScale = min(300 / onboardFrame.width, onboardPaneHeight / onboardFrame.height)
+  // The preview shows the focused screen at the narrowest chosen device.
+  derive onboardFrame = match first(onboardPicked) { case some(d) => d, case none => ChosenDevice(name="iPhone Pro Max", slug="iphone-pro-max", kind="phone", width=440, height=956, chosen=false) }
+  action openOnboarding(url: string, name: string, viewports: string)
+    if editing
+      finishEditing()
+    onboardUrl = url
+    onboardName = name
+    onboardTab = "screens"
+    onboardToggled = []
+    onboardFocus = ""
+    onboardPrevious = ""
+    onboardShowing = []
+    discoveryRevision = discoveryRevision + 1
+    onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(d.name == (viewports == "" ? "iPhone Pro Max" : viewports) or doc.deviceSets.filter(set => set.name == viewports).map(set => set.members).flat().includes(d.name))))
+    libraryChanged = none
+    // From the Project dialog, onboarding takes its place, so finishing returns to the canvas.
+    nav = top(nav).name == "editor" ? go(nav, path("onboard")) : replace(nav, path("onboard"))
+  action chooseOnboardTab(value: string)
+    onboardTab = value
+  action toggleOnboardScreen(route: string)
+    onboardToggled = onboardToggled.includes(route) ? onboardToggled.filter(r => r != route) : onboardToggled.concat([route])
+    focusOnboardScreen(route)
+  action focusOnboardScreen(route: string)
+    if route != onboardShownRoute
+      // Only the new screen and the one it replaces stay loaded; a dropped frame loads again next time.
+      onboardShowing = onboardShowing.filter(r => r == route or r == onboardShownRoute)
+      onboardPrevious = onboardShownRoute
+    onboardFocus = route
+  action toggleOnboardDevice(name: string)
+    onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, chosen=not d.chosen) : d)
+  action onboardWidth(name: string, value: string)
+    match parseNumber(value)
+      case some(n)
+        onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, width=round(n)) : d)
+      case none
+        onboardTab = onboardTab
+  action onboardHeight(name: string, value: string)
+    match parseNumber(value)
+      case some(n)
+        onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, height=round(n)) : d)
+      case none
+        onboardTab = onboardTab
+  action refreshOnboarding
+    discoveryRevision = discoveryRevision + 1
+  // Connect without adding screens, as the Project dialog did before onboarding.
+  action connectOnly
+    send libraryChanged = library("connect", onboardName, onboardUrl, "", "", time.epochAtZero + performanceNow())
+  // Devices and routes go to the data module one per line: `Name=WIDTHxHEIGHT`, and each route.
+  action finishOnboarding
+    // The canvas veils again while the chosen screens load, as it does when the page opens, so they appear together.
+    booting = true
+    bootSeen = -1
+    startTidy()
+    send libraryChanged = library("onboard", onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), time.epochAtZero + performanceNow())
+  // Devices: the sizes every screen of this workspace uses, changed in one place.
+  state deviceToAdd = ""
+  derive addableDevices = doc.devices.filter(d => doc.workspaceDevices.filter(w => w.name == d.name).length == 0)
+  action manageDevices
+    if editing
+      finishEditing()
+    deviceToAdd = ""
+    nav = go(nav, path("devices"))
+  action deviceWidth(name: string, height: number, value: string)
+    send changed = edit("device-size", name, `${value}x${height}`, 0, 0, time.epochAtZero + performanceNow())
+  action deviceHeight(name: string, width: number, value: string)
+    send changed = edit("device-size", name, `${width}x${value}`, 0, 0, time.epochAtZero + performanceNow())
+  action chooseDeviceToAdd(value: string)
+    deviceToAdd = value
+  action addDeviceToAll
+    startTidy()
+    send changed = edit("device-add", deviceToAdd, "", 0, 0, time.epochAtZero + performanceNow())
+    deviceToAdd = ""
+  action removeDevice(name: string)
+    send changed = edit("device-remove", name, "", 0, 0, time.epochAtZero + performanceNow())
   action chooseKind(value: string)
     screenKind = value
   action refreshDiscovery
@@ -896,7 +1075,11 @@ component Studio
     screenPath = route
     libraryChanged = none
   action saveProject
-    send libraryChanged = library("connect", projectNameValue, projectUrlValue, "", "", time.epochAtZero + performanceNow())
+    // A new app starts with onboarding; renaming the connected one saves at once.
+    if (projectUrlValue.trim().startsWith("http://") or projectUrlValue.trim().startsWith("https://")) and doc.projectUrl == ""
+      openOnboarding(projectUrlValue.trim(), projectNameValue.trim() == "" ? "Project" : projectNameValue.trim(), "")
+    else
+      send libraryChanged = library("connect", projectNameValue, projectUrlValue, "", "", time.epochAtZero + performanceNow())
   action disconnectProject
     send libraryChanged = library("disconnect", "", "", "", "", time.epochAtZero + performanceNow())
   action addAllScreens
@@ -969,13 +1152,14 @@ component Studio
   // fitted. Its indicator fades in after a short delay, so a fast load shows only a blank canvas. It leaves the moment
   // every visible preview has reported, at once when there is none to wait for, and on a click or Edit app. A preview
   // can fail to report (an app error, a stopped app server), so it also leaves after 4 seconds without progress, or 15 in all.
+  // Finishing onboarding raises it again for the screens just added.
   state booting = true
   state bootSeen = -1
   derive setupPending = setupUrl != "" and appliedSetup != setupKey and setupError == "" and not setupDismissed
   derive still = viewport.prefersReducedMotion
   action finishBoot
     booting = false
-  task bootReady when booting and not pending(doc) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
+  task bootReady when booting and not pending(doc) and not pending(libraryChanged) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
     after(1, finishBoot)
   action trackBoot
     bootSeen = previews.loaded
@@ -985,7 +1169,7 @@ component Studio
     after(4000, finishBoot)
   task bootTimeout when booting
     after(15000, finishBoot)
-  derive addableScreens = discovered.routes.filter(r => not r.added and not r.dynamic).length
+  derive addableScreens = discovered.routes.filter(r => not r.added and not r.dynamic and not r.covered).length
   // A setup link (`/?connect=<app url>&name=<name>&viewports=<set or device>&show=<screens>`) connects that project and adds
   // each of its screens once per browser; reloading the link leaves later edits alone. `show` lists the screens,
   // by name or route, that start visible; the others are added hidden so their previews do not load.
@@ -996,8 +1180,15 @@ component Studio
   state setupRunning = false
   state setupError = ""
   state setupDismissed = false
+  // A setup link for a new app opens onboarding with its choices filled in; `skip=1`, or the app already connected,
+  // adds the screens at once as before.
   action runSetup
     appliedSetup = setupKey
+    if searchParam(top(nav), "skip") != "1" and setupUrl != doc.projectUrl and doc.projectUrl == ""
+      openOnboarding(setupUrl, setupName, searchParam(top(nav), "viewports"))
+    else
+      setupAll()
+  action setupAll
     setupError = ""
     setupRunning = true
     startTidy()
@@ -1006,7 +1197,11 @@ component Studio
     setupError = ""
     setupDismissed = true
   // A failed setup (the app not started yet) runs again on the next load, unless its error was dismissed.
-  task autoSetup when setupUrl != "" and appliedSetup != setupKey and setupError == "" and not setupDismissed and not pending(doc) and not pending(libraryChanged)
+  // While no project is connected, a setup link offers onboarding again on each load, even if this browser applied it
+  // before: closing onboarding leaves the workspace empty. Closing it holds it back until the next load.
+  state onboardClosed = false
+  derive setupOnboards = searchParam(top(nav), "skip") != "1" and doc.projectUrl == "" and not onboardClosed
+  task autoSetup when setupUrl != "" and (appliedSetup != setupKey or setupOnboards) and setupError == "" and not setupDismissed and not pending(doc) and not pending(libraryChanged)
     after(1, runSetup)
   action afterLibrary
     match libraryChanged
@@ -1337,6 +1532,7 @@ component Studio
         MenuItem(label=(editing or doc.frameSelected ? "Zoom to screen" : "Zoom to selection"), icon="scan", shortcut="⇧2", disabled=false, destructive=false, menu="studio-menu", testId="menu-fit-selection", press=fitSelection)
         MenuDivider()
         MenuItem(label="Add screen", icon="plus", shortcut="", disabled=editing, destructive=false, menu="studio-menu", testId="menu-add", press=addScreen)
+        MenuItem(label="Devices…", icon="monitor-smartphone", shortcut="", disabled=(editing or doc.workspaceDevices.length == 0), destructive=false, menu="studio-menu", testId="menu-devices", press=manageDevices)
         MenuItem(label=(leftOpen ? "Hide layers panel" : "Show layers panel"), icon="panel-left", shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-layers", press=toggleLeft)
         MenuItem(label=(rightOpen ? "Hide inspector" : "Show inspector"), icon="panel-right", shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-inspector", press=toggleRight)
       for entry in stack(nav) key=entry.id
@@ -1398,6 +1594,7 @@ component Studio
                       SmallButton(icon=(collage ? "layout-grid" : "rows-2"), label="Tidy up", hint=(scene.filter != "" ? `Tidy up · Line up the ${kindName(scene.filter)} sizes left to right, in list order · Choose All to use the ${collage ? "collage" : "single column"}` : collage ? "Tidy up · Pack screens into columns as a collage · Each screen's viewports stay side by side" : "Tidy up · Arrange one row per screen in a single column"), selected=false, disabled=false, testId="tidy-up", press=tidyUp)
                       button popovertarget="layout-menu" class=SmallTool width=24 padding=0 margin-left=-4 aria-label="Tidy up layout" aria-haspopup="menu" data-tip=`Tidy up layout · ${layoutName}` testId="layout-options" color="ink.secondary" background-color="transparent"
                         Icon(name="chevron-down", size=12, angle=0)
+                      SmallButton(icon="monitor-smartphone", label="Devices", hint="Devices · Resize every viewport of a device at once, or add a device to every screen", selected=false, disabled=(doc.workspaceDevices.length == 0), testId="manage-devices", press=manageDevices)
                       SmallButton(icon="plus", label="Add screen", hint="Add screen · Choose a route from your project or start a blank screen", selected=false, disabled=false, testId="add-screen", press=addScreen)
                     // The size filter: one device kind on the canvas and in the list below. It appears once the workspace mixes kinds.
                     if scene.filter != "" or scene.filters.filter(f => f.kind != "" and f.count > 0).length > 1
@@ -1448,7 +1645,9 @@ component Studio
               column id="canvas-stage" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas"
                 // A parked frame stays in place, not drawn and not taking input, so its preview keeps running.
                 for v in scene.views.filter(v => not v.hidden or v.parked) key=v.id
-                  column position="absolute" left=0 top=0 translate=`${(hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom}px ${(hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color="paper" border="none" box-shadow="none" testId=`frame-${v.id}`
+                  // A live app paints its own page; paper behind it would show at its edges. Each frame sits on whole pixels: a
+                  // preview from another origin is composited apart and snapped on its own, so a fractional corner leaves a seam.
+                  column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom)}px ${round((hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     ScreenView(source=v.previewSource, layers=v.layers, prefix=v.id, selected=(doc.screenId == v.screenId and not doc.frameSelected ? doc.selected : ""), dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing, activate=previewClick)
                 canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design(scene.drawing, doc.selected, zoom, (hand ? cameraX + dx * zoom : cameraX), (hand ? cameraY + dy * zoom : cameraY), (hand ? 0 : dragX), (hand ? 0 : dragY), doc.resizing, snapping) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
                 if booting
@@ -2096,7 +2295,7 @@ component Studio
                     text `Clicked ${clicks}` font="type.caption" color="ink.secondary" padding="2px 8px" border-radius=10 background-color="surface.field" testId="preview-clicks"
                   IconButton(icon="x", label="Close preview", hint="Close preview", shortcut="", selected=false, disabled=editing, testId="close-preview", press=togglePreview)
                 scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu"
-                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color="paper" testId="live-screen"
+                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen"
                     ScreenView(source=doc.previewSource, layers=doc.layers, prefix="preview", selected="", dx=0, dy=0, resizing=false, activate=previewClick)
         if entry.name == "project" or entry.name == "addScreen"
           column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
@@ -2154,20 +2353,26 @@ component Studio
                               Icon(name="info", size=14, angle=0)
                               text "No screens found. Enter a route below." font="type.caption" testId="discovery-empty"
                           else
+                            if discovered.notice != ""
+                              row gap=8 align-items="flex-start" padding="6px 8px" color="ink.secondary"
+                                Icon(name="circle-alert", size=14, angle=0)
+                                text discovered.notice font="type.caption" flex=1 role="status" testId="discovery-notice"
                             scroll max-height=184 border="1px solid line.subtle" border-radius="radius.panel"
                               column gap=1 padding=4
                                 for screen, i in discovered.routes key=screen.route
-                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=(screenPath == screen.route and screenName == screen.name ? TreeRowSelected : TreeRow) testId=`discovered-${i}` aria-label=`${screen.name}, ${screen.route}` display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1)
+                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=(screenPath == screen.route and screenName == screen.name ? TreeRowSelected : TreeRow) testId=`discovered-${i}` aria-label=(screen.state != "" ? `${screen.name}, ${screen.path}, fixture data` : `${screen.name}, ${screen.route}`) display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1)
                                     column color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.muted") flex-shrink=0
                                       Icon(name=(screen.added ? "check" : "route"), size=14, angle=0)
                                     column flex=1 min-width=0 gap=0 align-items="flex-start"
                                       text screen.name font="type.body" font-weight=500
-                                      text screen.route font="type.mono" color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.secondary") text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=screen.route
+                                      text screen.path font="type.mono" color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.secondary") text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=screen.path
                                     if screen.added
                                       text "Added" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field"
                                     else
                                       if screen.dynamic
                                         text "Set path" font="type.caption" color="ink.selected" padding="1px 6px" border-radius=8 background-color="surface.notice"
+                                      if screen.state != ""
+                                        text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s fixture data instead of its server"
                   column gap=4
                     FieldLabel(label="Screen name")
                     input value=screenName input=screenNameInput class=Field placeholder="Settings" aria-label="Screen name" testId="new-screen-name"
@@ -2210,6 +2415,226 @@ component Studio
                   button press=saveScreen disabled=(screenName.trim() == "" or pending(libraryChanged)) class=PrimaryButton testId="create-screen"
                     Icon(name="plus", size=14, angle=0)
                     text "Add screen"
+        if entry.name == "onboard"
+          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
+            column class=Dialog width=880 max-width="100%" height=onboardDialogHeight aria-label=`Set up ${onboardName}` testId="onboarding"
+              row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle"
+                row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary"
+                  Icon(name="link-2", size=14, angle=0)
+                column flex=1 min-width=0
+                  text `Set up ${onboardName}` font="type.heading" font-weight=600
+                  text `Choose the screens and devices to start with · ${onboardUrl}` font="type.caption" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                IconButton(icon="refresh-cw", label="Refresh screens", hint="Refresh screens · Read the app's routes and preview-states.json again", shortcut="", selected=false, disabled=pending(onboarding), testId="onboarding-refresh", press=refreshOnboarding)
+                IconButton(icon="x", label="Close", hint="Close · Connect later from the project menu", shortcut="", selected=false, disabled=false, testId="onboarding-close", press=closeLibrary)
+              row padding="12px 16px 0" flex-shrink=0
+                row class=Segmented role="group" aria-label="Setup steps" width="100%"
+                  button press=chooseOnboardTab("screens") class=(onboardTab == "screens" ? SegmentOn : Segment) aria-pressed=(onboardTab == "screens") testId="onboarding-tab-screens"
+                    text `Screens ${onboardChosen.length}`
+                  button press=chooseOnboardTab("data") class=(onboardTab == "data" ? SegmentOn : Segment) aria-pressed=(onboardTab == "data") testId="onboarding-tab-data"
+                    text `Test data ${onboardStates.length}`
+                  button press=chooseOnboardTab("devices") class=(onboardTab == "devices" ? SegmentOn : Segment) aria-pressed=(onboardTab == "devices") testId="onboarding-tab-devices"
+                    text `Devices ${onboardPicked.length}`
+              if not onboardReady
+                row flex=1 gap=8 align-items="center" justify-content="center" color="ink.secondary" role="status"
+                  Icon(name="refresh-cw", size=14, angle=0)
+                  text "Finding screens…" font="type.body"
+              else
+                if onboarding.error != "" and onboardRoutes.length == 0
+                  row flex=1 gap=8 align-items="center" justify-content="center" padding=24 color="ink.secondary"
+                    Icon(name="circle-alert", size=14, angle=0)
+                    text onboarding.error font="type.caption" role="status" testId="onboarding-error"
+                else
+                  if onboardTab == "screens"
+                    row flex=1 min-height=0 gap=16 padding=16
+                      column flex=1 min-width=0 gap=8
+                        if onboarding.notice != ""
+                          row gap=8 align-items="flex-start" color="ink.secondary"
+                            Icon(name="circle-alert", size=14, angle=0)
+                            text onboarding.notice font="type.caption" flex=1 role="status" testId="onboarding-notice"
+                        scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel"
+                          column gap=1 padding=4
+                            for screen, i in onboardRoutes key=screen.route
+                              // One surface per row: the preview button fills it under the checkbox, so hover, press and focus cover the whole row.
+                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px"
+                                button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(screen.covered == onboardToggled.includes(screen.route)) aria-label=`Add ${screen.name}` data-tip=(screen.covered == onboardToggled.includes(screen.route) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(screen.covered == onboardToggled.includes(screen.route) ? "ink.selected" : "ink.muted")
+                                  Icon(name=(screen.covered == onboardToggled.includes(screen.route) ? "check" : "square"), size=14, angle=0)
+                                button press=focusOnboardScreen(screen.route) aria-label=`Preview ${screen.name}` testId=`onboarding-screen-${i}` position="absolute" inset=0 z-index=0 display="flex" align-items="center" gap=8 padding="0 8px 0 36px" border-width=0 border-radius="radius.control" background-color="transparent" color="ink.primary"
+                                  :hover
+                                    background-color="transparent"
+                                  :active
+                                    background-color="transparent"
+                                  :focus-visible
+                                    box-shadow="inset 0 0 0 2px accent"
+                                  column flex=1 min-width=0 gap=0 align-items="flex-start"
+                                    text screen.name font="type.body" font-weight=500 width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                    text screen.path font="type.mono" color="ink.secondary" width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                  if screen.state != ""
+                                    text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s test data instead of its server"
+                                  if screen.covered
+                                    text "Live" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Live · Opens against the app’s server. A preview state shows this path with test data"
+                        if onboardPatterns > 0
+                          text `${onboardPatterns} more routes need a concrete path, such as /notes/7. Add them later with Add screen.` font="type.caption" color="ink.muted"
+                      column width=300 flex-shrink=0 gap=8 min-height=0
+                        for shown in onboardShown key=shown.route
+                          row gap=6 align-items="center" color="ink.secondary"
+                            Icon(name=kindIcon(onboardFrame.kind), size=14, angle=0)
+                            text `${shown.name} · ${onboardFrame.name} ${onboardFrame.width} × ${onboardFrame.height}` font="type.caption" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="onboarding-preview-label"
+                        column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0
+                          column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box"
+                            column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview"
+                              for frame in onboardFrames key=frame.route
+                                iframe src=frame.previewSource load=onboardFrameLoaded(frame.route, frame.state == "") message=onboardFrameMessage(frame.route) position="absolute" top=0 left=0 width="100%" height="100%" border="none" outline="none" box-shadow="none" z-index=(frame.route == onboardShownRoute ? 2 : 1) title=`Preview of ${frame.name}` sandbox="allow-scripts allow-same-origin allow-forms" testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
+                            if onboardLoading
+                              for shown in onboardShown key=shown.route
+                                row position="absolute" left=0 right=0 bottom=10 z-index=3 justify-content="center" pointer-events="none" animation=(still ? "none" : "veilIn 160ms ease-out 150ms both") testId="onboarding-loading"
+                                  row class=FloatingBar gap=6 align-items="center" padding="4px 10px" color="ink.secondary" white-space="nowrap" role="status" aria-label=`Loading ${shown.name}`
+                                    column display="flex" animation=(still ? "none" : "nativeSpin 1s linear infinite")
+                                      Icon(name="refresh-cw", size=12, angle=0)
+                                    text "Loading…" font="type.caption"
+                  if onboardTab == "data"
+                    column flex=1 min-height=0 gap=12 padding=16
+                      if onboarding.notice != ""
+                        row gap=8 align-items="flex-start" color="ink.secondary" flex-shrink=0
+                          Icon(name="circle-alert", size=14, angle=0)
+                          text onboarding.notice font="type.caption" flex=1 role="status" testId="onboarding-data-notice"
+                      if onboardStates.length == 0
+                        row gap=8 align-items="flex-start" padding="8px 10px" border-radius="radius.control" background-color="surface.notice" color="ink.secondary" flex-shrink=0 testId="onboarding-no-data"
+                          column flex-shrink=0 padding-top=1
+                            Icon(name="info", size=14, angle=0)
+                          text "This app declares no preview states. Add preview-states.json beside its app.json to show screens that need a server, such as a signed-in inbox, with test data instead. Then click Refresh screens." font="type.caption" color="ink.primary" flex=1 min-width=0
+                      if onboardStates.length > 0 and onboarding.shared.reported
+                        column gap=2 flex-shrink=0
+                          text "A preview state opens its screen with test data instead of the app’s server: saved answers to its requests, and values its store starts with." font="type.caption" color="ink.secondary"
+                          text `To change the data, edit ${onboarding.shared.files}, then click Refresh screens.` font="type.caption" color="ink.secondary" testId="onboarding-data-files"
+                        // Side by side, or stacked in a narrow window.
+                        row flex=1 min-height=0 gap=16 flex-direction=(onboardNarrow ? "column" : "row")
+                          column flex=1 min-width=0 min-height=0 gap=8
+                            text (onboarding.shared.groups.length == 0 ? `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"}` : onboardChanged == 0 ? `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"} · All start with the shared data` : `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"} · ${onboardChanged} ${onboardChanged == 1 ? "changes" : "change"} the shared data`) font="type.caption" color="ink.secondary" flex-shrink=0 testId="onboarding-data-summary"
+                            scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel"
+                              column padding="0 12px" role="list" aria-label="Preview states"
+                                for state, i in onboardStates key=state.route
+                                  row gap=12 align-items="flex-start" padding="6px 0" border-top=(i == 0 ? "0 solid line.subtle" : "1px solid line.subtle") role="listitem" testId=`onboarding-state-${i}`
+                                    column width=(onboardNarrow ? 112 : 172) flex-shrink=0 gap=0
+                                      text state.name font="type.body" font-weight=500 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.name
+                                      text state.path font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.path
+                                    column flex=1 min-width=0 gap=6 padding-top=1
+                                      if state.changes.length == 0
+                                        text (onboarding.shared.groups.length == 0 ? "No test data" : "Shared data only") font="type.caption" color="ink.secondary" testId=`onboarding-state-same-${i}`
+                                      for change, j in state.changes key=change.id
+                                        row gap=6 align-items="flex-start" data-tip=change.tip
+                                          column color="ink.selected" flex-shrink=0 padding-top=1
+                                            Icon(name=change.icon, size=14, angle=0)
+                                          column flex=1 min-width=0 gap=0
+                                            row column-gap=4 row-gap=0 align-items="baseline" flex-wrap="wrap"
+                                              text change.label font="type.body" flex-shrink=0 testId=`onboarding-change-label-${i}-${j}`
+                                              text change.target font="type.mono" testId=`onboarding-change-target-${i}-${j}` min-width=0 max-width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                            if change.detail != ""
+                                              text change.detail font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId=`onboarding-change-detail-${i}-${j}`
+                          column flex=(onboardNarrow ? "1 1 0" : "0 0 300px") min-width=0 min-height=0 gap=8
+                            text "Every state starts with" font="type.caption" color="ink.secondary" flex-shrink=0
+                            scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.field"
+                              column gap=14 padding=12 testId="onboarding-shared"
+                                if onboarding.shared.groups.length == 0
+                                  text "Nothing shared. Each state declares its own test data." font="type.caption" color="ink.secondary" testId="onboarding-shared-none"
+                                else
+                                  text onboarding.shared.summary font="type.caption" font-weight=600 testId="onboarding-shared-summary"
+                                for group, g in onboarding.shared.groups key=group.id
+                                  column gap=4 testId=`onboarding-group-${g}`
+                                    row gap=8 align-items="baseline"
+                                      text group.title font="type.caption" font-weight=600 color="ink.secondary" flex=1 min-width=0 testId=`onboarding-group-title-${g}`
+                                      text group.source font="type.caption" color="ink.secondary" flex-shrink=0 data-tip=`From ${group.source} · Edit this file to change these, then click Refresh screens`
+                                    if group.origin != ""
+                                      text group.origin font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                    for line in group.lines key=line.id
+                                      row gap=8 align-items="center" data-tip=line.tip
+                                        if line.icon != ""
+                                          column color="ink.secondary" flex-shrink=0
+                                            Icon(name=line.icon, size=14, angle=0)
+                                        if group.kind == "store"
+                                          text line.target font="type.mono" flex-shrink=0
+                                          text line.detail font="type.mono" color="ink.secondary" flex=1 min-width=0 text-align="right" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                        else
+                                          text line.target font="type.mono" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                          if line.detail != ""
+                                            text line.detail font="type.mono" color="ink.secondary" flex-shrink=0
+                                    if group.note != ""
+                                      text group.note font="type.caption" color="ink.secondary"
+                  if onboardTab == "devices"
+                    scroll flex=1 min-height=0
+                      column gap=8 padding=16
+                        text "Choose the devices every screen starts with, and their sizes. Change them later with Devices in the Screens panel." font="type.caption" color="ink.secondary"
+                        for device in onboardDevices key=device.slug
+                          row gap=8 align-items="center" height=32 testId=`onboarding-device-${device.slug}`
+                            button press=toggleOnboardDevice(device.name) class=SmallTool role="checkbox" aria-checked=device.chosen aria-label=`Use ${device.name}` data-tip=(device.chosen ? `Leave out ${device.name}` : `Use ${device.name}`) testId=`onboarding-use-${device.slug}` color=(device.chosen ? "ink.selected" : "ink.muted")
+                              Icon(name=(device.chosen ? "check" : "square"), size=14, angle=0)
+                            column color="ink.muted" flex-shrink=0
+                              Icon(name=kindIcon(device.kind), size=14, angle=0)
+                            text device.name font="type.body" flex=1 min-width=0
+                            if device.chosen
+                              row width=84 flex-shrink=0
+                                InlineField(minimum="100", prefix="W", icon="", value=`${device.width}`, accessibleLabel=`${device.name} width`, hint=`${device.name} width`, testId=`onboarding-width-${device.slug}`, disabled=false, change=onboardWidth(device.name))
+                              row width=84 flex-shrink=0
+                                InlineField(minimum="100", prefix="H", icon="", value=`${device.height}`, accessibleLabel=`${device.name} height`, hint=`${device.name} height`, testId=`onboarding-height-${device.slug}`, disabled=false, change=onboardHeight(device.name))
+                            else
+                              text `${device.width} × ${device.height}` font="type.mono" color="ink.muted" width=176 text-align="right" flex-shrink=0
+              row padding="12px 16px" gap=8 align-items="center" border-top="1px solid line.subtle" flex-shrink=0
+                if libraryError != ""
+                  row gap=8 align-items="flex-start" color="ink.danger" flex=1 min-width=0
+                    Icon(name="circle-alert", size=14, angle=0)
+                    text libraryError role="alert" color="ink.primary" font="type.caption" flex=1 testId="onboarding-failed"
+                else
+                  text (onboardPicked.length == 0 ? "Choose at least one device." : `${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"} × ${onboardPicked.length} ${onboardPicked.length == 1 ? "device" : "devices"}`) font="type.caption" color="ink.secondary" flex=1 min-width=0 testId="onboarding-summary"
+                button press=connectOnly disabled=pending(libraryChanged) class=SecondaryButton data-tip="Connect only · Connect the app without adding screens. Add them later with Add screen" testId="onboarding-connect-only"
+                  text "Connect only"
+                button press=finishOnboarding disabled=(not onboardReady or onboardChosen.length == 0 or onboardPicked.length == 0 or pending(libraryChanged)) class=PrimaryButton testId="onboarding-finish"
+                  Icon(name="plus", size=14, angle=0)
+                  text `Add ${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"}`
+        if entry.name == "devices"
+          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
+            column class=Dialog width=480 max-width="100%" aria-label="Devices" testId="devices-dialog"
+              row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle"
+                row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary"
+                  Icon(name="monitor-smartphone", size=14, angle=0)
+                column flex=1 min-width=0
+                  text "Devices" font="type.heading" font-weight=600
+                  text "Each device's size applies to every screen" font="type.caption" color="ink.secondary"
+                IconButton(icon="x", label="Close", hint="Close", shortcut="", selected=false, disabled=false, testId="devices-close", press=closeLibrary)
+              column padding=16 gap=12 overflow-y="auto" min-height=0
+                for device in doc.workspaceDevices key=device.slug
+                  row gap=8 align-items="center" testId=`device-${device.slug}`
+                    column color="ink.muted" flex-shrink=0
+                      Icon(name=kindIcon(device.kind), size=14, angle=0)
+                    column flex=1 min-width=0
+                      text device.name font="type.body" font-weight=500
+                      text `${device.screens} ${device.screens == 1 ? "screen" : "screens"}${device.preset ? "" : " · custom size"}` font="type.caption" color="ink.secondary"
+                    row width=84 flex-shrink=0
+                      PropertyField(label="W", accessibleLabel=`${device.name} width`, value=`${device.width}`, testId=`device-width-${device.slug}`, change=deviceWidth(device.name, device.height))
+                    row width=84 flex-shrink=0
+                      PropertyField(label="H", accessibleLabel=`${device.name} height`, value=`${device.height}`, testId=`device-height-${device.slug}`, change=deviceHeight(device.name, device.width))
+                    SmallButton(icon="trash-2", label=`Remove ${device.name}`, hint=`Remove ${device.name} · Delete its viewport from every screen`, selected=false, disabled=(doc.workspaceDevices.length < 2 or pending(changed)), testId=`device-remove-${device.slug}`, press=removeDevice(device.name))
+                if doc.customViewports > 0
+                  text `${doc.customViewports} ${doc.customViewports == 1 ? "viewport has" : "viewports have"} a custom size and no device. Choose a device in the viewport's inspector to join one.` font="type.caption" color="ink.muted" testId="devices-custom"
+                column gap=4
+                  FieldLabel(label="Add to every screen")
+                  row gap=8
+                    row class=FieldShell flex=1 min-width=0
+                      row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" aria-hidden=true
+                        Icon(name=(deviceToAdd == "" ? "monitor-smartphone" : deviceIcon(deviceToAdd)), size=14, angle=0)
+                      select value=deviceToAdd change=chooseDeviceToAdd class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Device to add" testId="device-add-choice"
+                        option "Choose a device" value=""
+                        for device in addableDevices key=device.slug
+                          option device.label value=device.name
+                    button press=addDeviceToAll disabled=(deviceToAdd == "" or pending(changed)) class=SecondaryButton data-tip="Add · Give every screen a viewport of this device, then tidy" testId="device-add"
+                      Icon(name="plus", size=14, angle=0)
+                      text "Add"
+                if doc.status != "" and doc.status != "Saved"
+                  row gap=8 align-items="flex-start" color="ink.secondary"
+                    Icon(name="info", size=14, angle=0)
+                    text doc.status role="status" font="type.caption" color="ink.primary" flex=1 testId="devices-status"
+              row padding="12px 16px" gap=8 align-items="center" border-top="1px solid line.subtle"
+                row flex=1
+                button press=closeLibrary class=PrimaryButton testId="devices-done"
+                  text "Done"
         if entry.name == "expo"
           column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
             column class=Dialog width=440 aria-label="Expo Simulators" testId="expo-dialog"
@@ -2347,10 +2772,14 @@ component ScreenView
     resizing: bool
     activate: action
   view
-    column position="relative" width="100%" height="100%" overflow="hidden" background-color="paper" font-family="system-ui"
+    // Paper is a blank screen's page. Behind a live app it would show as a light seam at the frame's edges when the
+    // canvas zoom leaves the iframe's edge on a fractional pixel, so a live app paints its own background.
+    column position="relative" width="100%" height="100%" overflow="hidden" background-color=(source == "" ? "paper" : "transparent") font-family="system-ui"
       if source != ""
         // A new frame avoids adding preview URL changes to the editor's browser history.
         for url in [source] key=url
+          // Nothing is painted behind a live app: it is composited apart and scaled, so any colour there would show at its
+          // edges. The preview proxy gives a page without a background the browser's default canvas colour instead.
           iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
       else
         for n in layers key=n.id

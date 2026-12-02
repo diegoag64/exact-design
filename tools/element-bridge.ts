@@ -4,6 +4,7 @@ import {sharedBundle,sharedRuntimeChunk,quietFrameSampler} from './shared-runtim
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {decodeSpacing} from '../studio/spacing';
+import {FIXTURE_HEADER,STATE_PARAM,fixtureHeader,launchRedirect,launchedState,previewState,stateScript,withoutLaunch,type PreviewState} from './preview-states';
 export type ElementNode={id:string;identity:string;path:string;parent:string;depth:number;label:string;kind?:string;tag:string;site:number;instance:unknown[]};
 /** Frames that reported recently. Frame ids are scoped to a studio page, so a reload leaves the old page's
  *  frames in the table until they expire; live frames report at least every 1.2s. A frame without a time counts as live. */
@@ -14,7 +15,9 @@ const entryPath=/\/app(?:-[\w-]+)?\.js$/;
 const script=readFileSync(new URL('./element-bridge-client.js',import.meta.url),'utf8');
 const bridges=new Map<string,ElementBridge>();
 export function stopElementBridges(){for(const bridge of bridges.values())bridge.server.stop(true);bridges.clear();}
-export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){const port=20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;bridge=new ElementBridge(origin,port);bridges.set(origin,bridge);}return bridge;}
+export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){const port=20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;bridge=new ElementBridge(origin,port);bridges.set(origin,bridge);
+  // A frame can ask for a state before Studio rediscovers the project, as after a helper restart.
+  bridge.stateLoader=async()=>(await import('./app-states')).previewStatesFor(origin).then(found=>found.states);}return bridge;}
 export class ElementBridge {
   frames=new Map<string,ElementFrame>();seq=0;
   private hoverTime=0;
@@ -23,6 +26,11 @@ export class ElementBridge {
   commands=new Map<string,({seq:number;op:string;id:string;plan:string}&Record<string,any>)[]>();
   listeners=new Map<string,Set<ReadableStreamDefaultController<Uint8Array>>>();
   feedback=new Set<(frame:ElementFrame,packet:any)=>void>();
+  /** Fixture worlds a frame can open with `__ed_state=<id>` (tools/preview-states.ts). */
+  states=new Map<string,PreviewState>();
+  /** Reads the project's states again when a frame asks for one the bridge does not hold. */
+  stateLoader?:()=>Promise<unknown[]>;
+  private stateLoad?:Promise<void>;private stateLoadedAt=0;
   server:ReturnType<typeof Bun.serve>;
   constructor(readonly target:string,port=0){
     this.server=Bun.serve({hostname:'127.0.0.1',port,maxRequestBodySize:16*1024*1024,idleTimeout:255,
@@ -60,6 +68,20 @@ export class ElementBridge {
     finally{abort.abort();if(streams.get(packet.id)===abort)streams.delete(packet.id);}
   }
   get origin(){return this.server.url.origin;}
+  /** Replace the preview states. Validates every state first, so a bad one changes nothing. */
+  setPreviewStates(values:unknown[]){
+    const states=values.map(previewState),ids=new Set(states.map(s=>s.id));
+    if(ids.size!==states.length)throw new Error('Preview state ids must be unique.');
+    this.states=new Map(states.map(s=>[s.id,s]));
+    return [...ids];
+  }
+  /** Reload the states through `stateLoader`, at most once every two seconds; a failed read keeps the current states. */
+  refreshStates(){
+    if(!this.stateLoader||this.stateLoad)return this.stateLoad??Promise.resolve();
+    if(Date.now()-this.stateLoadedAt<2000)return Promise.resolve();
+    return this.stateLoad=this.stateLoader().then(values=>{this.setPreviewStates(values);},()=>{}).finally(()=>{this.stateLoadedAt=Date.now();this.stateLoad=undefined;});
+  }
+  missingState(id:string){return new Response(`No preview state named ${JSON.stringify(id.slice(0,100))}.`,{status:404,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
   select(frame:string,id:string){
     this.send(frame,'select',id);
   }
@@ -67,7 +89,7 @@ export class ElementBridge {
   hover(frame:string,id:string){this.send(frame,'hover',id);}
   private route(frame:ElementFrame){
     const route=frame.routeUrl??frame.url;if(!route)return '';
-    try{const url=new URL(route,this.target);for(const key of [...url.searchParams.keys()])if(key.startsWith('__ed_'))url.searchParams.delete(key);url.searchParams.sort();return url.pathname+url.search+url.hash;}catch{return '';}
+    try{const url=new URL(route,this.target);url.search=withoutLaunch(url.searchParams).toString();for(const key of [...url.searchParams.keys()])if(key.startsWith('__ed_'))url.searchParams.delete(key);url.searchParams.sort();return url.pathname+url.search+url.hash;}catch{return '';}
   }
   linkedHover(frameId:string,id:string,owner=frameId){
     const frame=this.frames.get(frameId),node=frame?.nodes.find(n=>n.id===id);
@@ -208,10 +230,22 @@ export class ElementBridge {
       return Response.json({commands:(this.commands.get(body.frame)||[]).filter(c=>c.seq>Number(body.after)),tree:frame.tree??null});
     }
     if(url.pathname.startsWith('/__exact_design/')||url.pathname.startsWith('/__forma')||url.pathname.startsWith('/__tamber'))return new Response(null,{status:404});
+    const requested=url.searchParams.get(STATE_PARAM);
+    if(requested!==null){
+      if(!this.states.has(requested))await this.refreshStates();
+      if(!this.states.has(requested))return this.missingState(requested);
+      const next=launchRedirect(url,requested);
+      if(next)return new Response(null,{status:307,headers:{location:next.pathname+next.search+next.hash,'cache-control':'no-store'}});
+    }
+    const launched=launchedState(url.searchParams);
+    if(launched&&!this.states.has(launched))await this.refreshStates();
+    const state=launched?this.states.get(launched):undefined;
+    if(launched&&!state)return this.missingState(launched);
     const target=new URL(url.pathname+url.search,this.target);for(const key of [...target.searchParams.keys()])if(key.startsWith('__ed_'))target.searchParams.delete(key);
     if(target.origin!==this.target)return new Response(null,{status:400});
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);
     if(origin)headers.set('origin',this.target);
+    headers.delete(FIXTURE_HEADER);if(state)headers.set(FIXTURE_HEADER,fixtureHeader(state));
     if(entryPath.test(url.pathname)){headers.delete('if-none-match');headers.delete('if-modified-since');}
     try{
       const response=await fetch(target,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'manual',signal:req.signal});
@@ -220,9 +254,12 @@ export class ElementBridge {
       if(response.headers.get('content-type')?.includes('text/html') && req.method!=='HEAD'){
         let html=scopePreviewIdentity(await response.text(),url.searchParams.get('__ed_frame')??'');
         out.delete('etag');out.set('cache-control','no-store');
+        // A page with no background of its own gets the browser's default canvas colour, as in a tab of its own. The studio
+        // paints nothing behind a preview: the preview is composited apart and scaled, so a colour behind it would show
+        // at its edges.
         // Observe only the public build ID in Exact's registration. The captured
         // fetch otherwise receives exactly the original request and arguments.
-        const inject=`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);}</script><script type="module" src="/__exact_design/client.js"></script>`;
+        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script><script type="module" src="/__exact_design/client.js"></script>`;
         html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,head=>head+inject):inject+html;
         return new Response(html,{status:response.status,headers:out});
       }

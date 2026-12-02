@@ -1,15 +1,16 @@
 import {DesignHistory,draftChanges,workspaceChanges} from './design-history';
 import type { Answer, Sources, Ctx2D, Frame } from './app.contract.d.ts';
-import { WorkspaceEditor, validSource } from './workspace';
+import { WorkspaceEditor, validSource, validDevice, type DeviceSize } from './workspace';
 import { WorkspacePersistence } from './persistence';
 import {DraftStorage} from './draft-storage';
 import {draftReview} from './draft-review';
 import { emptySpacing } from './spacing';
 import { screenSource,localPreview,projectUrl } from './project';
-import { parseRoutes, type DiscoveredScreen } from './discovery';
+import { coveredRoutes, parseRoutes, type DiscoveredScreen } from './discovery';
+import { noShared, testDataView, type TestDataView } from './test-data';
 import { snapTargets } from './snapping';
 import { render } from './render';
-import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOfWidth, type DeviceKind } from './devices';
+import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOfWidth, slug, type DeviceKind } from './devices';
 const catalog=deviceOptions();
 const editor = new WorkspaceEditor();
 const persistence = new WorkspacePersistence(editor);
@@ -20,7 +21,7 @@ const designViews=new Map<string,any>();
 let status = ''; let resizing = false;
 export const DISCOVERY_API = 'http://127.0.0.1:5175';
 export const grants = `fs.read app:/data/design.json\nfs.write app:/data/design.json\nfs.read app:/data/design-drafts.json\nfs.write app:/data/design-drafts.json\nfs.read app:/data/design-history.json\nfs.write app:/data/design-history.json\nnet.fetch ${DISCOVERY_API}`;
-let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string}|undefined;
+let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string;notice:string;data:TestDataView}|undefined;
 const previewBridges=new Map<string,string>();
 // Frame ids reach the helper scoped to this page, so two studio pages showing view-1 never share its readiness,
 // sizes or editing state. The scope comes from the page's start time; the studio only ever sees plain view ids.
@@ -30,12 +31,18 @@ const scoped=(id:string)=>pageScope?`${pageScope}~${id}`:id;
 const unscoped=(id:string)=>typeof id==='string'&&pageScope&&id.startsWith(pageScope+'~')?id.slice(pageScope.length+1):id;
 async function discoverProject(owner:string,revision:number) {
   if(discoveryCache?.owner===owner && discoveryCache.revision===revision) return discoveryCache;
-  const response=await fetch(`${DISCOVERY_API}/discover`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:owner}),exactTimeout:6000});
+  // Reading preview states can compile the app's test file once, so allow longer than a route manifest needs.
+  const response=await fetch(`${DISCOVERY_API}/discover`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:owner}),exactTimeout:30000});
   if(!response.ok) throw new Error('Discovery unavailable');
   const body=await response.json();
   if(typeof body.error!=='string' || !Array.isArray(body.routes)) throw new Error('Invalid discovery response');
-  const routes=parseRoutes({routes:body.routes.map((r:{name:string;route:string})=>({name:r.name,pattern:r.route}))});
-  return discoveryCache={owner,revision,routes,error:body.error};
+  const routes=parseRoutes({routes:body.routes.map((r:{name:string;route:string;state?:string;path?:string})=>({name:r.name,pattern:r.route,state:r.state,path:r.path}))});
+  // The helper names the project's preview proxy, so onboarding can preview a screen before the project is connected.
+  if(typeof body.bridge==='string'&&localPreview(owner)&&localPreview(body.bridge))previewBridges.set(new URL(owner).origin,new URL(body.bridge).origin);
+  const data=testDataView(body.testData,body.routes);
+  // A helper started before this studio was built lists states without their test data, so say how to get it.
+  const notice=typeof body.notice==='string'&&body.notice?body.notice:routes.some(r=>r.state)&&!data.shared.reported?'Restart bun run dev to read this app’s test data: the helper is older than the studio.':'';
+  return discoveryCache={owner,revision,routes,error:body.error,notice,data};
 }
 function framePreview(source:string,id:string,height:number,auto:boolean,canvas:boolean,listRows=5){
   if(!source)return '';
@@ -91,7 +98,11 @@ const snapshot = () => {
     maxX: Math.max(...bounds.map(view => view.x + view.width)),
     maxY: Math.max(...bounds.map(view => view.y + view.height)),
     selected: editor.selected, canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    code: editor.code(), status: persistence.error || status, resizing, devices: catalog.devices, nativeDevices: catalog.native, deviceSets: catalog.sets,
+    code: editor.code(), status: persistence.error || status, resizing, // Device sizes are this workspace's own, such as a 440-point Phone.
+    devices: catalog.devices.map(d=>{const size=editor.deviceSize(d.name)!;return {...d,width:size.width,height:size.height,label:`${d.name} · ${size.width} × ${size.height}`};}),
+    workspaceDevices: editor.deviceList().map(d=>({...d,slug:slug(d.name),label:`${d.name} · ${d.width} × ${d.height}`})),
+    customViewports: document.views.filter(v=>v.name==='Custom').length,
+    nativeDevices: catalog.native, deviceSets: catalog.sets,
   };
 };
 const reply = (fit=false,error='') => {
@@ -205,13 +216,17 @@ const sources: Sources = {
     }
   },
   discover: async ([owner,existing,revision]) => {
-    if(!owner) return {owner,routes:[],error:''};
+    if(!owner) return {owner,routes:[],error:'',notice:'',shared:noShared()};
     try {
-      const result=await discoverProject(owner,revision), added=new Set(existing);
-      return {owner,routes:result.routes.map(route=>({...route,added:added.has(route.route)})),error:result.error};
+      const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
+      return {owner,routes:result.routes.map((route,i)=>({...route,added:added.has(route.route),covered:covered.has(route.route),
+        // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
+        // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one.
+        previewSource:route.dynamic?'':framePreview(owner+route.route,`onboarding-${i}`,844,false,false),
+        changes:result.data.changes.get(route.route)??[]})),error:result.error,notice:result.notice,shared:result.data.shared};
     } catch(e) {
       if((e as {code?:string}).code==='bake') throw e;
-      return {owner,routes:[],error:'Discovery is unavailable. Run bun run dev, or enter a route below.'};
+      return {owner,routes:[],error:'Discovery is unavailable. Run bun run dev, or enter a route below.',notice:'',shared:noShared()};
     }
   },
   library: async ([op,name,value,preset,show,timestamp], _store, storage) => {
@@ -227,15 +242,26 @@ const sources: Sources = {
         discoveryCache=undefined;
         const url=projectUrl(value),found=await discoverProject(url,0);
         if(found.error&&!found.routes.length) return reply(false,found.error);
-        if(!editor.setupProject(name,url,found.routes.map(r=>({name:r.name,route:r.route})),preset||'Core',show.split(','))) return reply(false,'That project lists no screens to add.');
+        const covered=coveredRoutes(found.routes);
+        if(!editor.setupProject(name,url,found.routes.filter(r=>!covered.has(r.route)).map(r=>({name:r.name,route:r.route})),preset||'Core',show.split(','))) return reply(false,'That project lists no screens to add.');
+      }
+      else if(op==='onboard') {
+        // `preset` carries the chosen devices one per line as `Name=WIDTHxHEIGHT`, `show` the chosen routes one per line.
+        discoveryCache=undefined;
+        const url=projectUrl(value),found=await discoverProject(url,0);
+        if(found.error&&!found.routes.length) return reply(false,found.error);
+        const devices:DeviceSize[]=preset.split('\n').filter(Boolean).map(line=>{const m=/^(.+)=(\d+)x(\d+)$/.exec(line);return {name:m?.[1]??'',width:Number(m?.[2]),height:Number(m?.[3])};});
+        if(devices.length>12||!devices.every(validDevice))return reply(false,'Use a width and height from 100 to 10000 for each device.');
+        const routes=new Set(show.split('\n')),chosen=found.routes.filter(r=>!r.dynamic&&routes.has(r.route));
+        editor.onboard(name,url,chosen.map(r=>({name:r.name,route:r.route})),devices);
       }
       else if(op==='add-all') {
         const found=await discoverProject(editor.document.project.url,discoveryCache?.owner===editor.document.project.url?discoveryCache.revision:0);
-        const added=new Set(editor.document.screens.map(s=>s.route));
-        editor.addScreens(found.routes.filter(r=>!r.dynamic&&!added.has(r.route)).map(r=>({name:r.name,route:r.route})),preset,true);
+        const added=new Set(editor.document.screens.map(s=>s.route)),covered=coveredRoutes(found.routes);
+        editor.addScreens(found.routes.filter(r=>!r.dynamic&&!added.has(r.route)&&!covered.has(r.route)).map(r=>({name:r.name,route:r.route})),preset,true);
       }
       else return reply(false,'Unknown library action.');
-      resizing=false;status='';await persistence.save(storage.fs);await logWorkspace(storage,before,op,name,timestamp);return reply(op==='add'||op==='blank'||op==='add-all'||op==='setup');
+      resizing=false;status='';await persistence.save(storage.fs);await logWorkspace(storage,before,op,name,timestamp);return reply(op==='add'||op==='blank'||op==='add-all'||op==='setup'||op==='onboard');
     } catch(e) {if((e as {code?:string}).code==='bake')throw e;return reply(false,(e as Error).message);}
   },
   document: async ([since], _store, storage) => {
@@ -263,12 +289,20 @@ const sources: Sources = {
     if(op === 'delete') editor.remove();
     if(op === 'hide' || op === 'show') editor.setHidden(key, op === 'hide');
     if(op === 'filter' && (key === '' || deviceKinds.includes(key as DeviceKind))) editor.setFilter(key as DeviceKind|'');
+    // Workspace devices: `value` is `<width>x<height>` for a resize.
+    if(op === 'device-size' || op === 'device-add' || op === 'device-remove') {
+      try {
+        if(op==='device-size'){const [w,h]=value.split('x').map(Number);editor.setDevice(key,w,h);}
+        if(op==='device-add'&&editor.addDevice(key)===0)status=`Every screen already shows ${key}.`;
+        if(op==='device-remove')editor.removeDevice(key);
+      } catch(e) { status=(e as Error).message; }
+    }
     const saved=await persistence.save(storage.fs,op==='save');
     // Record an initial automatic layout choice; later measurements do not mutate the document.
     const settled=op==='arrange'&&key.endsWith('settle');
     if(saved)try{await logWorkspace(storage,before,op,settled?'All screens':target,timestamp,settled?'Tidy up as previews load':'');}catch{status='Could not save the timeline. Your workspace is saved.';}
     if(op==='save'&&saved&&!status)status='Saved';
-    return reply(['screen','duplicate','variant','variants','filter'].includes(op)||(op==='arrange'&&!key.endsWith('settle'))||(op==='property'&&['source','route'].includes(key)));
+    return reply(['screen','duplicate','variant','variants','filter','device-add','device-remove'].includes(op)||(op==='arrange'&&!key.endsWith('settle'))||(op==='property'&&['source','route'].includes(key)));
   },
 };
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native);

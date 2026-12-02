@@ -67,7 +67,7 @@ async function startVariant(temp,variant){
   const port=freePort(),emberPort=freePort();
   await checkout('WORKTREE','examples/ember',resolve(dir,'ember'));
   const [origin,ember]=await Promise.all([serve(temp,resolve(dir,'studio'),`studio-${variant.name}`,port,port),serve(temp,resolve(dir,'ember'),`ember-${variant.name}`,emberPort,port)]);
-  return {...variant,url:`${origin}/?connect=${encodeURIComponent(ember)}&name=Ember&viewports=Core`,commit:variant.ref==='WORKTREE'?'WORKTREE':(await sh(['git','rev-parse','--short',variant.ref])).trim()};
+  return {...variant,url:`${origin}/?connect=${encodeURIComponent(ember)}&name=Ember&viewports=Core&skip=1`,commit:variant.ref==='WORKTREE'?'WORKTREE':(await sh(['git','rev-parse','--short',variant.ref])).trim()};
 }
 
 // Synthetic wheel events each animation frame (one by default; a trackpad can

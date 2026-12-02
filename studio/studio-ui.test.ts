@@ -84,7 +84,10 @@ test('studio icons, context menus and canvas gestures share the desktop interact
     const zoomed=await camera(),zoomedBox=await frameBox.boundingBox();
     expect(zoomed.zoom/unzoomed.zoom).toBeCloseTo(1.1,5);
     expect(zoomedBox.width/unzoomedBox.width).toBeCloseTo(1.1,3);
-    expect((zoomedBox.x-stageBox.x-zoomed.px)/zoomed.zoom).toBeCloseTo((unzoomedBox.x-stageBox.x-unzoomed.px)/unzoomed.zoom,1);
+    // Frames sit on whole screen pixels (live previews would show a seam otherwise), so a frame's world position is
+    // exact to half a screen pixel at each zoom.
+    const unzoomedWorld=(unzoomedBox.x-stageBox.x-unzoomed.px)/unzoomed.zoom,zoomedWorld=(zoomedBox.x-stageBox.x-zoomed.px)/zoomed.zoom;
+    expect(Math.abs(zoomedWorld-unzoomedWorld)).toBeLessThanOrEqual(0.5/zoomed.zoom+0.5/unzoomed.zoom+0.01);
     expect((zoomedBox.y-stageBox.y-zoomed.py)/zoomed.zoom).toBeCloseTo((unzoomedBox.y-stageBox.y-unzoomed.py)/unzoomed.zoom,1);
     await page.locator('[aria-label="Design canvas"]').dispatchEvent('wheel',{...pivot,ctrlKey:true,deltaY:200*(1-1/1.1)});
     expect((await camera()).zoom).toBeCloseTo(unzoomed.zoom,5);
@@ -272,7 +275,7 @@ test('the native drawer loads screenshots cross origin beside a live web frame i
   try{
     const end=Date.now()+25000;for(;;){try{if((await fetch('http://127.0.0.1:'+port)).ok)break;}catch{}if(Date.now()>end)throw Error(await Bun.file(resolve(temp,'errors.log')).text());await new Promise(r=>setTimeout(r,100));}
     suite=await suiteBrowser();page=await suite.newPage({viewport:{width:1440,height:1000},colorScheme:'dark'});page.on('pageerror',(e:Error)=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:'+port+'/?connect=http://127.0.0.1:5176&name=Native&viewports=Phone',{waitUntil:'load'});
+    await page.goto('http://127.0.0.1:'+port+'/?connect=http://127.0.0.1:5176&name=Native&viewports=Phone&skip=1',{waitUntil:'load'});
     await page.locator('[data-testid="toggle-native"]:not([disabled])').click({timeout:10000});
     const refresh=page.locator('[data-testid="native-refresh"]');await refresh.waitFor({timeout:10000});
     // The canvas keeps its editable web frame while the drawer is open.
