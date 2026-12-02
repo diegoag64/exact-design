@@ -924,6 +924,8 @@ component Studio
   action follow(url: string)
     nav = go(nav, url)
   action closeLibrary
+    if top(nav).name == "onboard"
+      onboardClosed = true
     nav = back(nav)
   action projectSettings
     if editing
@@ -1171,7 +1173,11 @@ component Studio
     setupError = ""
     setupDismissed = true
   // A failed setup (the app not started yet) runs again on the next load, unless its error was dismissed.
-  task autoSetup when setupUrl != "" and appliedSetup != setupKey and setupError == "" and not setupDismissed and not pending(doc) and not pending(libraryChanged)
+  // While no project is connected, a setup link offers onboarding again on each load, even if this browser applied it
+  // before: closing onboarding leaves the workspace empty. Closing it holds it back until the next load.
+  state onboardClosed = false
+  derive setupOnboards = searchParam(top(nav), "skip") != "1" and doc.projectUrl == "" and not onboardClosed
+  task autoSetup when setupUrl != "" and (appliedSetup != setupKey or setupOnboards) and setupError == "" and not setupDismissed and not pending(doc) and not pending(libraryChanged)
     after(1, runSetup)
   action afterLibrary
     match libraryChanged

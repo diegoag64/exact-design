@@ -1704,3 +1704,27 @@ test "devices resize every viewport at once and add or remove a device on every 
   tap "create-screen"
   clock data
   expect state doc.groups.2.views.0.width == 440
+
+test "a setup link offers onboarding again after it was closed while nothing is connected"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Phone"
+  size 1440x900
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+  clock data
+  clock settle
+  expect tree has "onboarding"
+  tap "onboarding-close"
+  clock settle
+  expect tree missing "onboarding"
+  expect state doc.projectUrl == ""
+  reload
+  clock data
+  clock settle
+  expect tree has "onboarding"
+  tap "onboarding-connect-only"
+  clock data
+  clock settle
+  expect state doc.projectUrl == "http://127.0.0.1:5176"
+  reload
+  clock data
+  clock settle
+  expect tree missing "onboarding"

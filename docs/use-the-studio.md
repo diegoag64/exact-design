@@ -26,7 +26,7 @@ A setup link opens the same onboarding with the app and its choices filled in:
 http://127.0.0.1:5173/?connect=http://127.0.0.1:5174&name=Ember&viewports=Core
 ```
 
-Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. Each browser applies a link once. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. A link for the app that is already connected also adds its missing screens at once. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. If setup fails, start the app and click **Retry**.
+Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. Each browser applies a link once, but while no project is connected the link offers onboarding again each time it opens, so closing onboarding never leaves the link unusable. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. A link for the app that is already connected also adds its missing screens at once. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. If setup fails, start the app and click **Retry**.
 
 If a preview is blank, use `127.0.0.1` for the editor URL and restart the app with `EXACT_TOOL_PORT` matching the editor port. Keep the app server running.
 
