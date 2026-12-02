@@ -1,5 +1,5 @@
 use Icon from "./icons.contract"
-use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuRadio, MenuChoice from "./ui.contract"
+use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuChoice from "./ui.contract"
 
 routes nav
   editor "/"
@@ -1724,14 +1724,14 @@ component Studio
         text "Projects" font="type.caption" font-weight=600 color="ink.secondary" padding="4px 8px 6px"
         column max-height=280 overflow-y="auto" gap=1
           for p, i in doc.projects key=p.key
-            MenuChoice(label=p.name, detail=(p.url == "" ? "Not connected" : hostOf(p.url)), checked=p.current, menu="project-menu", testId=`project-${i}`, press=openProject(p.key))
+            MenuChoice(label=p.name, detail=(p.url == "" ? "Not connected" : hostOf(p.url)), icon="", checked=p.current, menu="project-menu", testId=`project-${i}`, press=openProject(p.key))
         MenuDivider()
         MenuItem(label="Project settings…", icon="link-2", shortcut="", disabled=false, destructive=false, menu="project-menu", testId="menu-project-settings", press=projectSettings)
         MenuItem(label="Review screens and devices…", icon="monitor-smartphone", shortcut="", disabled=(doc.projectUrl == "" or libraryBlocked), destructive=false, menu="project-menu", testId="menu-review-project", press=reviewProject)
         MenuItem(label="Connect another app…", icon="plus", shortcut="", disabled=false, destructive=false, menu="project-menu", testId="menu-new-project", press=newProject)
       column id="layout-menu" popover="auto" role="menu" aria-label="Tidy up layout" class=Menu testId="layout-menu"
-        MenuRadio(label="Single column", icon="rows-2", checked=not collage, menu="layout-menu", testId="layout-column", press=chooseLayout("column"))
-        MenuRadio(label="Collage", icon="layout-grid", checked=collage, menu="layout-menu", testId="layout-collage", press=chooseLayout("collage"))
+        MenuChoice(label="Single column", detail="Each screen on its own row", icon="rows-2", checked=not collage, menu="layout-menu", testId="layout-column", press=chooseLayout("column"))
+        MenuChoice(label="Collage", detail="Screens packed into a grid", icon="layout-grid", checked=collage, menu="layout-menu", testId="layout-collage", press=chooseLayout("collage"))
       column id="studio-menu" popover="auto" role="menu" aria-label="Canvas actions" class=Menu
         MenuItem(label="Undo", icon="undo-2", shortcut="⌘Z", disabled=(editing ? not appCanUndo : not doc.canUndo), destructive=false, menu="studio-menu", testId="menu-undo", press=command("undo", ""))
         if not editing

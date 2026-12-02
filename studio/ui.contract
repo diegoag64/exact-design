@@ -668,38 +668,19 @@ component MenuCheck
       if shortcut != ""
         text shortcut color="ink.secondary" font="type.caption" aria-hidden=true
 
-// One choice among a menu's options: a check mark on the chosen one, `role="menuitemradio"`. Choosing closes the menu.
-component MenuRadio
+// One of several choices in a menu, such as a project or a layout: a check mark on the current one, its label in bold,
+// an optional muted second line, and an optional trailing icon. `role="menuitemradio"`; choosing closes the menu.
+component MenuChoice
   props
     label: string
+    detail: string
     icon: string
     checked: bool
     menu: string
     testId: string
     press: action
   view
-    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" testId=testId color="ink.primary"
-      if checked
-        Icon(name="check", size=16, angle=0)
-      else
-        column width=16 flex-shrink=0
-      text label flex=1 font="type.body"
-      if icon != ""
-        column color="ink.muted" flex-shrink=0
-          Icon(name=icon, size=16, angle=0)
-
-// One of several choices in a menu, such as a project: a check mark on the current one and a muted second line.
-// Choosing closes the menu.
-component MenuChoice
-  props
-    label: string
-    detail: string
-    checked: bool
-    menu: string
-    testId: string
-    press: action
-  view
-    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=40 align-items="center" testId=testId color="ink.primary" data-tip=(detail == "" ? label : `${label} · ${detail}`)
+    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=(detail == "" ? 28 : 40) align-items="center" testId=testId color="ink.primary" data-tip=(detail == "" ? label : `${label} · ${detail}`)
       if checked
         Icon(name="check", size=16, angle=0)
       else
@@ -708,6 +689,9 @@ component MenuChoice
         text label font="type.body" font-weight=(checked ? 600 : 400) width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" text-align="left"
         if detail != ""
           text detail font="type.caption" color="ink.muted" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" text-align="left"
+      if icon != ""
+        column color="ink.muted" flex-shrink=0
+          Icon(name=icon, size=16, angle=0)
 
 component Divider
   view
