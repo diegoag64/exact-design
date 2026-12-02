@@ -1634,6 +1634,10 @@ test "a setup link for a new app opens onboarding to choose screens and device s
   expect tree missing "onboarding"
   expect state doc.projectUrl == "http://127.0.0.1:5176"
   expect state doc.groups.length == 1
+  clock +600 real
+  clock data
+  clock settle
+  expect state booting == false
   expect state doc.groups.0.name == "Library"
   expect state doc.groups.0.views.0.width == 440
   expect state doc.groups.0.views.1.width == 1440

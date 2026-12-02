@@ -1041,6 +1041,9 @@ component Studio
     send libraryChanged = library("connect", onboardName, onboardUrl, "", "", time.epochAtZero + performanceNow())
   // Devices and routes go to the data module one per line: `Name=WIDTHxHEIGHT`, and each route.
   action finishOnboarding
+    // The canvas veils again while the chosen screens load, as it does when the page opens, so they appear together.
+    booting = true
+    bootSeen = -1
     startTidy()
     send libraryChanged = library("onboard", onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), time.epochAtZero + performanceNow())
   // Devices: the sizes every screen of this workspace uses, changed in one place.
@@ -1149,13 +1152,14 @@ component Studio
   // fitted. Its indicator fades in after a short delay, so a fast load shows only a blank canvas. It leaves the moment
   // every visible preview has reported, at once when there is none to wait for, and on a click or Edit app. A preview
   // can fail to report (an app error, a stopped app server), so it also leaves after 4 seconds without progress, or 15 in all.
+  // Finishing onboarding raises it again for the screens just added.
   state booting = true
   state bootSeen = -1
   derive setupPending = setupUrl != "" and appliedSetup != setupKey and setupError == "" and not setupDismissed
   derive still = viewport.prefersReducedMotion
   action finishBoot
     booting = false
-  task bootReady when booting and not pending(doc) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
+  task bootReady when booting and not pending(doc) and not pending(libraryChanged) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
     after(1, finishBoot)
   action trackBoot
     bootSeen = previews.loaded
@@ -1641,7 +1645,8 @@ component Studio
               column id="canvas-stage" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas"
                 // A parked frame stays in place, not drawn and not taking input, so its preview keeps running.
                 for v in scene.views.filter(v => not v.hidden or v.parked) key=v.id
-                  column position="absolute" left=0 top=0 translate=`${(hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom}px ${(hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color="paper" border="none" box-shadow="none" testId=`frame-${v.id}`
+                  // A live app paints its own page; paper behind it would show as a light seam at fractional canvas positions.
+                  column position="absolute" left=0 top=0 translate=`${(hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom}px ${(hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     ScreenView(source=v.previewSource, layers=v.layers, prefix=v.id, selected=(doc.screenId == v.screenId and not doc.frameSelected ? doc.selected : ""), dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing, activate=previewClick)
                 canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design(scene.drawing, doc.selected, zoom, (hand ? cameraX + dx * zoom : cameraX), (hand ? cameraY + dy * zoom : cameraY), (hand ? 0 : dragX), (hand ? 0 : dragY), doc.resizing, snapping) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
                 if booting
@@ -2289,7 +2294,7 @@ component Studio
                     text `Clicked ${clicks}` font="type.caption" color="ink.secondary" padding="2px 8px" border-radius=10 background-color="surface.field" testId="preview-clicks"
                   IconButton(icon="x", label="Close preview", hint="Close preview", shortcut="", selected=false, disabled=editing, testId="close-preview", press=togglePreview)
                 scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu"
-                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color="paper" testId="live-screen"
+                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen"
                     ScreenView(source=doc.previewSource, layers=doc.layers, prefix="preview", selected="", dx=0, dy=0, resizing=false, activate=previewClick)
         if entry.name == "project" or entry.name == "addScreen"
           column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
@@ -2759,11 +2764,15 @@ component ScreenView
     resizing: bool
     activate: action
   view
-    column position="relative" width="100%" height="100%" overflow="hidden" background-color="paper" font-family="system-ui"
+    // Paper is a blank screen's page. Behind a live app it would show as a light seam at the frame's edges when the
+    // canvas zoom leaves the iframe's edge on a fractional pixel, so a live app paints its own background.
+    column position="relative" width="100%" height="100%" overflow="hidden" background-color=(source == "" ? "paper" : "transparent") font-family="system-ui"
       if source != ""
         // A new frame avoids adding preview URL changes to the editor's browser history.
         for url in [source] key=url
-          iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
+          // The frame itself carries the page's default paper, in the same layer as the app, so an app without a
+          // background still looks as it does in a browser tab and no seam can show at its edges.
+          iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" background-color="paper" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
       else
         for n in layers key=n.id
           ScreenLayer(n=n, prefix=prefix, selected=(selected == n.id), dx=dx, dy=dy, resizing=resizing, activate=activate)

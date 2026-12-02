@@ -18,7 +18,7 @@ EXACT_TOOL_PORT=5173 bun exact.mjs web --port 5174
 	- **Devices** chooses the devices every screen starts with, and their sizes. Without a `viewports` setting it starts with iPhone Pro Max at 440 × 956, which fits apps that need a phone wider than 400 points.
 
 	While a screen's preview gets ready, the last one stays in view with a **Loading…** indicator, so a sheet or dialog never flashes the screen below it.
-5. Click **Add screens**. **Connect only** connects the app without adding screens, and the close button leaves it unconnected.
+5. Click **Add screens**. The canvas shows **Loading screens** while the new previews load, then shows them together. **Connect only** connects the app without adding screens, and the close button leaves it unconnected.
 
 Click **+** beside Screens later to add a discovered route with its viewports. Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.
 
