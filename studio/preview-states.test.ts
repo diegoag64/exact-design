@@ -95,11 +95,16 @@ test('a state frame is launched in agent mode with its fixtures and keeps them o
 test('the state script seeds a private store, arms the fixtures and settles the clock after load and input',async()=>{
   const html='<meta name="exact-scheme" content="exact.state.@abc123/#scheme">';
   const script=stateScript(previewState(signedIn),html).replace(/^<script[^>]*>|<\/script>$/g,'');
-  const listeners=new Map<string,Function[]>(),asked:any[]=[];
+  const listeners=new Map<string,Function[]>(),asked:any[]=[],later:Function[]=[];
   const shared={getItem:()=>'shared'};
-  const window:any={localStorage:shared,document:{readyState:'loading'},
+  // The hold that keeps the page invisible until it settles: a style element at the end of <html>.
+  const posted:unknown[]=[];
+  const hold={text:'',removed:false,setAttribute(){},set textContent(v:string){this.text=v;},remove(){this.removed=true;}},appended:any[]=[];
+  const window:any={localStorage:shared,document:{readyState:'loading',createElement:()=>hold,documentElement:{append:(el:any)=>appended.push(el)}},
     addEventListener:(type:string,fn:Function)=>listeners.set(type,[...(listeners.get(type)??[]),fn]),
-    setTimeout:(fn:Function)=>{queueMicrotask(()=>fn());return 1;},clearTimeout:()=>{}};
+    // Short waits run at once; the 4 s fallback is kept for the test to run.
+    setTimeout:(fn:Function,ms=0)=>{if(ms>=1000)later.push(fn);else queueMicrotask(()=>fn());return 1;},clearTimeout:()=>{},
+    requestAnimationFrame:(fn:Function)=>queueMicrotask(()=>fn()),parent:{postMessage:(data:unknown,target:string)=>posted.push([data,target])}};
   window.window=window;window.globalThis=window;
   runInNewContext(script,window);
   const store=window.localStorage;
@@ -107,11 +112,18 @@ test('the state script seeds a private store, arms the fixtures and settles the 
   expect(store.getItem('exact.secret.@abc123/session.token')).toBe('fixture-token');
   store.setItem('exact.secret.@abc123/draft','x');expect(store.length).toBe(3);store.removeItem('exact.secret.@abc123/draft');
   expect(window.__exactLaunchFaults).toBe(fixtureSpec(previewState(signedIn)));
+  expect(appended).toEqual([hold]);expect(hold.text).toBe('html{opacity:0!important}');expect(hold.removed).toBe(false);
 
   window.exact={agentSettled:async(req:any)=>{asked.push(req);return {settled:true};}};
   listeners.get('load')![0]();
   await new Promise(r=>setTimeout(r,10));
   expect(asked).toEqual([{op:'clock',data:true},{op:'clock',settle:true}]);
+  // Settled, so the page shows; a page that never settles shows after 4 s.
+  expect(hold.removed).toBe(true);
+  expect(posted).toEqual([['exact-design:preview-shown','*']]);
+  expect(later.length).toBe(1);
+  // The 4 s fallback after a settle tells the studio nothing again.
+  later[0]();expect(posted.length).toBe(1);
   listeners.get('pointerup')![0]();
   await new Promise(r=>setTimeout(r,10));
   expect(asked.length).toBe(4);
@@ -121,7 +133,7 @@ test('a state frame leaves the shared preview state, so its own fixtures answer 
   const client=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
   const install=(flag:boolean)=>{
     const window:any={__exactDesignHub:{available:true,send:()=>{},listen:()=>{}},location:{pathname:'/notes'}};
-    if(flag)runInNewContext(stateScript(previewState(signedIn),'').replace(/^<script[^>]*>|<\/script>$/g,''),Object.assign(window,{window,globalThis:window,document:{readyState:'loading'},addEventListener:()=>{},setTimeout:()=>0,clearTimeout:()=>{}}));
+    if(flag)runInNewContext(stateScript(previewState(signedIn),'').replace(/^<script[^>]*>|<\/script>$/g,''),Object.assign(window,{window,globalThis:window,document:{readyState:'loading',createElement:()=>({setAttribute(){},remove(){}}),documentElement:{append(){}}},addEventListener:()=>{},setTimeout:()=>0,clearTimeout:()=>{}}));
     runInNewContext(client,{window,location:window.location,addEventListener:()=>{}});
     return window;
   };

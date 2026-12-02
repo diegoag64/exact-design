@@ -1614,8 +1614,13 @@ test "a setup link for a new app opens onboarding to choose screens and device s
   expect state doc.projectUrl == ""
   expect text "onboarding-summary" == "2 screens × 1 device"
   expect tree has "onboarding-preview"
+  expect tree has "onboarding-frame"
+  expect tree missing "onboarding-frame-previous"
+  expect tree missing "onboarding-loading"
   tap "onboarding-pick-1"
   expect text "onboarding-summary" == "1 screen × 1 device"
+  expect tree has "onboarding-frame"
+  expect tree has "onboarding-frame-previous"
   tap "onboarding-tab-data"
   expect tree has "onboarding-no-data"
   tap "onboarding-tab-devices"
@@ -1679,12 +1684,12 @@ test "devices resize every viewport at once and add or remove a device on every 
   expect state doc.groups.length == 2
   tap "manage-devices"
   clock settle
-  expect tree has "device-phone"
-  type "device-width-phone" "440"
-  type "device-width-phone" key "Enter"
+  expect tree has "device-iphone-pro-max"
+  type "device-width-iphone-pro-max" "430"
+  type "device-width-iphone-pro-max" key "Enter"
   clock data
-  expect state doc.groups.0.views.0.width == 440
-  expect state doc.groups.1.views.0.width == 440
+  expect state doc.groups.0.views.0.width == 430
+  expect state doc.groups.1.views.0.width == 430
   type "device-add-choice" "Tablet"
   tap "device-add"
   clock data
@@ -1703,7 +1708,7 @@ test "devices resize every viewport at once and add or remove a device on every 
   type "new-screen-route" "/profile"
   tap "create-screen"
   clock data
-  expect state doc.groups.2.views.0.width == 440
+  expect state doc.groups.2.views.0.width == 430
 
 test "a setup link offers onboarding again after it was closed while nothing is connected"
   at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Phone"

@@ -165,7 +165,7 @@ Onboarding's **Test data** tab reviews the states without repeating the shared d
 
 The test launchers register `tools/states-fixture`, a folder with only `app.json` and `preview-states.json`. The discovery fixture's `states` mode serves the matching manifest, so Contract tests and `verify` read real states through the helper.
 
-Agent mode freezes animation clocks; settling moves them to rest, so transitions jump to their end instead of playing. Streams without a fixture fail, and app timers do not fire. `studio/preview-states.test.ts` checks the table against the pinned SDK's `parseFaults`. Check the handshake after each SDK upgrade.
+Agent mode freezes animation clocks; settling moves them to rest, so transitions jump to their end instead of playing. A state frame stays invisible until its first settle, or 4 s, so a sheet never shows the screen below it first. Onboarding keeps the previously shown screen's frame loaded under the current one, so that screen stays in view while the next one settles. Streams without a fixture fail, and app timers do not fire. `studio/preview-states.test.ts` checks the table against the pinned SDK's `parseFaults`. Check the handshake after each SDK upgrade.
 
 ## Native iOS previews
 

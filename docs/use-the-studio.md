@@ -15,7 +15,9 @@ EXACT_TOOL_PORT=5173 bun exact.mjs web --port 5174
 4. Set up the app in the onboarding that opens:
 	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
 	- **Test data** reviews what the preview states use. The left side lists each state with what it changes: an answer it replaces or adds, an address it blocks, or a store value it sets or starts without. A state with no changes shows **Shared data only**. The right side shows once what every state starts with: its store values, its answers grouped by server, and the addresses blocked on purpose, each with the file it comes from. Hover a line for the full address and response. The tab is read-only: edit the named file, then click **Refresh screens**.
-	- **Devices** chooses the devices every screen starts with, and their sizes. For an app that needs a wider phone, set Phone to 440.
+	- **Devices** chooses the devices every screen starts with, and their sizes. Without a `viewports` setting it starts with iPhone Pro Max at 440 × 956, which fits apps that need a phone wider than 400 points.
+
+	While a screen's preview gets ready, the last one stays in view with a **Loading…** indicator, so a sheet or dialog never flashes the screen below it.
 5. Click **Add screens**. **Connect only** connects the app without adding screens, and the close button leaves it unconnected.
 
 Click **+** beside Screens later to add a discovered route with its viewports. Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.

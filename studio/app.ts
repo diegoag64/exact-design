@@ -219,9 +219,10 @@ const sources: Sources = {
     if(!owner) return {owner,routes:[],error:'',notice:'',shared:noShared()};
     try {
       const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
-      return {owner,routes:result.routes.map(route=>({...route,added:added.has(route.route),covered:covered.has(route.route),
+      return {owner,routes:result.routes.map((route,i)=>({...route,added:added.has(route.route),covered:covered.has(route.route),
         // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
-        previewSource:route.dynamic?'':framePreview(owner+route.route,'onboarding',844,false,false),
+        // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one.
+        previewSource:route.dynamic?'':framePreview(owner+route.route,`onboarding-${i}`,844,false,false),
         changes:result.data.changes.get(route.route)??[]})),error:result.error,notice:result.notice,shared:result.data.shared};
     } catch(e) {
       if((e as {code?:string}).code==='bake') throw e;

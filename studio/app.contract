@@ -937,7 +937,8 @@ component Studio
   action addScreen
     screenName = ""
     screenPath = "/"
-    screenPreset = "Phone"
+    // New screens start with the workspace's narrowest device, such as the iPhone Pro Max onboarding chose.
+    screenPreset = match first(doc.workspaceDevices) { case some(d) => d.name, case none => "Phone" }
     screenKind = doc.projectUrl == "" ? "blank" : "add"
     libraryChanged = none
     nav = go(nav, path("addScreen"))
@@ -972,6 +973,19 @@ component Studio
   derive onboardNarrow = viewport.width < 700
   derive onboardShown = onboardRoutes.filter(r => r.route == onboardFocus).length > 0 ? onboardRoutes.filter(r => r.route == onboardFocus) : onboardChosen.concat(onboardRoutes).slice(0, 1)
   derive onboardShownRoute = onboardShown.map(r => r.route).join("")
+  // The screen shown before stays loaded under the current one, so a switch never shows a blank or half-drawn frame:
+  // a fixture preview stays transparent until it has settled, and the last screen shows through it meanwhile.
+  state onboardPrevious = ""
+  derive onboardFrames = onboardRoutes.filter(r => r.route == onboardShownRoute or r.route == onboardPrevious)
+  // Screens whose preview is showing: a fixture preview says so once it has settled, a live one when it loads.
+  state onboardShowing: string[] = []
+  derive onboardLoading = onboardShownRoute != "" and not onboardShowing.includes(onboardShownRoute)
+  action onboardFrameLoaded(route: string, live: bool)
+    if live and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
+  action onboardFrameMessage(route: string, data: string)
+    if data == "exact-design:preview-shown" and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
   derive onboardPicked = onboardDevices.filter(d => d.chosen)
   // The dialog fits the window; the preview shows the whole device frame, scaled to fit its pane in both directions,
   // since an app's own overscroll setting can keep a wheel over the preview from scrolling the pane.
@@ -979,7 +993,7 @@ component Studio
   derive onboardPaneHeight = max(120, onboardDialogHeight - 216)
   derive onboardScale = min(300 / onboardFrame.width, onboardPaneHeight / onboardFrame.height)
   // The preview shows the focused screen at the narrowest chosen device.
-  derive onboardFrame = match first(onboardPicked) { case some(d) => d, case none => ChosenDevice(name="Phone", slug="phone", kind="phone", width=390, height=844, chosen=false) }
+  derive onboardFrame = match first(onboardPicked) { case some(d) => d, case none => ChosenDevice(name="iPhone Pro Max", slug="iphone-pro-max", kind="phone", width=440, height=956, chosen=false) }
   action openOnboarding(url: string, name: string, viewports: string)
     if editing
       finishEditing()
@@ -988,8 +1002,10 @@ component Studio
     onboardTab = "screens"
     onboardToggled = []
     onboardFocus = ""
+    onboardPrevious = ""
+    onboardShowing = []
     discoveryRevision = discoveryRevision + 1
-    onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(d.name == (viewports == "" ? "Phone" : viewports) or doc.deviceSets.filter(set => set.name == viewports).map(set => set.members).flat().includes(d.name))))
+    onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(d.name == (viewports == "" ? "iPhone Pro Max" : viewports) or doc.deviceSets.filter(set => set.name == viewports).map(set => set.members).flat().includes(d.name))))
     libraryChanged = none
     // From the Project dialog, onboarding takes its place, so finishing returns to the canvas.
     nav = top(nav).name == "editor" ? go(nav, path("onboard")) : replace(nav, path("onboard"))
@@ -997,8 +1013,12 @@ component Studio
     onboardTab = value
   action toggleOnboardScreen(route: string)
     onboardToggled = onboardToggled.includes(route) ? onboardToggled.filter(r => r != route) : onboardToggled.concat([route])
-    onboardFocus = route
+    focusOnboardScreen(route)
   action focusOnboardScreen(route: string)
+    if route != onboardShownRoute
+      // Only the new screen and the one it replaces stay loaded; a dropped frame loads again next time.
+      onboardShowing = onboardShowing.filter(r => r == route or r == onboardShownRoute)
+      onboardPrevious = onboardShownRoute
     onboardFocus = route
   action toggleOnboardDevice(name: string)
     onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, chosen=not d.chosen) : d)
@@ -2446,10 +2466,18 @@ component Studio
                           row gap=6 align-items="center" color="ink.secondary"
                             Icon(name=kindIcon(onboardFrame.kind), size=14, angle=0)
                             text `${shown.name} · ${onboardFrame.name} ${onboardFrame.width} × ${onboardFrame.height}` font="type.caption" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="onboarding-preview-label"
-                          column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0
-                            column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box"
-                              column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview"
-                                ScreenView(source=shown.previewSource, layers=[], prefix="onboarding", selected="", dx=0, dy=0, resizing=false, activate=closeLibrary)
+                        column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0
+                          column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box"
+                            column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview"
+                              for frame in onboardFrames key=frame.route
+                                iframe src=frame.previewSource load=onboardFrameLoaded(frame.route, frame.state == "") message=onboardFrameMessage(frame.route) position="absolute" top=0 left=0 width="100%" height="100%" border="none" outline="none" box-shadow="none" z-index=(frame.route == onboardShownRoute ? 2 : 1) title=`Preview of ${frame.name}` sandbox="allow-scripts allow-same-origin allow-forms" testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
+                            if onboardLoading
+                              for shown in onboardShown key=shown.route
+                                row position="absolute" left=0 right=0 bottom=10 z-index=3 justify-content="center" pointer-events="none" animation=(still ? "none" : "veilIn 160ms ease-out 150ms both") testId="onboarding-loading"
+                                  row class=FloatingBar gap=6 align-items="center" padding="4px 10px" color="ink.secondary" white-space="nowrap" role="status" aria-label=`Loading ${shown.name}`
+                                    column display="flex" animation=(still ? "none" : "nativeSpin 1s linear infinite")
+                                      Icon(name="refresh-cw", size=12, angle=0)
+                                    text "Loading…" font="type.caption"
                   if onboardTab == "data"
                     column flex=1 min-height=0 gap=12 padding=16
                       if onboarding.notice != ""

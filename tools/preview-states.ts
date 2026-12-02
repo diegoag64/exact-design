@@ -117,11 +117,16 @@ export function stateScript(state:PreviewState,html:string){
     `globalThis.__exactLaunchFaults=${literal(fixtureSpec(state))};`+
     // Agent mode freezes animation clocks until a driver moves them. Settle after load and after input,
     // one run at a time, so sheets open and transitions finish as they would for a person.
+    // The page stays invisible until its first settle, so a sheet never shows the screen below it first. The frame
+    // is transparent meanwhile, so whatever the studio shows behind it stays in view. It shows after 4 s regardless.
+    `const hold=document.createElement('style');hold.setAttribute('data-exact-design-hold','');hold.textContent='html{opacity:0!important}';`+
+    // Showing tells the embedding page once, so onboarding can end its loading indicator at that moment.
+    `document.documentElement.append(hold);let shown=false;const show=()=>{if(shown)return;shown=true;hold.remove();try{parent.postMessage('exact-design:preview-shown','*');}catch{}};setTimeout(show,4000);`+
     `let running=false,again=false,timer=0,tries=0;`+
     `const run=async()=>{const x=globalThis.exact;if(typeof x?.agentSettled!=='function'){if(++tries<400)timer=setTimeout(run,50);return;}`+
     `if(running){again=true;return;}running=true;let settled=true;`+
     `try{for(const op of [{op:'clock',data:true},{op:'clock',settle:true}]){const r=await x.agentSettled(op);if(r&&r.settled===false)settled=false;}}catch{settled=false;}`+
-    `running=false;if(again||!settled&&++tries<400){again=false;clearTimeout(timer);timer=setTimeout(run,settled?30:200);}};`+
+    `running=false;if(settled)requestAnimationFrame(show);if(again||!settled&&++tries<400){again=false;clearTimeout(timer);timer=setTimeout(run,settled?30:200);}};`+
     `const soon=()=>{clearTimeout(timer);timer=setTimeout(run,30);};`+
     `for(const type of ['pointerup','keyup','change','submit','popstate'])addEventListener(type,soon,true);`+
     `if(document.readyState==='complete')soon();else addEventListener('load',soon,{once:true});`+
