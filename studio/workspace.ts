@@ -4,9 +4,13 @@ import { snapMove, FRAME_GAP } from './snapping';
 import { Editor, initial, validate, exportContract, resolveLayer, type Layer } from './model';
 export type Screen = { id: string; name: string; source: string; route: string; layers: Layer[]; hidden?: boolean };
 export type View = { id: string; screenId: string; name: string; x: number; y: number; width: number; height: number; heightMode?: 'content'|'fixed'; listRows?: number; hidden?: boolean };
-/** `filter` shows only the viewports of one device kind. It is a view of the workspace, like the camera: saved, but never an undo step. */
-export type Workspace = { version: 2; name: string; arranged?: boolean; arrangedCollage?: boolean; filter?: DeviceKind; project: Project; screens: Screen[]; views: View[] };
-import { presets, deviceSets, resolveDevices, deviceKinds, kindOfWidth, type DeviceKind } from './devices';
+/** A device's size in this workspace. A viewport belongs to the device its `name` names; resizing it by hand makes it
+ *  `Custom`. Devices without an entry use the built-in preset size. */
+export type DeviceSize = { name: string; width: number; height: number };
+/** `filter` shows only the viewports of one device kind. It is a view of the workspace, like the camera: saved, but never an undo step.
+ *  `devices` holds this workspace's own device sizes, such as a 440-point Phone. */
+export type Workspace = { version: 2; name: string; arranged?: boolean; arrangedCollage?: boolean; filter?: DeviceKind; devices?: DeviceSize[]; project: Project; screens: Screen[]; views: View[] };
+import { presets, deviceSets, deviceKinds, kindOfWidth, type DeviceKind } from './devices';
 export { presets } from './devices';
 export type NewScreen = { name: string; route: string };
 export const createWorkspace = (): Workspace => ({ version: 2, name: 'Untitled', project: {name: '', url: ''}, screens: [{ id: 'screen-1', name: 'Home', source: '', route: '', layers: initial().layers.map(n => n.kind === 'button' ? n : {...n, widthMode: 'fill', right: 720 - n.x - n.width, fontSize: n.id === 'title' ? 28 : n.id === 'card-title' ? 18 : n.fontSize, height: n.id === 'card-title' ? 44 : n.id === 'card-copy' ? 48 : n.height}) }], views: [{ id: 'view-1', screenId: 'screen-1', name: 'Custom', x: 0, y: 0, width: 720, height: 520 }] });
@@ -20,6 +24,11 @@ export function loadWorkspace(value: unknown): Workspace {
   if(d.arrangedCollage!==undefined&&typeof d.arrangedCollage!=='boolean')throw new Error('Invalid collage layout');
   if(d.arranged!==undefined&&typeof d.arranged!=='boolean')throw new Error('Invalid workspace layout');
   if(d.filter!==undefined&&!deviceKinds.includes(d.filter))throw new Error('Invalid size filter');
+  if(d.devices!==undefined){
+    if(!Array.isArray(d.devices)||d.devices.length>40)throw new Error('Invalid devices');
+    const names=new Set<string>();
+    for(const device of d.devices)if(!validDevice(device)||names.has(device.name)||!names.add(device.name))throw new Error('Invalid device');
+  }
   d.project ??= {name:'',url:''};
   if(typeof d.project.name !== 'string' || typeof d.project.url !== 'string' || (d.project.url && (!d.project.name.trim() || projectUrl(d.project.url)!==d.project.url))) throw new Error('Invalid project');
   const ids = new Set<string>();
@@ -45,6 +54,12 @@ export function loadWorkspace(value: unknown): Workspace {
   // A filter that no viewport matches would leave the canvas empty.
   if(d.filter&&!d.views.some(v=>kindOfWidth(v.width)===d.filter))delete d.filter;
   return structuredClone(d);
+}
+/** A device name a person can give, and a size the canvas can show. */
+export function validDevice(value: unknown): value is DeviceSize {
+  const d=value as DeviceSize;
+  return !!d&&typeof d.name==='string'&&d.name.trim()===d.name&&d.name.length>=1&&d.name.length<=40&&d.name!=='Custom'&&!d.name.includes(',')
+    &&[d.width,d.height].every(n=>Number.isInteger(n)&&n>=100&&n<=10000);
 }
 export class WorkspaceEditor {
   document = createWorkspace(); active = 'view-1'; selected = ''; past: Workspace[] = []; future: Workspace[] = [];
@@ -165,15 +180,25 @@ export class WorkspaceEditor {
   redo() { this.settling=false; const d=this.future.pop(); if(d) { this.past.push(this.document); this.document=this.through(d); this.reconcile(); this.refocus(); } }
   select(id: string) { if(this.document.views.some(v=>v.id===id)) this.active=id; this.selected=id; }
   private id(prefix: string) { let i=1; const ids=[...this.document.views,...this.document.screens].map(n=>n.id); while(ids.includes(`${prefix}-${i}`)) i++; return `${prefix}-${i}`; }
+  /** A device's size here: this workspace's own, else the built-in preset's. */
+  deviceSize(name: string): DeviceSize|undefined {
+    const own=this.document.devices?.find(d=>d.name===name);
+    return own?{...own}:presets[name]?{name,width:presets[name][0],height:presets[name][1]}:undefined;
+  }
+  /** A device set, a device, or a comma-separated list of devices as sizes, narrowest first; unknown names add nothing. */
+  resolve(choice: string): DeviceSize[] {
+    const names=deviceSets[choice]??(this.deviceSize(choice)?[choice]:choice.split(',').map(n=>n.trim()));
+    return [...new Set(names)].flatMap(n=>{const size=this.deviceSize(n);return size?[size]:[];}).sort((a,b)=>a.width-b.width);
+  }
   addView(preset: string, independent = false, duplicate = false) {
     if(this.document.views.length >= 200 || (independent && this.document.screens.length >= 100)) return;
     const id=this.id('view'), screenId=independent?this.id('screen'):this.view.screenId;
-    const [width,height]=presets[preset] ?? [this.view.width,this.view.height];
+    const device=this.deviceSize(preset), [width,height]=device ? [device.width,device.height] : [this.view.width,this.view.height];
     const x=Math.max(...this.frames.map(v=>v.x+v.width))+FRAME_GAP, y=this.view.y;
     const source=structuredClone(this.screen);
     this.change(d=>{
       if(independent) d.screens.push({id:screenId,name:duplicate?`${source.name} copy`:`Screen ${d.screens.length+1}`,source:duplicate?source.source:'',route:duplicate?source.route:'',layers:duplicate?source.layers:[]});
-      d.views.push({id,screenId,name:presets[preset]?preset:this.view.name,x,y,width,height,listRows:this.view.listRows,heightMode:presets[preset]?'content':this.view.heightMode});
+      d.views.push({id,screenId,name:device?preset:this.view.name,x,y,width,height,listRows:this.view.listRows,heightMode:device?'content':this.view.heightMode});
     });
     // A size added outside the filter ends it, so the new frame is on the canvas.
     if(!this.matches({width}))this.clearFilter();
@@ -202,7 +227,7 @@ export class WorkspaceEditor {
   /** Add screens in one undo step: one row each, with a viewport per device in the chosen device or set.
    *  Rows that `later` names (screens about to be hidden) go below the others, where Tidy up keeps hidden screens. */
   addScreens(items: NewScreen[], choice: string, linked: boolean, later?: (row: {name: string; route: string}) => boolean) {
-    const sizes = resolveDevices(choice), list = sizes.length ? sizes : [{name: 'Custom', width: 720, height: 520}];
+    const sizes = this.resolve(choice), list = sizes.length ? sizes : [{name: 'Custom', width: 720, height: 520}];
     if(!items.length) throw new Error('There are no screens to add.');
     if(linked && !this.document.project.url) throw new Error('Connect a project first.');
     if(this.document.screens.length+items.length>100 || this.document.views.length+items.length*list.length>200) throw new Error(items.length*list.length>1?`That adds ${items.length*list.length} viewports; a workspace holds 200. Choose fewer sizes or screens.`:'This workspace is full.');
@@ -237,13 +262,69 @@ export class WorkspaceEditor {
   addViews(choice: string) {
     if(!deviceSets[choice]) return this.addView(choice);
     const screenId=this.view.screenId,shown=this.document.views.filter(v=>v.screenId===screenId);
-    const fresh=resolveDevices(choice).filter(size=>!shown.some(v=>v.width===size.width&&v.height===size.height));
+    const fresh=this.resolve(choice).filter(size=>!shown.some(v=>v.width===size.width&&v.height===size.height));
     if(!fresh.length) return;
     if(this.document.views.length+fresh.length>200) throw new Error('This workspace is full.');
     let x=Math.max(...this.frames.map(v=>v.x+v.width))+FRAME_GAP; const y=this.view.y; let first='';
     this.change(d=>{for(const size of fresh){const id=this.nextId(d,'view');first||=id;d.views.push({id,screenId,name:size.name,x,y,width:size.width,height:size.height,heightMode:'content'});x+=size.width+FRAME_GAP;}});
     if(!fresh.every(size=>this.matches(size)))this.clearFilter();
     this.active=first;this.selected=first;this.settling=true;
+  }
+  /** The devices this workspace shows, narrowest first, with how many viewports and screens use each. */
+  deviceList() {
+    const views=this.document.views,names=[...new Set(views.map(v=>v.name))].filter(name=>name!=='Custom'&&this.deviceSize(name));
+    return names.map(name=>{
+      const size=this.deviceSize(name)!,own=views.filter(v=>v.name===name),preset=presets[name];
+      return {...size,kind:kindOfWidth(size.width),viewports:own.length,screens:new Set(own.map(v=>v.screenId)).size,
+        preset:!!preset&&preset[0]===size.width&&preset[1]===size.height};
+    }).sort((a,b)=>a.width-b.width||a.name.localeCompare(b.name));
+  }
+  /** Set a device's size and resize every viewport of it, in one undo step. */
+  setDevice(name: string, width: number, height: number) {
+    const device=this.deviceSize(name),size={name,width:Math.round(width),height:Math.round(height)};
+    if(!device)throw new Error('Choose a device first.');
+    if(!validDevice(size))throw new Error('Use a width and height from 100 to 10000.');
+    if(device.width===size.width&&device.height===size.height)return;
+    this.change(d=>{
+      d.devices=[...(d.devices??[]).filter(x=>x.name!==name),size];
+      for(const v of d.views)if(v.name===name){v.width=size.width;v.height=size.height;}
+    });
+    if(!this.matches(size))this.clearFilter();
+  }
+  /** Set several devices' sizes without touching viewports, as a setup does before it adds screens. */
+  setDevices(sizes: DeviceSize[]) {
+    if(!sizes.length)return;
+    if(sizes.some(size=>!validDevice(size)))throw new Error('Use a width and height from 100 to 10000.');
+    this.change(d=>{const names=new Set(sizes.map(s=>s.name));d.devices=[...(d.devices??[]).filter(x=>!names.has(x.name)),...sizes.map(s=>({...s}))];});
+  }
+  /** Add a viewport of the device to every screen that lacks one, then tidy, in one undo step. */
+  addDevice(name: string): number {
+    const size=this.deviceSize(name);if(!size)throw new Error('Choose a device to add.');
+    const lacking=this.document.screens.filter(s=>!this.document.views.some(v=>v.screenId===s.id&&v.name===name));
+    if(!lacking.length)return 0;
+    if(this.document.views.length+lacking.length>200)throw new Error(`That adds ${lacking.length} viewports; a workspace holds 200. Remove a device or some screens first.`);
+    const frames=this.frames;
+    this.change(d=>{
+      if(!d.devices?.some(x=>x.name===name)&&!presets[name])d.devices=[...(d.devices??[]),size];
+      for(const screen of lacking){
+        const row=frames.filter(v=>v.screenId===screen.id),first=row[0];
+        d.views.push({id:this.nextId(d,'view'),screenId:screen.id,name,x:Math.max(...row.map(v=>v.x+v.width))+FRAME_GAP,y:Math.min(...row.map(v=>v.y)),width:size.width,height:size.height,heightMode:'content',...(first?.listRows!==undefined?{listRows:first.listRows}:{})});
+      }
+      // Rows grow by a frame each, so the layout is tidied in the same step instead of overlapping the next row.
+      d.arranged=true;
+    });
+    if(!this.matches(size))this.clearFilter();
+    return lacking.length;
+  }
+  /** Remove every viewport of the device, in one undo step. A screen that shows only this device keeps it. */
+  removeDevice(name: string): number {
+    const views=this.document.views,only=this.document.screens.filter(s=>views.filter(v=>v.screenId===s.id).every(v=>v.name===name));
+    if(only.length)throw new Error(only.length===1?`${only[0].name} shows only ${name}. Add another device first.`:`${only.length} screens show only ${name}. Add another device first.`);
+    const removing=views.filter(v=>v.name===name).length;
+    if(!removing)return 0;
+    this.change(d=>{d.views=d.views.filter(v=>v.name!==name);d.devices=d.devices?.filter(x=>x.name!==name);if(!d.devices?.length)delete d.devices;});
+    if(this.document.filter&&!this.document.views.some(v=>this.matches(v)))this.clearFilter();
+    return removing;
   }
   /** Record the layout choice once; measurements only change displayed geometry.
    * An automatic choice joins its requesting add/setup, never a later edit or undo. */
@@ -268,6 +349,15 @@ export class WorkspaceEditor {
   }
   /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
    *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */
+  /** Connect a project with the screens and device sizes its onboarding chose, in one undo step with its tidy. */
+  onboard(name: string, url: string, routes: NewScreen[], devices: DeviceSize[]) {
+    if(!devices.length) throw new Error('Choose at least one device.');
+    if(!routes.length) throw new Error('Choose at least one screen.');
+    const before=this.document;let count=0;
+    this.batch(()=>{this.setDevices(devices);count=this.setupProject(name,url,routes,devices.map(d=>d.name).join(','));});
+    this.settling=this.document!==before;
+    return count;
+  }
   setupProject(name: string, url: string, routes: NewScreen[], choice: string, show: string[] = []) {
     const pristine=this.isPristine(),starter=this.document.screens[0]?.id,before=this.document;
     this.batch(()=>{
@@ -321,7 +411,8 @@ export class WorkspaceEditor {
       if(key==='source' && validSource(value.trim())) { const s=d.screens.find(s=>s.id===v.screenId)!; s.source=value.trim();s.route=''; }
       if(key==='route' && d.project.url) d.screens.find(s=>s.id===v.screenId)!.route=screenRoute(value);
       if(key==='name' && value.trim()) d.screens.find(s=>s.id===v.screenId)!.name=value.trim().slice(0,120);
-      if(key==='preset' && presets[value]) { [v.width,v.height]=presets[value]; v.name=value;v.heightMode='content'; }
+      const device=key==='preset'?this.deviceSize(value):undefined;
+      if(device) { v.width=device.width; v.height=device.height; v.name=value;v.heightMode='content'; }
       if(key==='listRows'&&['0','5','10','20'].includes(value))v.listRows=Number(value);
       if(key==='heightMode'&&['content','fixed'].includes(value))v.heightMode=value as 'content'|'fixed';
       if(['x','y','width','height'].includes(key) && value.trim() && Number.isFinite(Number(value))) { const k=key as 'x'|'y'|'width'|'height'; v[k]=Math.round(Math.max(k==='x'||k==='y'?-10000:100,Math.min(10000,Number(value)))); if(k==='width'||k==='height') v.name='Custom';if(k==='height')v.heightMode='fixed'; }

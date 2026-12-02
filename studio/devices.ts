@@ -52,6 +52,6 @@ export function deviceOptions() {
   return {
     devices: devices.map(d => ({ name: d.name, slug: slug(d.name), kind: d.kind, width: d.width, height: d.height, label: `${d.name} · ${d.width} × ${d.height}`, remote: '' })),
     native: nativeDevices.map(d => ({ name: d.name.replace(/^Native /, ''), slug: slug(d.name), kind: d.kind, width: d.width, height: d.height, label: `${d.name.replace(/^Native /, '')} · ${d.width} × ${d.height}`, remote: d.remote ?? '' })),
-    sets: Object.entries(deviceSets).map(([name, names]) => ({ name, slug: slug(name), label: `${name} · ${names.length} sizes`, count: names.length })),
+    sets: Object.entries(deviceSets).map(([name, names]) => ({ name, slug: slug(name), label: `${name} · ${names.length} sizes`, count: names.length, members: [...names] })),
   };
 }

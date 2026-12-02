@@ -272,7 +272,7 @@ test('the native drawer loads screenshots cross origin beside a live web frame i
   try{
     const end=Date.now()+25000;for(;;){try{if((await fetch('http://127.0.0.1:'+port)).ok)break;}catch{}if(Date.now()>end)throw Error(await Bun.file(resolve(temp,'errors.log')).text());await new Promise(r=>setTimeout(r,100));}
     suite=await suiteBrowser();page=await suite.newPage({viewport:{width:1440,height:1000},colorScheme:'dark'});page.on('pageerror',(e:Error)=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:'+port+'/?connect=http://127.0.0.1:5176&name=Native&viewports=Phone',{waitUntil:'load'});
+    await page.goto('http://127.0.0.1:'+port+'/?connect=http://127.0.0.1:5176&name=Native&viewports=Phone&skip=1',{waitUntil:'load'});
     await page.locator('[data-testid="toggle-native"]:not([disabled])').click({timeout:10000});
     const refresh=page.locator('[data-testid="native-refresh"]');await refresh.waitFor({timeout:10000});
     // The canvas keeps its editable web frame while the drawer is open.

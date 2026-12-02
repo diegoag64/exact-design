@@ -73,6 +73,8 @@ Commands run from the repository root after `bun run setup`.
 | `bun tools/demo.mjs --app waymark test web` | Run Waymark behavior tests |
 | `bun tools/demo.mjs --app lumen test web` | Run Lumen behavior tests |
 
+Setup links for a new app open onboarding. Scripts and Contract tests that need the instant setup add `&skip=1`, as `tools/profile-canvas.mjs` does.
+
 `test:ui` and `verify` copy current tracked and untracked source into `.exact/verification/run-*/workspace`. They start private helper and fixture servers on OS-assigned ports, then substitute those origins only in the copied app and tests. Each run has separate build output. The copied generated launcher uses the pinned SDK and retains its Bun version check. Direct SDK commands, including `bun tools/run.mjs test web`, still use fixed ports and are not isolated. The preview tests create temporary copies under `.exact` and use separate ports. Tests that compile Contract require the SDK toolchain even when run through `bun run test`.
 
 Each verification run prints its artifact directory. `output.log` retains console output, `result.json` records the source HEAD, SDK revision, dirty state, command, private origins, and exit status, and `shots/` retains SDK audit captures and findings when available. Runs remove their copied source and builds and stop their owned servers and child processes, including on SIGINT or SIGTERM. Output is piped to retain logs, so SDK terminal colors and interactive progress may be absent. Logs and captures remain until you delete that run directory. A forced kill cannot run cleanup.
@@ -102,6 +104,9 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `studio/modules/web/number-fields.js` | Number-field arrow keys, scrubbing and math |
 | `tools/element-bridge.ts`, `tools/element-bridge-client.js` | Preview inspection and element navigation |
 | `tools/event-stream.ts`, `tools/shared-runtime.ts` | Shared connections and the pinned runtime adapter |
+| `tools/preview-states.ts` | Fixture-backed preview states and their SDK launch adapter |
+| `tools/app-states.ts` | Read an app's `preview-states.json` and shared test fixtures |
+| `studio/test-data.ts` | Onboarding's Test data model: shared data and each state's changes |
 | `studio/design-history.ts`, `studio/draft-review.ts` | Persistent timeline and draft review model |
 | `examples/ember/` | Interactive demo app |
 | `examples/waymark/` | Art-directed demo app: a game companion |
@@ -142,6 +147,25 @@ These idle and zoom changes were measured against `063d905` on 2026-11-29: Ember
 | Memory at the end of a trial, all processes | 1.6 GB → 1.5 GB | 1.9 GB → 1.8 GB |
 
 What remains at idle is timer work: each preview checks `exact.plan` every 100ms (`design-preview-client.js`), runs its 400ms report tick, and posts a report every 1.2 seconds. With 50 previews that is about 600 timer callbacks and 44 requests a second. At 100% the preview in view also runs its own animations. A pan step still costs the main thread about as much as before, and memory did not change. Loading takes about 7 CPU-seconds across the browser's processes for 30 previews and 10 for 50 before the veil clears, down from 8 and 13.
+
+## Preview states
+
+A preview state opens a route against fixture data instead of the app's server: a named set of `answer fetch` responses plus values seeded into the app's store. [Use the studio](use-the-studio.md#preview-screens-with-fixture-data) describes `preview-states.json`.
+
+`tools/app-states.ts` finds the app's folder the way native previews do: among the bundled examples, `EXACT_DESIGN_APPS` and `EXACT_DESIGN_NATIVE_APPS`, it reads only the one whose `app.json` matches the project's `manifest.json`. It reads the shared fixtures of `fixtures` through the pinned compiler (`.exact-sdk/target/debug/contract test <file> --app <dir>`), taking the steps above the file's first `test` line, and caches them by modification time. `/discover` lists each state as a screen whose route ends in `__ed_state=<id>`, with `state` and the readable `path`, and passes the states to the project's bridge with `ElementBridge.setPreviewStates`. A bridge asked for a state it lacks, as after a helper restart, reads them again once. A plain route whose path a state opens is `covered`: setup and **Add all** skip it.
+
+The pinned SDK has no public way to open a page in a state ([diegoag64/exact#7](https://github.com/diegoag64/exact/issues/7)), so the bridge adapts the handshake its test driver uses:
+
+1. It redirects the frame to its route with `agent=1`, `storage=exact-design-<id>` and `failFetch=1`. The SDK keeps these on History entries and restores them on a dev-loop reload, so the state survives in-app navigation.
+2. It sends the fixture table to the dev server as `x-exact-faults` on that request, and removes the header from every other request.
+3. A script at the top of the page sets `__exactLaunchFaults`, gives the frame its own in-memory `localStorage` seeded under the store's development prefix, and settles the agent clock (`exact.agentSettled`) after load and after input. Frames of a project share an origin, so the shared `localStorage` never receives a state's session.
+4. The frame leaves the project's shared state (`tools/shared-state-client.js`): its data module runs in the frame, so its own fixtures answer it.
+
+Onboarding's **Test data** tab reviews the states without repeating the shared data. `readStates` also returns `testData`: the shared answers and store values, each answer with its source (`fixtures` for the test file, `shared` for the top level of `preview-states.json`), and for each state only what it declares itself, with `replaces` on an entry that takes a shared one's place and `removed` for the shared store values it drops. Bodies are cut to 160 characters. `/discover` sends the shared part once as `testData` and each state's part as `changes` on its screen (`discovered` in `tools/discovery-server.ts`). `studio/test-data.ts` turns the report into the lines the tab shows: shared data grouped by file and server, a blocked prefix worded as intended, and each state's changes. The `discover` source passes them to the Contract as `Discovery.shared` and `DiscoveredScreen.changes`. A helper started before the studio was built sends no `testData`; the tab then shows a notice to restart `bun run dev` instead of the lists (`SharedData.reported`).
+
+The test launchers register `tools/states-fixture`, a folder with only `app.json` and `preview-states.json`. The discovery fixture's `states` mode serves the matching manifest, so Contract tests and `verify` read real states through the helper.
+
+Agent mode freezes animation clocks; settling moves them to rest, so transitions jump to their end instead of playing. Streams without a fixture fail, and app timers do not fire. `studio/preview-states.test.ts` checks the table against the pinned SDK's `parseFaults`. Check the handshake after each SDK upgrade.
 
 ## Native iOS previews
 

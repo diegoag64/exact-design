@@ -11,20 +11,61 @@ EXACT_TOOL_PORT=5173 bun exact.mjs web --port 5174
 ```
 
 2. In the editor, click **Connect project** above Screens.
-3. Enter a project name and `http://127.0.0.1:5174`.
-4. Click **+** beside Screens, choose a discovered route, and select its viewports.
+3. Enter a project name and `http://127.0.0.1:5174`, then click **Connect**.
+4. Set up the app in the onboarding that opens:
+	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
+	- **Test data** reviews what the preview states use. The left side lists each state with what it changes: an answer it replaces or adds, an address it blocks, or a store value it sets or starts without. A state with no changes shows **Shared data only**. The right side shows once what every state starts with: its store values, its answers grouped by server, and the addresses blocked on purpose, each with the file it comes from. Hover a line for the full address and response. The tab is read-only: edit the named file, then click **Refresh screens**.
+	- **Devices** chooses the devices every screen starts with, and their sizes. For an app that needs a wider phone, set Phone to 440.
+5. Click **Add screens**. **Connect only** connects the app without adding screens, and the close button leaves it unconnected.
 
-Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.
+Click **+** beside Screens later to add a discovered route with its viewports. Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.
 
-For a connection that also adds the screens, open a setup link:
+A setup link opens the same onboarding with the app and its choices filled in:
 
 ```text
 http://127.0.0.1:5173/?connect=http://127.0.0.1:5174&name=Ember&viewports=Core
 ```
 
-Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. To load fewer previews at first, add `show` with a comma-separated list of screen names or routes, such as `&show=Today,/welcome`. The link still adds every screen, but only the listed ones start visible, with the hidden ones placed below them; show the others from the Screens panel. Each browser applies a link once. If setup fails, start the app and click **Retry**.
+Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. Each browser applies a link once. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. A link for the app that is already connected also adds its missing screens at once. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. If setup fails, start the app and click **Retry**.
 
 If a preview is blank, use `127.0.0.1` for the editor URL and restart the app with `EXACT_TOOL_PORT` matching the editor port. Keep the app server running.
+
+### Preview screens with fixture data
+
+Some screens need a server to show anything: a signed-in session, a record with a known ID, or an empty list. Declare preview states to show those screens with fixture data instead of the app's server. Each state is a route with the answers its requests get and the values its store starts with.
+
+1. Add `preview-states.json` next to the app's `app.json`:
+
+	```json
+	{
+	  "fixtures": "app.test.contract",
+	  "store": {"session.token": "fixture-token"},
+	  "states": [
+	    {"id": "inbox", "name": "Inbox", "route": "/"},
+	    {"id": "signed-out", "name": "Sign in", "route": "/", "store": {"session.token": null}},
+	    {"id": "chat", "name": "Chat", "route": "/chat/7", "fetch": [
+	      {"prefix": "https://api.example.com/chats/7", "status": 200, "body": {"title": "Launch"}}
+	    ]}
+	  ]
+	}
+	```
+
+	- `fixtures` names a test file. Every state gets the `answer fetch` and `fail fetch` lines above its first test.
+	- `fetch` lists answers, at the top level for every state or inside a state for that state. Each answer has a URL `prefix`, a `status`, a `body` and optional `method` and `headers`. A text body is plain text, and any other value is JSON. `{"prefix": …, "fail": true}` blocks the prefix instead: its requests are refused, so the screen never reaches a real server there. A state's answer replaces a shared answer for the same prefix and method.
+	- `store` seeds the app's store, at the top level or inside a state. A state's value of `null` removes a shared value.
+	- Each state needs a unique `id` of lowercase letters, digits and dashes, a `name`, and a concrete `route`, such as `/chat/7`, not `/chat/:id`.
+
+2. Start the studio with the app's directory registered. The bundled examples are registered already:
+
+	```sh
+	EXACT_DESIGN_APPS=/path/to/app bun run dev
+	```
+
+	Separate several directories with `:`. The studio reads only registered directories whose `app.json` matches the connected app.
+
+3. Connect the app, or click **Refresh screens**. Each state appears under Available screens with its name and a **Fixtures** tag. A setup link and **Add all** add the states. Each route a state opens stays in the list to add by hand, without fixtures.
+
+A state opens in its own world. It has its own store, reset on reload, so the session it seeds never reaches the app's other previews. Animations finish at once instead of playing. Requests without an answer still go to the network, and a stream without an answer fails. If `preview-states.json` has a mistake, a notice above the screen list names it, and the app's routes still list. Edit the file and click **Refresh screens**, then reload a preview to apply changed answers.
 
 ## Arrange screens
 
@@ -38,6 +79,16 @@ If a preview is blank, use `127.0.0.1` for the editor URL and restart the app wi
 - Hover a screen or viewport in the sidebar and click its eye to hide it. A hidden screen hides all of its viewports. Hidden rows stay dimmed with a crossed-out eye; click it to show them again. Showing a viewport inside a hidden screen shows only that viewport.
 
 Linked viewports share screen content. To create independent content, duplicate the screen instead.
+
+### Devices
+
+Each workspace keeps its own size for each device. Click the device button beside **Tidy up** in the Screens panel, or choose **Devices…** in the studio menu:
+
+- Change a device's **W** or **H** to resize every viewport of that device at once. Screens you add later use the new size.
+- Choose a device under **Add to every screen** and click **Add** to give every screen a viewport of it. The canvas tidies so the rows don't overlap.
+- Click a device's trash button to remove its viewports from every screen. A screen that shows only that device keeps it.
+
+Each change is one **Undo** step. A viewport resized by hand in the inspector gets a custom size and leaves its device, so device changes pass it by. Choose a device in its inspector to rejoin.
 
 ### Show one size
 

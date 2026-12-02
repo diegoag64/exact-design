@@ -363,6 +363,7 @@ test "project screens share a server and group their viewports"
   type "project-name" "Ember"
   type "project-url" "http://127.0.0.1:5174/"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   clock settle
   expect state doc.projectName == "Ember"
@@ -423,6 +424,7 @@ test "project setup and viewport settings restore automatically without Save"
   type "project-name" "Ember"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   clock settle
   tap "add-screen"
@@ -472,6 +474,7 @@ test "invalid connections and duplicate routes stay in the form"
   expect state doc.projectUrl == ""
   type "project-url" "http://127.0.0.1:5174"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   clock settle
   tap "add-screen"
@@ -505,6 +508,7 @@ test "discover screens, resolve parameters, and refresh the manifest"
   type "project-name" "Discovered app"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   tap "add-screen"
   clock data
@@ -547,6 +551,7 @@ test "discovery errors retry and keep manual entry available"
   type "project-name" "Discovered app"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   tap "add-screen"
   clock data
@@ -590,6 +595,7 @@ test "an empty manifest still offers a blank or manual screen"
   type "project-name" "Empty app"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   tap "add-screen"
   clock data
@@ -1129,7 +1135,7 @@ test "add a device set to a screen and tidy up"
 
 test "tidy up arranges screens in the layout chosen beside it"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5176/mode" {"mode":"updated"}
   reload
   clock data
@@ -1193,6 +1199,7 @@ test "add every discovered screen with a device set"
   type "project-name" "Discovered app"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
+  tap "onboarding-connect-only"
   clock data
   tap "add-screen"
   clock data
@@ -1225,7 +1232,7 @@ test "presented modal routes keep the device height in automatic mode"
 
 test "a setup link connects a project and adds its screens once"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core&skip=1"
   request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
   reload
   clock data
@@ -1251,7 +1258,7 @@ test "a setup link connects a project and adds its screens once"
 
 test "a setup link with a show list adds every screen and leaves only the listed ones visible"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core&show=/settings"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core&show=/settings&skip=1"
   request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
   reload
   clock data
@@ -1268,7 +1275,7 @@ test "a setup link with a show list adds every screen and leaves only the listed
 
 test "the size filter shows one device kind on the canvas and in the screens list"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Core&skip=1"
   request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
   reload
   clock data
@@ -1375,7 +1382,7 @@ test "the size filter appears with a second device kind and ends when a new size
 
 test "a setup link to an unreachable app explains the failure"
   size 1440x900
-  at "/?connect=http://127.0.0.1:9&name=Nowhere"
+  at "/?connect=http://127.0.0.1:9&name=Nowhere&skip=1"
   clock data
   clock +600 real
   clock data
@@ -1386,7 +1393,7 @@ test "a setup link to an unreachable app explains the failure"
 
 test "the native preview drawer shows the selected screen beside editable web frames"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5175/native" {"mode":"reset"}
   clock data
   clock settle
@@ -1430,7 +1437,7 @@ test "the native preview drawer shows the selected screen beside editable web fr
 
 test "native preview failures and stale captures keep the screen editable"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5175/native" {"mode":"reset"}
   clock data
   clock settle
@@ -1456,7 +1463,7 @@ test "native preview failures and stale captures keep the screen editable"
 
 test "refresh all captures every connected screen and reports when they are up to date"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5175/native" {"mode":"reset"}
   clock data
   clock settle
@@ -1488,7 +1495,7 @@ test "refresh all captures every connected screen and reports when they are up t
 
 test "the native drawer says unapplied draft changes are not in the native build"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5175/native" {"mode":"reset"}
   clock data
   clock settle
@@ -1524,7 +1531,7 @@ test "the native drawer says unapplied draft changes are not in the native build
 
 test "expo simulators connects once and tests the latest saved code on a cloud iphone"
   size 1440x900
-  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone"
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
   request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
   request POST "http://127.0.0.1:5175/expo/setup" {"mode":"reset"}
   clock data
@@ -1593,3 +1600,107 @@ test "expo simulators connects once and tests the latest saved code on a cloud i
   clock settle
   expect tree missing "expo-dialog"
   expect tree has "expo-setup"
+
+test "a setup link for a new app opens onboarding to choose screens and device sizes"
+  at "/?connect=http://127.0.0.1:5176&name=Discovered%20app&viewports=Phone"
+  size 1440x900
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+  clock data
+  clock settle
+  expect tree has "onboarding"
+  tap "onboarding-refresh"
+  clock data
+  clock settle
+  expect state doc.projectUrl == ""
+  expect text "onboarding-summary" == "2 screens × 1 device"
+  expect tree has "onboarding-preview"
+  tap "onboarding-pick-1"
+  expect text "onboarding-summary" == "1 screen × 1 device"
+  tap "onboarding-tab-data"
+  expect tree has "onboarding-no-data"
+  tap "onboarding-tab-devices"
+  type "onboarding-width-phone" "440"
+  type "onboarding-width-phone" key "Enter"
+  tap "onboarding-use-desktop"
+  expect text "onboarding-summary" == "1 screen × 2 devices"
+  tap "onboarding-finish"
+  clock data
+  clock settle
+  expect tree missing "onboarding"
+  expect state doc.projectUrl == "http://127.0.0.1:5176"
+  expect state doc.groups.length == 1
+  expect state doc.groups.0.name == "Library"
+  expect state doc.groups.0.views.0.width == 440
+  expect state doc.groups.0.views.1.width == 1440
+  reload
+  clock data
+  expect tree missing "onboarding"
+
+test "onboarding's Test data tab shows the shared data once and what each preview state changes"
+  at "/?connect=http://127.0.0.1:5176&name=States%20app&viewports=Phone"
+  size 1440x900
+  request POST "http://127.0.0.1:5176/mode" {"mode":"states"}
+  clock data
+  clock settle
+  expect tree has "onboarding"
+  tap "onboarding-refresh"
+  clock data
+  clock settle
+  expect text "onboarding-summary" == "4 screens × 1 device"
+  tap "onboarding-tab-data"
+  expect tree missing "onboarding-no-data"
+  expect text "onboarding-data-summary" == "3 states · 2 change the shared data"
+  expect text "onboarding-data-files" == "To change the data, edit preview-states.json, then click Refresh screens."
+  expect text "onboarding-shared-summary" == "2 answers · 1 blocked address · 1 store value"
+  expect text "onboarding-state-same-0" == "Shared data only"
+  expect text "onboarding-change-label-1-0" == "Replaces the answer for"
+  expect text "onboarding-change-target-1-0" == "https://api.fixture.test/notes"
+  expect text "onboarding-change-detail-1-0" == "200 OK · []"
+  expect text "onboarding-change-label-2-0" == "Starts without"
+  expect text "onboarding-change-target-2-0" == "session.token"
+  expect tree missing "onboarding-change-detail-2-0"
+  expect tree missing "onboarding-state-same-1"
+  expect text "onboarding-group-title-2" == "Blocked on purpose"
+  expect tree missing "onboarding-group-3"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+
+test "devices resize every viewport at once and add or remove a device on every screen"
+  size 1440x900
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+  tap "project-connection"
+  type "project-name" "Discovered app"
+  type "project-url" "http://127.0.0.1:5176"
+  tap "save-project"
+  clock data
+  clock settle
+  tap "onboarding-finish"
+  clock data
+  clock settle
+  expect state doc.groups.length == 2
+  tap "manage-devices"
+  clock settle
+  expect tree has "device-phone"
+  type "device-width-phone" "440"
+  type "device-width-phone" key "Enter"
+  clock data
+  expect state doc.groups.0.views.0.width == 440
+  expect state doc.groups.1.views.0.width == 440
+  type "device-add-choice" "Tablet"
+  tap "device-add"
+  clock data
+  expect state doc.groups.0.views.length == 2
+  expect state doc.groups.1.views.length == 2
+  expect tree has "device-tablet"
+  tap "device-remove-tablet"
+  clock data
+  expect state doc.groups.0.views.length == 1
+  expect tree missing "device-tablet"
+  tap "devices-done"
+  clock settle
+  tap "add-screen"
+  clock data
+  type "new-screen-name" "Profile"
+  type "new-screen-route" "/profile"
+  tap "create-screen"
+  clock data
+  expect state doc.groups.2.views.0.width == 440

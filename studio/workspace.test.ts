@@ -469,3 +469,57 @@ test('only the size filter marks a viewport as filtered; hidden viewports and sc
   expect(e.isFiltered(of(welcome,'Tablet').id)).toBe(false);
   expect(e.isFiltered('missing')).toBe(false);
 });
+
+const connected=(routes=['/','/settings','/help'],choice='Phone')=>{const e=new WorkspaceEditor();e.setupProject('App','http://127.0.0.1:5174',routes.map(route=>({name:route,route})),choice);return e;};
+test('a workspace device size applies to every viewport of that device and to new ones, in one undo step',()=>{
+  const e=connected(['/','/settings'],'Core');
+  e.setDevice('Phone',440,956);
+  expect(e.document.views.filter(v=>v.name==='Phone').map(v=>[v.width,v.height])).toEqual([[440,956],[440,956]]);
+  expect(e.document.views.filter(v=>v.name==='Tablet').every(v=>v.width===768)).toBe(true);
+  expect(e.document.devices).toEqual([{name:'Phone',width:440,height:956}]);
+  expect(e.deviceList().find(d=>d.name==='Phone')).toMatchObject({width:440,viewports:2,screens:2,preset:false,kind:'phone'});
+  e.addScreen('Help','/help','Phone',true);
+  expect(e.view).toMatchObject({name:'Phone',width:440,height:956});
+  e.select(e.document.views[0].id);e.property('preset','Phone');expect(e.view.width).toBe(440);
+  // A viewport resized by hand leaves its device, so later device edits pass it by.
+  e.property('width','500');expect(e.view.name).toBe('Custom');
+  e.setDevice('Phone',430,932);expect(e.view.width).toBe(500);
+  // Undo the resize, the hand resize, choosing the preset (it also sets the height mode) and the added screen.
+  e.undo();e.undo();e.undo();e.undo();
+  expect(e.document.views.filter(v=>v.name==='Phone').map(v=>v.width)).toEqual([440,440]);
+  e.undo();
+  expect(e.document.views.filter(v=>v.name==='Phone').map(v=>v.width)).toEqual([390,390]);expect(e.document.devices).toBeUndefined();
+  expect(()=>e.setDevice('Phone',50,900)).toThrow('100 to 10000');
+  expect(()=>e.setDevice('Watch',200,200)).toThrow('Choose a device');
+  expect(loadWorkspace(e.document)).toEqual(e.document);
+});
+test('adding a device gives every screen a viewport of it and tidies; removing one keeps screens it alone shows',()=>{
+  const e=connected();
+  e.setDevice('Phone',440,956);
+  expect(e.addDevice('Tablet')).toBe(3);expect(e.addDevice('Tablet')).toBe(0);
+  for(const screen of e.document.screens)expect(e.document.views.filter(v=>v.screenId===screen.id).map(v=>v.name).sort()).toEqual(['Phone','Tablet']);
+  expect(e.document.arranged).toBe(true);
+  const frames=e.frames;for(const a of frames)for(const b of frames)if(a!==b)expect(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y).toBe(true);
+  expect(e.deviceList().map(d=>[d.name,d.viewports])).toEqual([['Phone',3],['Tablet',3]]);
+  e.setFilter('tablet');
+  expect(e.removeDevice('Tablet')).toBe(3);expect(e.document.filter).toBeUndefined();
+  expect(e.deviceList().map(d=>d.name)).toEqual(['Phone']);
+  expect(()=>e.removeDevice('Phone')).toThrow('3 screens show only Phone');
+  e.undo();expect(e.document.views.length).toBe(6);
+});
+test('onboarding connects with the chosen screens and device sizes in one undo step',()=>{
+  const e=new WorkspaceEditor();
+  expect(e.onboard('Rakazo','http://127.0.0.1:8765',[{name:'Inbox',route:'/?__ed_state=inbox'},{name:'Chat',route:'/chat/7'}],[{name:'Phone',width:440,height:956},{name:'Desktop',width:1440,height:900}])).toBe(2);
+  expect(e.document.project).toEqual({name:'Rakazo',url:'http://127.0.0.1:8765'});
+  expect(e.document.screens.map(s=>s.route)).toEqual(['/?__ed_state=inbox','/chat/7']);
+  expect(e.document.views.map(v=>[v.name,v.width])).toEqual([['Phone',440],['Desktop',1440],['Phone',440],['Desktop',1440]]);
+  e.undo();expect(e.isPristine()).toBe(true);expect(e.document.devices).toBeUndefined();
+  expect(()=>e.onboard('A','http://127.0.0.1:1',[{name:'A',route:'/'}],[])).toThrow('at least one device');
+  expect(()=>e.onboard('A','http://127.0.0.1:1',[],[{name:'Phone',width:390,height:844}])).toThrow('at least one screen');
+  expect(()=>e.onboard('A','http://127.0.0.1:1',[{name:'A',route:'/'}],[{name:'Phone, big',width:390,height:844}])).toThrow('100 to 10000');
+});
+test('saved device sizes are validated on load',()=>{
+  const e=connected();e.setDevice('Phone',440,956);
+  for(const devices of [[{name:'Custom',width:400,height:800}],[{name:'Phone',width:99,height:800}],[{name:'A',width:400,height:800},{name:'A',width:500,height:800}],'x'])
+    expect(()=>loadWorkspace({...e.document,devices})).toThrow();
+});

@@ -2,7 +2,8 @@
 // untouched. Data operations run in the project's hidden runtime, once.
 (()=>{
   const hub=window.__exactDesignHub;
-  if(!hub?.available)return;
+  // A preview state is its own world: its fixtures answer its own requests and its store is its own.
+  if(!hub?.available||window.__exactDesignPreviewState)return;
   const engine=location.pathname==='/__exact_design/engine';
   window.__exactDesignInstallRuntime=(runtime,data)=>{
     if(!data.ts||window.__exactDesignShared)return;
