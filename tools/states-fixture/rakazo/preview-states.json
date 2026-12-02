@@ -1,0 +1,31 @@
+{
+  "fixtures": "app.test.contract",
+  "fetch": [
+    {"prefix": "https://rakazo.test/rpc/routines/list", "status": 200, "body": {"json": [
+      {"id": "routine-1", "name": "Morning digest", "active": true, "nextRunAt": "2026-01-02T09:00:00.000Z"},
+      {"id": "routine-2", "name": "Weekly report", "active": false, "nextRunAt": null}
+    ]}}
+  ],
+  "store": {"session.token": "fixture-token.signature", "session.server": "https://rakazo.test"},
+  "states": [
+    {"id": "inbox", "name": "Inbox", "route": "/"},
+    {"id": "inbox-empty", "name": "Inbox, no bots", "route": "/", "fetch": [
+      {"prefix": "https://rakazo.test/rpc/spaces/list", "status": 200, "body": {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": []}]}}}
+    ]},
+    {"id": "signed-out", "name": "Sign in", "route": "/", "store": {"session.token": null}},
+    {"id": "chat", "name": "Chat with Research", "route": "/chat/bot/b1"},
+    {"id": "new-bot", "name": "New bot", "route": "/new"},
+    {"id": "settings", "name": "Settings", "route": "/settings"},
+    {"id": "settings-account", "name": "Settings: Account", "route": "/settings/account"},
+    {"id": "settings-appearance", "name": "Settings: Appearance", "route": "/settings/appearance"},
+    {"id": "settings-space", "name": "Settings: Space", "route": "/settings/space"},
+    {"id": "settings-server", "name": "Settings: Server", "route": "/settings/server"},
+    {"id": "apps", "name": "Integrations", "route": "/apps"},
+    {"id": "bot", "name": "Bot settings", "route": "/bot/b1"},
+    {"id": "routines", "name": "Routines", "route": "/bot/b1/routines"},
+    {"id": "routines-empty", "name": "Routines, none yet", "route": "/bot/b1/routines", "fetch": [
+      {"prefix": "https://rakazo.test/rpc/routines/list", "status": 200, "body": {"json": []}}
+    ]},
+    {"id": "new-routine", "name": "New routine", "route": "/bot/b1/routines/new"}
+  ]
+}
