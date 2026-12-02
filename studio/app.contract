@@ -2454,10 +2454,17 @@ component Studio
                         scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel"
                           column gap=1 padding=4
                             for screen, i in onboardRoutes key=screen.route
-                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) height=40 flex-shrink=0 align-items="center" gap=4 padding="0 8px 0 4px"
-                                button press=toggleOnboardScreen(screen.route) class=SmallTool role="checkbox" aria-checked=(screen.covered == onboardToggled.includes(screen.route)) aria-label=`Add ${screen.name}` data-tip=(screen.covered == onboardToggled.includes(screen.route) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(screen.covered == onboardToggled.includes(screen.route) ? "ink.selected" : "ink.muted")
+                              // One surface per row: the preview button fills it under the checkbox, so hover, press and focus cover the whole row.
+                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px"
+                                button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(screen.covered == onboardToggled.includes(screen.route)) aria-label=`Add ${screen.name}` data-tip=(screen.covered == onboardToggled.includes(screen.route) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(screen.covered == onboardToggled.includes(screen.route) ? "ink.selected" : "ink.muted")
                                   Icon(name=(screen.covered == onboardToggled.includes(screen.route) ? "check" : "square"), size=14, angle=0)
-                                button press=focusOnboardScreen(screen.route) aria-label=`Preview ${screen.name}` data-tip=`Preview ${screen.name}` testId=`onboarding-screen-${i}` display="flex" flex=1 min-width=0 align-items="center" gap=8 height=36 padding="0 4px" border-width=0 background-color="transparent" color="ink.primary"
+                                button press=focusOnboardScreen(screen.route) aria-label=`Preview ${screen.name}` testId=`onboarding-screen-${i}` position="absolute" inset=0 z-index=0 display="flex" align-items="center" gap=8 padding="0 8px 0 36px" border-width=0 border-radius="radius.control" background-color="transparent" color="ink.primary"
+                                  :hover
+                                    background-color="transparent"
+                                  :active
+                                    background-color="transparent"
+                                  :focus-visible
+                                    box-shadow="inset 0 0 0 2px accent"
                                   column flex=1 min-width=0 gap=0 align-items="flex-start"
                                     text screen.name font="type.body" font-weight=500 width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                     text screen.path font="type.mono" color="ink.secondary" width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
