@@ -1,11 +1,13 @@
 use Icon from "./icons.contract"
-use Tool, SmallTool, Field, FieldShell, TreeRow, PanelSection, SectionHead, FloatingBar, Segmented, Segment, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuChoice, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck from "./ui.contract"
+use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuRadio, MenuChoice from "./ui.contract"
 
 routes nav
   editor "/"
     project "/project"
     addScreen "/add-screen"
     expo "/expo"
+    onboard "/setup"
+    devices "/devices"
 
 shape SnapTarget
   value: number
@@ -19,6 +21,11 @@ fn propertyIcon(property: string, value: string): string = property == "flex-dir
 fn minutes(n: number): string = `${n} ${n == 1 ? "minute" : "minutes"}`
 fn duration(s: number): string = s < 60 ? `${s} s` : `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
 fn deviceIcon(name: string): string = name.includes("Phone") or name == "Android" ? "smartphone" : name.includes("iPad") or name == "Tablet" ? "tablet" : "monitor"
+// A viewport's device kind comes from its width, so a custom size shows the icon of the size filter that includes it.
+fn kindIcon(kind: string): string = kind == "phone" ? "smartphone" : kind == "tablet" ? "tablet" : "monitor"
+fn kindName(kind: string): string = kind == "phone" ? "phone" : kind == "tablet" ? "tablet" : "desktop"
+fn kindRange(kind: string): string = kind == "phone" ? "Narrower than 600" : kind == "tablet" ? "600 to 1199 wide" : "1200 wide and up"
+fn viewportCount(n: number): string = `${n} ${n == 1 ? "viewport" : "viewports"}`
 fn propertyPrefix(property: string): string = property == "left" ? "X" : property == "top" ? "Y" : property == "width" ? "W" : property == "height" ? "H" : ""
 fn propertyGlyph(property: string): string = property == "rotate" ? "rotate-cw" : property == "opacity" ? "blend" : property == "border-radius" ? "radius" : property == "font-size" ? "a-large-small" : property == "line-height" ? "baseline" : property == "letter-spacing" ? "whole-word" : property == "z-index" ? "layers" : property == "border-width" ? "minus" : property == "gap" or property == "row-gap" or property == "column-gap" ? "between-horizontal-start" : ""
 fn compoundIcon(property: string): string = property == "padding" ? "square-dashed" : property == "margin" ? "scan" : property == "border-radius" ? "radius" : "between-horizontal-start"
@@ -26,6 +33,7 @@ fn fieldPrefix(label: string): string = label == "Top" ? "T" : label == "Right" 
 fn swatchable(property: string, value: string): bool = (property == "color" or property.endsWith("-color")) and (value.startsWith("#") or value.startsWith("rgb") or value.startsWith("hsl"))
 fn magnitude(n: number): number = max(n, -n)
 // The studio address that shows one project, keeping the collage layout option.
+fn onboardPicks(r: DiscoveredScreen, review: bool, toggled: string[]): bool = (review ? not r.added : r.covered) == toggled.includes(r.route)
 fn projectLocation(key: string, collage: bool): string = collage ? `/?project=${key}&layout=collage` : `/?project=${key}`
 // An app's address without its scheme, as the project menu and notices show it.
 fn projectEntryName(projects: ProjectEntry[], key: string): string = match first(projects.filter(p => p.key == key)) { case some(p) => `“${p.name}”`, case none => "the saved workspace" }
@@ -131,6 +139,7 @@ shape NativeStatus
 
 shape CanvasView
   route: string
+  listRows: string
   canAutoHeight: bool
   autoHeight: bool
   source: string
@@ -145,10 +154,13 @@ shape CanvasView
   width: number
   height: number
   hidden: bool
+  // Hidden by the size filter after it was drawn: it stays loaded, so its size shows again without a reload.
+  parked: bool
 
 shape LibraryView
   id: string
   name: string
+  kind: string
   x: number
   y: number
   width: number
@@ -161,6 +173,7 @@ shape ScreenGroup
   route: string
   source: string
   hidden: bool
+  filtered: bool
   views: LibraryView[]
   layers: Layer[]
 
@@ -180,6 +193,11 @@ shape Connection
   state: string
   liveName: string
 
+// One choice of the size filter: `kind` is "" for every size, or phone, tablet or desktop; `count` is its viewports.
+shape SizeFilter
+  kind: string
+  count: number
+
 shape Document
   projectKey: string
   projectVerified: bool
@@ -189,12 +207,15 @@ shape Document
   cameraX: number
   cameraY: number
   cameraZoom: number
+  previewHeight: number
   nativeScreens: string
   previewSource: string
   previewRequests: string
   projectName: string
   projectUrl: string
   route: string
+  filter: string
+  filters: SizeFilter[]
   groups: ScreenGroup[]
   frameX: number
   frameY: number
@@ -222,6 +243,8 @@ shape Document
   status: string
   resizing: bool
   devices: DeviceOption[]
+  workspaceDevices: WorkspaceDevice[]
+  customViewports: number
   nativeDevices: DeviceOption[]
   deviceSets: DeviceSet[]
 
@@ -239,6 +262,55 @@ shape DeviceSet
   slug: string
   label: string
   count: number
+  members: string[]
+
+// A device this workspace shows, with its size here and how many viewports and screens use it.
+shape WorkspaceDevice
+  name: string
+  slug: string
+  kind: string
+  width: number
+  height: number
+  viewports: number
+  screens: number
+  preset: bool
+  label: string
+
+// A device in onboarding: whether it is chosen, and its size for this workspace.
+shape ChosenDevice
+  name: string
+  slug: string
+  kind: string
+  width: number
+  height: number
+  chosen: bool
+
+// A line of test data in onboarding: a store value, an answer, a blocked address, or what a state changes.
+// `label` and `target` say what it is, `detail` what it gives, and `tip` is its tooltip.
+shape DataLine
+  id: string
+  icon: string
+  label: string
+  target: string
+  detail: string
+  tip: string
+
+// Shared test data from one file. `kind` is "store", "answers" (for one server, `origin`) or "blocked".
+shape DataGroup
+  id: string
+  kind: string
+  title: string
+  origin: string
+  source: string
+  note: string
+  lines: DataLine[]
+
+// What every preview state starts with. `files` names where to edit it. An older helper reports none (`reported`).
+shape SharedData
+  reported: bool
+  summary: string
+  files: string
+  groups: DataGroup[]
 
 // `project` is the project the request left open, `choice` a project the person must confirm or decline before the
 // request can continue, with `error` explaining why.
@@ -249,6 +321,8 @@ shape Reply
   choice: string
   options: string
   message: string
+  // A `prepare` request opened a workspace without the app's screens: onboarding fills it.
+  onboard: bool
   fit: bool
   minX: number
   minY: number
@@ -259,7 +333,15 @@ shape DiscoveredScreen
   name: string
   route: string
   dynamic: bool
+  // A preview state's id, or "" for a route the app lists; `path` is the route without Studio's parameters.
+  state: string
+  path: string
   added: bool
+  // A plain route whose path a preview state also opens: Add all skips it.
+  covered: bool
+  // Onboarding's preview of the screen, and what a state changes in the shared test data.
+  previewSource: string
+  changes: DataLine[]
 
 // `missing` lists the screens' routes the app no longer serves.
 shape Discovery
@@ -267,6 +349,9 @@ shape Discovery
   routes: DiscoveredScreen[]
   missing: string[]
   error: string
+  // A preview-states.json that does not read; the app's routes still list.
+  notice: string
+  shared: SharedData
 
 shape HistoryChange
   id: string
@@ -416,6 +501,7 @@ shape DraftFile
 
 shape ElementNode
   id: string
+  identity: string
   label: string
   depth: number
   selected: bool
@@ -598,6 +684,15 @@ component Studio
         collapsedElements = collapsedElements.filter(id => not r.crumbs.map(c => c.id).includes(id))
         match first(r.tree.filter(e => e.selected))
           case some(selected)
+            if selected.id != menuLayer
+              menuLayer = ""
+            // A selection outside the focused group widens the focus to the group that holds both.
+            if focusedLayerId != "" and selected.id != focusedLayerId and not selected.ancestors.includes(focusedLayerId)
+              match first(sortBy(focusedLayerPath.filter(a => a.id == selected.id or selected.ancestors.includes(a.id)), a => a.depth, "desc"))
+                case some(common)
+                  focusLayer(common.id)
+                case none
+                  clearLayerFocus()
             scrollIntoView(`layer-row-${selected.id}`, block="nearest", inline="nearest", behavior="instant")
           case none
             hand = hand
@@ -606,6 +701,77 @@ component Studio
         hand = hand
   task revealLayerPanel when editing and leftOpen
     after(1, revealSelectedLayer)
+  // Layers focus keeps the source identities of the focused group and its ancestors, and each identity paired
+  // with its tree id, kind and label. The tree shows the deepest of them still rendered, so a group that disappears
+  // falls back to the nearest surviving ancestor, and the full tree returns when none survive. Sites belong to a
+  // compiled plan, which can give a new sibling an old site and path: after a rebuild only a layer whose identity,
+  // tree id, kind and label all match keeps the focus. Screen roots are never a focus.
+  state layerFocus = [""]
+  state layerFocusPairs = [""]
+  state layerFocusPlan = ""
+  derive layerTreePlan = match designChanged { case some(r) => r.spacingPlan, case none => "" }
+  derive focusedLayer = first(sortBy(elementTree.filter(e => e.ancestors.length > 0 and (layerTreePlan == layerFocusPlan ? layerFocus.includes(e.identity) : layerFocusPairs.includes(`${e.identity} ${e.id} ${e.kind} ${e.label}`))), e => e.depth * 2 + (layerFocusPairs.includes(`${e.identity} ${e.id} ${e.kind} ${e.label}`) ? 1 : 0), "desc"))
+  derive focusedLayerId = match focusedLayer { case some(e) => e.id, case none => "" }
+  derive focusedLayerDepth = match focusedLayer { case some(e) => e.depth, case none => 0 }
+  derive focusedLayerAncestors = match focusedLayer { case some(e) => e.ancestors, case none => [""] }
+  derive focusedLayerPath = elementTree.filter(a => a.ancestors.length > 0 and focusedLayerAncestors.includes(a.id))
+  derive focusedLayerParent = first(sortBy(focusedLayerPath, a => a.depth, "desc"))
+  // A tree row's context menu names its own layer, so the menu never acts on a selection still being replaced.
+  state menuLayer = ""
+  action openLayerMenu(id: string)
+    menuLayer = id
+    selectElement(id)
+  derive layerMenuSubject = first(elementTree.filter(e => menuLayer == "" ? e.selected : e.id == menuLayer))
+  derive layerGroupTarget = match layerMenuSubject { case some(e) => e.hasChildren and e.ancestors.length > 0 ? e.id : (e.ancestors.length > 1 ? e.ancestors.slice(0, 1).join("") : ""), case none => "" }
+  // Callers expand the rows they reveal, because an action's writes land together when it ends.
+  action focusLayer(id: string)
+    match first(elementTree.filter(e => e.id == id and e.ancestors.length > 0))
+      case some(e)
+        layerFocus = elementTree.filter(a => a.id == e.id or e.ancestors.includes(a.id)).map(a => a.identity)
+        layerFocusPairs = elementTree.filter(a => a.id == e.id or e.ancestors.includes(a.id)).map(a => `${a.identity} ${a.id} ${a.kind} ${a.label}`)
+        layerFocusPlan = layerTreePlan
+        scrollIntoView(`layer-row-${e.id}`, block="nearest", inline="nearest", behavior="instant")
+      case none
+        clearLayerFocus()
+  action clearLayerFocus
+    layerFocus = [""]
+    layerFocusPairs = [""]
+  // Drilling in from a row moves keyboard focus to Back, since the row's own focus button goes away.
+  action enterLayerGroup(id: string)
+    collapsedElements = collapsedElements.filter(c => c != id)
+    focusLayer(id)
+    focus("layer-focus-back")
+  // Going up keeps the group we came from in view and focused, as a file browser does.
+  action leaveLayerGroup(id: string)
+    let from = focusedLayerId
+    if id == ""
+      clearLayerFocus()
+    else
+      focusLayer(id)
+    match first(elementTree.filter(e => e.id == from))
+      case some(previous)
+        collapsedElements = collapsedElements.filter(c => c != id and not previous.ancestors.includes(c))
+        scrollIntoView(`layer-row-${previous.id}`, block="nearest", inline="nearest", behavior="instant")
+        focus(`layer-select-${previous.id}`)
+      case none
+        hand = hand
+  action focusLayerParent
+    match focusedLayerParent
+      case some(parent)
+        leaveLayerGroup(parent.id)
+      case none
+        leaveLayerGroup("")
+  action focusSelectedGroup
+    if layerGroupTarget != ""
+      if not leftOpen
+        toggleLeft()
+      focusLayer(layerGroupTarget)
+      match layerMenuSubject
+        case some(subject)
+          collapsedElements = collapsedElements.filter(c => c != layerGroupTarget and not subject.ancestors.includes(c))
+          scrollIntoView(`layer-row-${subject.id}`, block="nearest", inline="nearest", behavior="instant")
+        case none
+          hand = hand
   action toggleElement(id: string)
     collapsedElements = collapsedElements.includes(id) ? collapsedElements.filter(value => value != id) : collapsedElements.concat([id])
   state designOrigin = ""
@@ -621,6 +787,7 @@ component Studio
     booting = false
     hand = false
     collapsedElements = [""]
+    clearLayerFocus()
     revealedLayerRevision = -1
     previewUpdateSeen = -1
     designWriting = true
@@ -631,6 +798,7 @@ component Studio
     spacingProperty = ""
     spacingHover = ""
     hoveredElement = ""
+    clearLayerFocus()
     designWriting = true
     send designChanged = design("close", designSession, "", 0, "", "", time.epochAtZero + performanceNow())
     designSession = ""
@@ -782,10 +950,23 @@ component Studio
     addingViewport = false
     startTidy()
     command("variants", name)
-  // `layout=collage` in the studio's address packs screens into columns when tidying, for a workspace that fits one view.
-  derive collage = searchParam(top(nav), "layout") == "collage"
+  // Tidy up's layout: "column" stacks one row per screen; "collage" packs the rows into columns so the workspace fits one view.
+  // The choice persists. `layout=collage` in the studio's address is a setup shortcut: it selects the collage on each load
+  // until a layout is chosen from the menu on that page.
+  state tidyLayout = "column" persist
+  state tidyLayoutChosen = false
+  derive collage = tidyLayoutChosen ? tidyLayout == "collage" : (searchParam(top(nav), "layout") == "collage" or tidyLayout == "collage")
+  derive layoutName = collage ? "Collage" : "Single column"
+  // An explicit tidy records its layout immediately; measurements update displayed rows.
   action tidyUp
+    watchTidy()
     command("arrange", (collage ? "collage" : ""))
+  // Choosing a layout tidies the canvas in it at once, as one undo step.
+  action chooseLayout(layout: string)
+    tidyLayout = layout
+    tidyLayoutChosen = true
+    watchTidy()
+    command("arrange", (layout == "collage" ? "collage" : ""))
   state projectName = ""
   state projectUrl = ""
   state projectNameChanged = false
@@ -795,7 +976,10 @@ component Studio
   state screenName = ""
   state screenPath = "/"
   state screenPreset = "Phone"
-  state screenKind = "blank"
+  // A new screen comes from the project's routes once it is connected, unless the person chose Blank. Deriving it keeps
+  // the dialog right when it opens while a connection is still refreshing the document.
+  state screenKindChoice = ""
+  derive screenKind = screenKindChoice != "" ? screenKindChoice : (doc.projectUrl == "" ? "blank" : "add")
   derive libraryError = match libraryChanged { case some(r) => r.error, case none => "" }
   action follow(url: string)
     nav = go(nav, url)
@@ -910,17 +1094,16 @@ component Studio
     if setupUrl != ""
       setupDismissed = true
   action saveProjectAs(decision: string)
-    choiceOp = ""
-    requestOp = "dialog"
-    send libraryChanged = library(doc.projectKey, (projectMode == "new" ? "new" : "connect"), projectNameValue, projectUrlValue, "", "", decision, time.epochAtZero + performanceNow())
+    submitProject(decision)
   derive missingRoutes = discovered.owner == doc.projectUrl and doc.projectUrl != "" and not libraryBlocked ? discovered.missing : []
   action removeMissing
     send libraryChanged = library(doc.projectKey, "remove-missing", "", missingRoutes.join(" "), "", "", "", time.epochAtZero + performanceNow())
   action addScreen
     screenName = ""
     screenPath = "/"
-    screenPreset = "Phone"
-    screenKind = doc.projectUrl == "" ? "blank" : "add"
+    // New screens start with the workspace's narrowest device, such as the iPhone Pro Max onboarding chose.
+    screenPreset = match first(doc.workspaceDevices) { case some(d) => d.name, case none => "Phone" }
+    screenKindChoice = ""
     libraryChanged = none
     nav = go(nav, path("addScreen"))
   action projectNameInput(value: string)
@@ -935,8 +1118,136 @@ component Studio
     screenPath = value
   action choosePreset(value: string)
     screenPreset = value
+  // Onboarding: the first connection of an app chooses its screens and devices, with a preview and the app's test data.
+  state onboardUrl = ""
+  // Reviewing a connected project: its screens and devices start chosen, and finishing applies the difference.
+  state onboardReview = false
+  state onboardName = ""
+  state onboardTab = "screens"
+  state onboardToggled: string[] = []
+  state onboardFocus = ""
+  state onboardDevices: ChosenDevice[] = []
+  // Onboarding and the Screens panel share one revision, so a refresh in either reads the app again for both.
+  resource onboarding = discover(onboardUrl, doc.groups.map(g => g.route), discoveryRevision) as shape Discovery else empty()
+  derive onboardReady = onboarding.owner == onboardUrl and onboardUrl != "" and not pending(onboarding)
+  derive onboardRoutes = onboarding.routes.filter(r => not r.dynamic)
+  derive onboardPatterns = onboarding.routes.filter(r => r.dynamic).length
+  // A plain route a state covers starts unchosen; a click flips a route from where it started.
+  derive onboardChosen = onboardRoutes.filter(r => onboardPicks(r, onboardReview, onboardToggled))
+  derive onboardStates = onboardRoutes.filter(r => r.state != "")
+  derive onboardChanged = onboardStates.filter(r => r.changes.length > 0).length
+  derive onboardNarrow = viewport.width < 700
+  derive onboardShown = onboardRoutes.filter(r => r.route == onboardFocus).length > 0 ? onboardRoutes.filter(r => r.route == onboardFocus) : onboardChosen.concat(onboardRoutes).slice(0, 1)
+  derive onboardShownRoute = onboardShown.map(r => r.route).join("")
+  // The screen shown before stays loaded under the current one, so a switch never shows a blank or half-drawn frame:
+  // a fixture preview stays transparent until it has settled, and the last screen shows through it meanwhile.
+  state onboardPrevious = ""
+  derive onboardFrames = onboardRoutes.filter(r => r.route == onboardShownRoute or r.route == onboardPrevious)
+  // Screens whose preview is showing: a fixture preview says so once it has settled, a live one when it loads.
+  state onboardShowing: string[] = []
+  derive onboardLoading = onboardShownRoute != "" and not onboardShowing.includes(onboardShownRoute)
+  action onboardFrameLoaded(route: string, live: bool)
+    if live and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
+  action onboardFrameMessage(route: string, data: string)
+    if data == "exact-design:preview-shown" and not onboardShowing.includes(route)
+      onboardShowing = onboardShowing.concat([route])
+  derive onboardPicked = onboardDevices.filter(d => d.chosen)
+  // The dialog fits the window; the preview shows the whole device frame, scaled to fit its pane in both directions,
+  // since an app's own overscroll setting can keep a wheel over the preview from scrolling the pane.
+  derive onboardDialogHeight = min(640, max(360, viewport.height - 40))
+  derive onboardPaneHeight = max(120, onboardDialogHeight - 216)
+  derive onboardScale = min(300 / onboardFrame.width, onboardPaneHeight / onboardFrame.height)
+  // The preview shows the focused screen at the narrowest chosen device.
+  derive onboardFrame = match first(onboardPicked) { case some(d) => d, case none => ChosenDevice(name="iPhone Pro Max", slug="iphone-pro-max", kind="phone", width=440, height=956, chosen=false) }
+  action openOnboarding(url: string, name: string, viewports: string)
+    if editing
+      finishEditing()
+    onboardReview = false
+    onboardUrl = url
+    onboardName = name
+    onboardTab = "screens"
+    onboardToggled = []
+    onboardFocus = ""
+    onboardPrevious = ""
+    onboardShowing = []
+    discoveryRevision = discoveryRevision + 1
+    onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(d.name == (viewports == "" ? "iPhone Pro Max" : viewports) or doc.deviceSets.filter(set => set.name == viewports).map(set => set.members).flat().includes(d.name))))
+    libraryChanged = none
+    // From the Project dialog, onboarding takes its place, so finishing returns to the canvas.
+    nav = top(nav).name == "editor" ? go(nav, path("onboard")) : replace(nav, path("onboard"))
+  // Onboarding again for the connected project, to review its screens, test data and devices.
+  action reviewProject
+    openOnboarding(doc.projectUrl, doc.projectName, "")
+    onboardReview = true
+    onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(doc.workspaceDevices.filter(w => w.name == d.name).length > 0)))
+  // A `prepare` request found a workspace without the app's screens: once that workspace shows, onboarding opens for it.
+  action openWaitingOnboarding
+    onboardWaiting = false
+    openOnboarding(prepareUrl, prepareName, prepareViewports)
+  task onboardAfterPrepare when onboardWaiting and top(nav).name == "editor" and linkProject == doc.projectKey and not pending(doc) and not pending(libraryChanged)
+    after(1, openWaitingOnboarding)
+  action chooseOnboardTab(value: string)
+    onboardTab = value
+  action toggleOnboardScreen(route: string)
+    onboardToggled = onboardToggled.includes(route) ? onboardToggled.filter(r => r != route) : onboardToggled.concat([route])
+    focusOnboardScreen(route)
+  action focusOnboardScreen(route: string)
+    if route != onboardShownRoute
+      // Only the new screen and the one it replaces stay loaded; a dropped frame loads again next time.
+      onboardShowing = onboardShowing.filter(r => r == route or r == onboardShownRoute)
+      onboardPrevious = onboardShownRoute
+    onboardFocus = route
+  action toggleOnboardDevice(name: string)
+    onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, chosen=not d.chosen) : d)
+  action onboardWidth(name: string, value: string)
+    match parseNumber(value)
+      case some(n)
+        onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, width=round(n)) : d)
+      case none
+        onboardTab = onboardTab
+  action onboardHeight(name: string, value: string)
+    match parseNumber(value)
+      case some(n)
+        onboardDevices = onboardDevices.map(d => d.name == name ? ChosenDevice(d, height=round(n)) : d)
+      case none
+        onboardTab = onboardTab
+  action refreshOnboarding
+    discoveryRevision = discoveryRevision + 1
+  // Connect without adding screens, as the Project dialog did before onboarding.
+  action connectOnly
+    send libraryChanged = library(doc.projectKey, "connect", onboardName, onboardUrl, "", "", "", time.epochAtZero + performanceNow())
+  // Devices and routes go to the data module one per line: `Name=WIDTHxHEIGHT`, and each route.
+  action finishOnboarding
+    // The canvas veils again while the chosen screens load, as it does when the page opens, so they appear together. A
+    // review keeps the canvas as it is and its layout untouched.
+    if not onboardReview
+      booting = true
+      bootSeen = -1
+      startTidy()
+    send libraryChanged = library(doc.projectKey, "onboard", onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), "", time.epochAtZero + performanceNow())
+  // Devices: the sizes every screen of this workspace uses, changed in one place.
+  state deviceToAdd = ""
+  derive addableDevices = doc.devices.filter(d => doc.workspaceDevices.filter(w => w.name == d.name).length == 0)
+  action manageDevices
+    if editing
+      finishEditing()
+    deviceToAdd = ""
+    nav = go(nav, path("devices"))
+  action deviceWidth(name: string, height: number, value: string)
+    send changed = edit(doc.projectKey, "device-size", name, `${value}x${height}`, 0, 0, time.epochAtZero + performanceNow())
+  action deviceHeight(name: string, width: number, value: string)
+    send changed = edit(doc.projectKey, "device-size", name, `${width}x${value}`, 0, 0, time.epochAtZero + performanceNow())
+  action chooseDeviceToAdd(value: string)
+    deviceToAdd = value
+  action addDeviceToAll
+    startTidy()
+    send changed = edit(doc.projectKey, "device-add", deviceToAdd, "", 0, 0, time.epochAtZero + performanceNow())
+    deviceToAdd = ""
+  action removeDevice(name: string)
+    send changed = edit(doc.projectKey, "device-remove", name, "", 0, 0, time.epochAtZero + performanceNow())
   action chooseKind(value: string)
-    screenKind = value
+    screenKindChoice = value
   action refreshDiscovery
     discoveryRevision = discoveryRevision + 1
   action chooseScreen(name: string, route: string)
@@ -944,8 +1255,22 @@ component Studio
     screenPath = route
     libraryChanged = none
   action saveProject
+    submitProject("")
+  // A first connection opens onboarding: the request opens the app's own workspace without adding screens, and says
+  // whether it needs onboarding. Renaming or readdressing a connected project saves at once.
+  derive projectOnboards = (projectUrlValue.trim().startsWith("http://") or projectUrlValue.trim().startsWith("https://")) and (projectMode == "new" or doc.projectUrl == "")
+  action submitProject(decision: string)
+    choiceOp = ""
     requestOp = "dialog"
-    send libraryChanged = library(doc.projectKey, (projectMode == "new" ? "new" : "connect"), projectNameValue, projectUrlValue, "", "", "", time.epochAtZero + performanceNow())
+    if projectOnboards
+      let url = projectUrlValue.trim()
+      let name = projectNameValue.trim() == "" ? "Project" : projectNameValue.trim()
+      prepareUrl = url
+      prepareName = name
+      prepareViewports = ""
+      send libraryChanged = library(doc.projectKey, "prepare", name, url, (projectMode == "new" ? "new" : "connect"), "", decision, time.epochAtZero + performanceNow())
+    else
+      send libraryChanged = library(doc.projectKey, (projectMode == "new" ? "new" : "connect"), projectNameValue, projectUrlValue, "", "", decision, time.epochAtZero + performanceNow())
   action disconnectProject
     send libraryChanged = library(doc.projectKey, "disconnect", "", "", "", "", "", time.epochAtZero + performanceNow())
   action addAllScreens
@@ -980,20 +1305,29 @@ component Studio
     resetView()
   task fitLoaded when fitWhenReady and fittedSignature != previews.signature and previews.ready and previews.requests == doc.previewRequests and not pending(doc) and not pending(renderedScene)
     after(1, fitLoadedScreens)
-  // After a bulk add, frames report content heights over several seconds. Tidy on each new measurement
-  // for a short window (one merged undo step) and keep the camera fitted until the person pans or zooms.
+  // After a bulk add, enable row layout and keep the camera fitted during initial loading.
+  // The workspace continues to place arranged rows from measured heights after this window ends.
   state tidyWhenReady = false
   state tidySignature = ""
   state tidyFit = false
   state tidyFitted = ""
+  // Each window gets its own 20-second deadline.
+  state tidyRun = 0
   action startTidy
     tidyWhenReady = true
+    tidyRun = tidyRun + 1
     tidySignature = ""
     tidyFit = true
     tidyFitted = ""
+  // Observe loading without inheriting a bulk add's camera refit.
+  action watchTidy
+    tidyWhenReady = true
+    tidyRun = tidyRun + 1
+    tidySignature = previews.signature
+    tidyFit = false
   action finishTidy
     tidyWhenReady = false
-  task stopTidy when tidyWhenReady
+  task stopTidy when tidyWhenReady key=tidyRun
     after(20000, finishTidy)
   action tidyLoadedScreens
     tidySignature = previews.signature
@@ -1009,13 +1343,14 @@ component Studio
   // fitted. Its indicator fades in after a short delay, so a fast load shows only a blank canvas. It leaves the moment
   // every visible preview has reported, at once when there is none to wait for, and on a click or Edit app. A preview
   // can fail to report (an app error, a stopped app server), so it also leaves after 4 seconds without progress, or 15 in all.
+  // Finishing onboarding raises it again for the screens just added.
   state booting = true
   state bootSeen = -1
   derive setupPending = setupUrl != "" and setupError == "" and not setupDismissed
   derive still = viewport.prefersReducedMotion
   action finishBoot
     booting = false
-  task bootReady when booting and not pending(doc) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
+  task bootReady when booting and not pending(doc) and not pending(libraryChanged) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
     after(1, finishBoot)
   action trackBoot
     bootSeen = previews.loaded
@@ -1025,11 +1360,12 @@ component Studio
     after(4000, finishBoot)
   task bootTimeout when booting
     after(15000, finishBoot)
-  derive addableScreens = discovered.routes.filter(r => not r.added and not r.dynamic).length
+  derive addableScreens = discovered.routes.filter(r => not r.added and not r.dynamic and not r.covered).length
   // A setup link (`/?connect=<app url>&name=<name>&viewports=<set or device>&show=<screens>`) opens that app's own
-  // workspace and adds each of its screens once per browser; opening the link again opens the workspace without adding
-  // screens, so later edits stay. Once it is open, the address names the project instead. `show` lists the screens, by
-  // name or route, that start visible; the others are added hidden so their previews do not load.
+  // workspace. A workspace without the app's screens yet gets onboarding, with the link's devices chosen; one that
+  // holds them opens as it was left, so later edits stay. With `skip=1` the link adds each screen once per browser
+  // without onboarding, as scripts and tests do. Once it is open, the address names the project instead. `show` lists
+  // the screens, by name or route, that start visible; the others are added hidden so their previews do not load.
   derive setupUrl = top(nav).name == "editor" ? searchParam(top(nav), "connect") : ""
   derive setupName = searchParam(top(nav), "name") == "" ? "project" : searchParam(top(nav), "name")
   derive setupKey = `${setupUrl} ${searchParam(top(nav), "name")} ${searchParam(top(nav), "viewports")}${searchParam(top(nav), "show") == "" ? "" : " " + searchParam(top(nav), "show")}`
@@ -1040,14 +1376,23 @@ component Studio
   state linkOp = ""
   // Which request may come back asking for a choice: "link", "dialog" or "open".
   state requestOp = ""
+  // What a `prepare` request opens onboarding with once its workspace is shown.
+  state prepareUrl = ""
+  state prepareName = ""
+  state prepareViewports = ""
+  state onboardWaiting = false
   action startSetup(decision: string)
-    let op = decision != "" and linkOp != "" ? linkOp : (appliedSetup == setupKey ? "open" : "setup")
+    let skip = searchParam(top(nav), "skip") == "1"
+    let op = decision != "" and linkOp != "" ? linkOp : (not skip ? "prepare" : appliedSetup == setupKey ? "open" : "setup")
     linkOp = op
     appliedSetup = setupKey
     setupError = ""
     setupRunning = true
     requestOp = "link"
-    send libraryChanged = library(doc.projectKey, op, searchParam(top(nav), "name"), setupUrl, searchParam(top(nav), "viewports"), searchParam(top(nav), "show"), decision, time.epochAtZero + performanceNow())
+    prepareUrl = setupUrl
+    prepareName = setupName
+    prepareViewports = searchParam(top(nav), "viewports")
+    send libraryChanged = library(doc.projectKey, op, searchParam(top(nav), "name"), setupUrl, (op == "prepare" ? "setup" : searchParam(top(nav), "viewports")), searchParam(top(nav), "show"), decision, time.epochAtZero + performanceNow())
   action runSetup
     startSetup("")
   action dismissSetupError
@@ -1074,6 +1419,8 @@ component Studio
           choiceMessage = r.error
           choiceOptions = r.options
           tidyWhenReady = false
+        if r.ok and r.onboard
+          onboardWaiting = true
         if r.ok
           connectionRevision = connectionRevision + 1
           let n = top(nav).name != "editor" ? back(nav) : nav
@@ -1103,8 +1450,9 @@ component Studio
   derive rightOpen = rightPanel == "open" or (rightPanel == "auto" and viewport.width >= 700)
   derive panelOverlay = (leftOpen and viewport.width < 1000) or (rightOpen and viewport.width < 700)
   state zoom = 0.85 persist
-  // Canvas previews skip backdrop blurs and CSS animations, trading fidelity for less GPU work.
-  state reducedEffects = false persist
+  // Canvas previews can hide backdrop blurs, CSS animations or both, trading fidelity for less GPU work.
+  state previewBlur = true persist
+  state previewAnimations = true persist
   // Canvas previews draw as line plans: surfaces, text lines and icon outlines, without the app's styling.
   state planView = false persist
   state planBoxes = false persist
@@ -1163,12 +1511,16 @@ component Studio
     if not rightOpen and viewport.width < 700
       leftPanel = "closed"
   action command(op: string, key: string)
+    if op == "undo" or op == "redo"
+      tidyWhenReady = false
     if editing and op == "undo"
       undoDesign()
     else
       if not editing or op == "save"
         send changed = edit(doc.projectKey, op, key, "", 0, 0, time.epochAtZero + performanceNow())
   action prop(key: string, value: string)
+    if key == "x" or key == "y"
+      tidyWhenReady = false
     send changed = edit(doc.projectKey, "property", key, value, 0, 0, time.epochAtZero + performanceNow())
   action down(e: PointerEvent)
     cancelPan()
@@ -1185,6 +1537,9 @@ component Studio
         send changed = edit(doc.projectKey, "hit", "", `${zoom}`, (e.offsetX - cameraX) / zoom, (e.offsetY - cameraY) / zoom, time.epochAtZero + performanceNow())
   action move(e: PointerEvent)
     if dragging
+      // Moving a frame ends settling, so a late tidy never pulls it back.
+      if not hand
+        tidyWhenReady = false
       freeDrag = e.altKey
       dx = (e.offsetX - sx) / zoom
       dy = (e.offsetY - sy) / zoom
@@ -1212,8 +1567,11 @@ component Studio
     else
       px = cameraX - e.deltaX
       py = cameraY - e.deltaY
-  action toggleReducedEffects
-    reducedEffects = not reducedEffects
+  action choosePreviewEffect(group: string, shown: bool)
+    if group == "Blur"
+      previewBlur = shown
+    else
+      previewAnimations = shown
   action togglePlanView
     planView = not planView
   action togglePlanBoxes
@@ -1252,6 +1610,7 @@ component Studio
         case none
           resetView()
   action canvasMenu(e: PointerEvent)
+    menuLayer = ""
     if not editing
       send changed = edit(doc.projectKey, "hit", "", `${zoom}`, (e.offsetX - cameraX) / zoom, (e.offsetY - cameraY) / zoom, time.epochAtZero + performanceNow())
   action resetView
@@ -1318,7 +1677,7 @@ component Studio
   action previewClick
     clicks = clicks + 1
   view
-    main hatch="preview-engines" data-canvas-editing=editing data-preview-effects=(reducedEffects ? "reduced" : "full") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body"
+    main hatch="preview-engines" data-canvas-editing=editing data-preview-blur=(previewBlur ? "on" : "off") data-preview-animations=(previewAnimations ? "on" : "off") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body"
       // Theme colours come first, so a pick follows the app's light and dark values; a custom value stays available.
       column id="color-picker" popover="auto" role="dialog" aria-label="Choose a color" class=Menu width=248 padding=10 gap=10 testId="color-picker"
         row align-items="center" gap=8
@@ -1342,10 +1701,22 @@ component Studio
             row class=Segmented role="group" aria-label=`${group} theme`
               for choice in ["system", "light", "dark"] key=choice
                 for current in [group == "Studio" ? studioTheme : screenTheme] key=choice
-                  button press=chooseTheme(group, choice) class=Segment aria-pressed=(current == choice) aria-label=`${group}: ${choice == "system" ? "Match system" : choice == "light" ? "Light" : "Dark"}` testId=`theme-${group.toLowerCase()}-${choice}`
+                  button press=chooseTheme(group, choice) class=(current == choice ? SegmentOn : Segment) aria-pressed=(current == choice) aria-label=`${group}: ${choice == "system" ? "Match system" : choice == "light" ? "Light" : "Dark"}` testId=`theme-${group.toLowerCase()}-${choice}`
                     Icon(name=(choice == "system" ? "monitor" : choice == "light" ? "sun" : "moon"), size=14, angle=0)
                     text (choice == "system" ? "System" : choice == "light" ? "Light" : "Dark")
             text (group == "Studio" ? "Panels and canvas." : "Your app in canvas previews and plan view. Full-screen Preview follows your system.") font="type.caption" color="ink.muted"
+      column id="effects-menu" popover="auto" role="dialog" aria-label="Preview effects" class=Menu width=248 padding=12 gap=14 testId="effects-menu"
+        for group in ["Blur", "Animations"] key=group
+          column gap=6
+            text group font="type.caption" font-weight=600 color="ink.secondary"
+            row class=Segmented role="group" aria-label=group
+              for shown in [true, false] key=(shown ? "show" : "hide")
+                for current in [group == "Blur" ? previewBlur : previewAnimations] key=(shown ? "show" : "hide")
+                  button press=choosePreviewEffect(group, shown) class=(current == shown ? SegmentOn : Segment) aria-pressed=(current == shown) aria-label=`${group}: ${shown ? "Show" : "Hide"}` testId=`effects-${group.toLowerCase()}-${shown ? "show" : "hide"}`
+                    Icon(name=(shown ? "eye" : "eye-off"), size=14, angle=0)
+                    text (shown ? "Show" : "Hide")
+            text (group == "Blur" ? "Backdrop blur behind glass surfaces. Always hidden below 15% zoom." : "CSS animations. Hidden ones show their resting style.") font="type.caption" color="ink.muted"
+        text "Hide either for a smoother canvas. Full-screen Preview shows both." font="type.caption" color="ink.muted" padding-top=10 border-top="1px solid line.subtle"
       column id="plan-menu" popover="auto" role="menu" aria-label="Plan view options" class=Menu testId="plan-menu"
         MenuCheck(label="Layout boxes", shortcut="⇧B", checked=planBoxes, testId="plan-boxes", press=togglePlanBoxes)
         MenuCheck(label="Readable text", shortcut="⇧T", checked=planText, testId="plan-text", press=togglePlanText)
@@ -1356,7 +1727,11 @@ component Studio
             MenuChoice(label=p.name, detail=(p.url == "" ? "Not connected" : hostOf(p.url)), checked=p.current, menu="project-menu", testId=`project-${i}`, press=openProject(p.key))
         MenuDivider()
         MenuItem(label="Project settings…", icon="link-2", shortcut="", disabled=false, destructive=false, menu="project-menu", testId="menu-project-settings", press=projectSettings)
+        MenuItem(label="Review screens and devices…", icon="monitor-smartphone", shortcut="", disabled=(doc.projectUrl == "" or libraryBlocked), destructive=false, menu="project-menu", testId="menu-review-project", press=reviewProject)
         MenuItem(label="Connect another app…", icon="plus", shortcut="", disabled=false, destructive=false, menu="project-menu", testId="menu-new-project", press=newProject)
+      column id="layout-menu" popover="auto" role="menu" aria-label="Tidy up layout" class=Menu testId="layout-menu"
+        MenuRadio(label="Single column", icon="rows-2", checked=not collage, menu="layout-menu", testId="layout-column", press=chooseLayout("column"))
+        MenuRadio(label="Collage", icon="layout-grid", checked=collage, menu="layout-menu", testId="layout-collage", press=chooseLayout("collage"))
       column id="studio-menu" popover="auto" role="menu" aria-label="Canvas actions" class=Menu
         MenuItem(label="Undo", icon="undo-2", shortcut="⌘Z", disabled=(editing ? not appCanUndo : not doc.canUndo), destructive=false, menu="studio-menu", testId="menu-undo", press=command("undo", ""))
         if not editing
@@ -1364,6 +1739,7 @@ component Studio
         MenuDivider()
         if editing
           MenuItem(label="Select parent", icon="corner-up-left", shortcut="", disabled=selectingElement, destructive=false, menu="studio-menu", testId="menu-parent", press=selectParent)
+          MenuItem(label="Focus in layers", icon="focus", shortcut="", disabled=((menuLayer == "" and selectingElement) or layerGroupTarget == ""), destructive=false, menu="studio-menu", testId="menu-focus-layer", press=focusSelectedGroup)
           MenuItem(label="Finish editing", icon="check", shortcut="Esc", disabled=designWriting, destructive=false, menu="studio-menu", testId="menu-finish", press=finishEditing)
         else
           if doc.source != ""
@@ -1382,11 +1758,12 @@ component Studio
         MenuItem(label=(planView ? "Hide plan view" : "Show plan view"), icon="drafting-compass", shortcut="⇧P", disabled=false, destructive=false, menu="studio-menu", testId="menu-plan", press=togglePlanView)
         MenuDivider()
         if not editing
-          MenuItem(label="Tidy up", icon="layout-grid", shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-tidy", press=tidyUp)
+          MenuItem(label="Tidy up", icon=(collage ? "layout-grid" : "rows-2"), shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-tidy", press=tidyUp)
         MenuItem(label="Zoom to fit", icon="maximize", shortcut="⇧1", disabled=false, destructive=false, menu="studio-menu", testId="menu-fit", press=resetView)
         MenuItem(label=(editing or doc.frameSelected ? "Zoom to screen" : "Zoom to selection"), icon="scan", shortcut="⇧2", disabled=false, destructive=false, menu="studio-menu", testId="menu-fit-selection", press=fitSelection)
         MenuDivider()
         MenuItem(label="Add screen", icon="plus", shortcut="", disabled=editing, destructive=false, menu="studio-menu", testId="menu-add", press=addScreen)
+        MenuItem(label="Devices…", icon="monitor-smartphone", shortcut="", disabled=(editing or doc.workspaceDevices.length == 0), destructive=false, menu="studio-menu", testId="menu-devices", press=manageDevices)
         MenuItem(label=(leftOpen ? "Hide layers panel" : "Show layers panel"), icon="panel-left", shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-layers", press=toggleLeft)
         MenuItem(label=(rightOpen ? "Hide inspector" : "Show inspector"), icon="panel-right", shortcut="", disabled=false, destructive=false, menu="studio-menu", testId="menu-inspector", press=toggleRight)
       for entry in stack(nav) key=entry.id
@@ -1400,25 +1777,62 @@ component Studio
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 12px 0 16px"
                       SectionHeading(label="Layers")
                       text `${elementTree.length}` font="type.caption" color="ink.muted" font-variant-numeric="tabular-nums" data-tip="Rendered elements in this viewport"
+                    // The path stays mounted while the resolved group changes, so a fallback keeps keyboard focus on it.
+                    if focusedLayerId != ""
+                      nav aria-label="Focused layer path" testId="layer-focus" display="flex" flex-shrink=0 align-items="center" gap=2 height=28 box-sizing="border-box" padding="0 12px 4px 8px" min-width=0
+                        button press=focusLayerParent class=SmallTool id="layer-focus-back" aria-label=(match focusedLayerParent { case some(p) => `Back to ${p.label}`, case none => "Back to all layers" }) data-tip=(match focusedLayerParent { case some(p) => `Back to ${p.label} · Show the group that holds this one`, case none => "Back to all layers" }) testId="layer-focus-back"
+                          Icon(name="arrow-left", size=14, angle=0)
+                        button press=leaveLayerGroup("") class=Crumb flex-shrink=0 aria-label="All layers" data-tip="All layers · Show the whole tree" testId="layer-focus-all"
+                          Icon(name="layers", size=14, angle=0)
+                        if focusedLayerPath.length > 1
+                          column color="ink.muted" flex-shrink=0 aria-hidden=true
+                            Icon(name="chevron-right", size=10, angle=0)
+                          for hidden in sortBy(focusedLayerPath, a => a.depth, "desc").slice(1, 2) key="grandparent"
+                            button press=leaveLayerGroup(hidden.id) hover=hoverElement(hidden.id) class=Crumb flex-shrink=0 aria-label=`Back to ${hidden.label}` data-tip=`Back to ${hidden.label}${focusedLayerPath.length > 2 ? ` · ${focusedLayerPath.length - 2} more above it` : ""}` testId="layer-focus-more"
+                              Icon(name="ellipsis", size=14, angle=0)
+                        for parent in sortBy(focusedLayerPath, a => a.depth, "desc").slice(0, 1) key="parent"
+                          column color="ink.muted" flex-shrink=0 aria-hidden=true
+                            Icon(name="chevron-right", size=10, angle=0)
+                          button press=leaveLayerGroup(parent.id) hover=hoverElement(parent.id) class=Crumb flex-shrink=3 aria-label=`Back to ${parent.label}` data-tip=`Back to ${parent.label}` testId="layer-focus-parent"
+                            text parent.label min-width=0 overflow="hidden" text-overflow="ellipsis"
+                        column color="ink.muted" flex-shrink=0 aria-hidden=true
+                          Icon(name="chevron-right", size=10, angle=0)
+                        for group in elementTree.filter(e => e.id == focusedLayerId) key="current"
+                          text group.label aria-current="location" hover=hoverElement(group.id) data-tip=group.label font="type.body" font-weight=500 color="ink.primary" padding="0 4px" min-width=0 flex-shrink=1 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="layer-focus-current"
                     scroll flex=1 min-height=0 testId="element-tree"
                       column padding="0 8px 12px" gap=1
                         for element, i in elementTree key=element.id
-                          if element.ancestors.filter(id => collapsedElements.includes(id)).length == 0
-                            row class=TreeRow contextmenu=selectElement(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth, 8) * 12) background-color=(element.selected ? "surface.selected" : "transparent")
+                          if (focusedLayerId == "" or element.id == focusedLayerId or element.ancestors.includes(focusedLayerId)) and element.ancestors.filter(id => collapsedElements.includes(id) and not focusedLayerAncestors.includes(id)).length == 0
+                            row class=(element.selected ? TreeRowSelected : TreeRow) contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth - focusedLayerDepth, 8) * 12) padding-right=2
                               if element.hasChildren
                                 button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(not collapsedElements.includes(element.id)) data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`
                                   Icon(name="chevron-right", size=12, angle=(collapsedElements.includes(element.id) ? 0 : 90))
                               else
                                 column width=16 flex-shrink=0
-                              button press=selectElement(element.id) testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 8px 0 4px" border-width=0 background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary")
+                              button press=selectElement(element.id) id=`layer-select-${element.id}` testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary")
+                                :active
+                                  background-color=(element.selected ? "surface.selected-pressed" : "surface.field")
+                                :hover
+                                  background-color="transparent"
                                 column color=(element.selected ? "ink.selected" : "ink.muted") flex-shrink=0
                                   ElementIcon(kind=element.kind)
                                 text element.label font="type.body" font-weight=(element.selected ? 500 : 400) text-align="left" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                              if element.hasChildren and element.ancestors.length > 0 and element.id != focusedLayerId
+                                RowAction(icon="focus", label=`Focus ${element.label}`, hint=`Focus ${element.label} · Show only this group and the layers it holds`, revealed=(hoveredElement == element.id), testId=`focus-element-${i}`, press=enterLayerGroup(element.id))
                   else
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=4 padding="0 12px 0 16px"
                       SectionHeading(label="Screens")
-                      SmallButton(icon="layout-grid", label="Tidy up", hint="Tidy up · Arrange the canvas in one row per screen", selected=false, disabled=false, testId="tidy-up", press=tidyUp)
+                      SmallButton(icon=(collage ? "layout-grid" : "rows-2"), label="Tidy up", hint=(scene.filter != "" ? `Tidy up · Line up the ${kindName(scene.filter)} sizes left to right, in list order · Choose All to use the ${collage ? "collage" : "single column"}` : collage ? "Tidy up · Pack screens into columns as a collage · Each screen's viewports stay side by side" : "Tidy up · Arrange one row per screen in a single column"), selected=false, disabled=false, testId="tidy-up", press=tidyUp)
+                      button popovertarget="layout-menu" class=SmallTool width=24 padding=0 margin-left=-4 aria-label="Tidy up layout" aria-haspopup="menu" data-tip=`Tidy up layout · ${layoutName}` testId="layout-options" color="ink.secondary" background-color="transparent"
+                        Icon(name="chevron-down", size=12, angle=0)
+                      SmallButton(icon="monitor-smartphone", label="Devices", hint="Devices · Resize every viewport of a device at once, or add a device to every screen", selected=false, disabled=(doc.workspaceDevices.length == 0), testId="manage-devices", press=manageDevices)
                       SmallButton(icon="plus", label="Add screen", hint="Add screen · Choose a route from your project or start a blank screen", selected=false, disabled=false, testId="add-screen", press=addScreen)
+                    // The size filter: one device kind on the canvas and in the list below. It appears once the workspace mixes kinds.
+                    if scene.filter != "" or scene.filters.filter(f => f.kind != "" and f.count > 0).length > 1
+                      row class=Segmented role="group" aria-label="Sizes shown" flex-shrink=0 margin="0 12px 8px 16px" testId="size-filter"
+                        for f in scene.filters key=f.kind
+                          button press=command("filter", f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
+                            text (f.kind == "" ? "All" : f.kind == "phone" ? "Phone" : f.kind == "tablet" ? "Tablet" : "Desktop")
                     if missingRoutes.length > 0
                       row margin="0 8px 8px" padding="6px 6px 6px 10px" gap=8 align-items="center" border-radius="radius.control" background-color="surface.notice" testId="missing-routes"
                         text `${missingRoutes.length} ${missingRoutes.length == 1 ? "screen isn’t" : "screens aren’t"} in ${doc.projectName}’s routes` font="type.caption" color="ink.primary" flex=1 min-width=0
@@ -1430,31 +1844,46 @@ component Studio
                           text "No screens yet. Add one to start." padding="8px" font="type.caption" color="ink.muted"
                         for group in scene.groups key=group.id
                           row class=TreeRow hover=hoverRow(group.id) height=28 flex-shrink=0 align-items="center" padding="0 2px 0 4px"
-                            button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
-                              Icon(name="chevron-right", size=12, angle=(collapsed.includes(group.id) ? 0 : 90))
-                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 background-color="transparent" color=(group.hidden ? "ink.muted" : "ink.primary")
+                            if group.filtered
+                              column width=16 flex-shrink=0
+                            else
+                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
+                                Icon(name="chevron-right", size=12, angle=(collapsed.includes(group.id) ? 0 : 90))
+                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary")
+                              :active
+                                background-color="surface.field"
+                              :hover
+                                background-color="transparent"
                               column color=(missingRoutes.includes(group.route) ? "ink.danger" : "ink.muted") flex-shrink=0
                                 Icon(name=(missingRoutes.includes(group.route) ? "circle-alert" : group.route == "" and group.source == "" ? "frame" : "globe"), size=14, angle=0)
                               text group.name font="type.body" font-weight=500 flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
-                            VisibilityButton(name="screen", hidden=group.hidden, revealed=(hoveredRow == group.id), testId=`visibility-${group.id}`, press=setVisibility(group.id, not group.hidden))
+                            if not group.filtered
+                              VisibilityButton(name="screen", hidden=group.hidden, revealed=(hoveredRow == group.id), testId=`visibility-${group.id}`, press=setVisibility(group.id, not group.hidden))
                           if not collapsed.includes(group.id)
                             for v in group.views key=v.id
-                              row class=TreeRow hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2 background-color=(doc.active == v.id and doc.frameSelected ? "surface.selected" : "transparent")
-                                button press=openView(v.id, v.hidden, v.x, v.y, v.width, v.height) testId=`view-${v.id}` aria-label=`${group.name}, ${v.name}` display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 30px" border-width=0 background-color="transparent" color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : (v.hidden ? "ink.muted" : "ink.primary"))
+                              row class=(doc.active == v.id and doc.frameSelected ? TreeRowSelected : TreeRow) hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2
+                                button press=openView(v.id, v.hidden, v.x, v.y, v.width, v.height) testId=`view-${v.id}` aria-label=`${group.name}, ${v.name}` display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 30px" border-width=0 border-radius="radius.control" background-color="transparent" color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : (v.hidden ? "ink.secondary" : "ink.primary"))
+                                  :active
+                                    background-color=(doc.active == v.id and doc.frameSelected ? "surface.selected-pressed" : "surface.field")
+                                  :hover
+                                    background-color="transparent"
                                   column color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : "ink.muted") flex-shrink=0
-                                    Icon(name=deviceIcon(v.name), size=14, angle=0)
+                                    Icon(name=kindIcon(v.kind), size=14, angle=0)
                                   text v.name font="type.body" flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
-                                  text `${v.width} × ${v.height}` font="type.caption" color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : "ink.muted") font-variant-numeric="tabular-nums"
+                                  text `${v.width} × ${v.height}` font="type.caption" color=(doc.active == v.id and doc.frameSelected ? "ink.selected" : "ink.secondary") font-variant-numeric="tabular-nums"
                                 VisibilityButton(name="viewport", hidden=v.hidden, revealed=(hoveredRow == v.id), testId=`visibility-${v.id}`, press=setVisibility(v.id, not v.hidden))
                             for n in group.layers key=n.id
-                              button contextmenu=command("select", n.id) contextPopover="studio-menu" class=TreeRow press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 background-color=(doc.selected == n.id ? "surface.selected" : "transparent") color=(doc.selected == n.id ? "ink.selected" : "ink.primary")
+                              button contextmenu=command("select", n.id) contextPopover="studio-menu" class=(doc.selected == n.id ? TreeRowSelected : TreeRow) press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 color=(doc.selected == n.id ? "ink.selected" : "ink.primary")
                                 column color=(doc.selected == n.id ? "ink.selected" : "ink.muted") flex-shrink=0
                                   ElementIcon(kind=n.kind)
                                 text n.name font="type.body" flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
 
               column id="canvas-stage" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas"
-                for v in scene.views.filter(v => not v.hidden) key=v.id
-                  column position="absolute" left=0 top=0 translate=`${(hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom}px ${(hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or not v.source.startsWith(designOrigin + "/")) background-color="paper" border="none" box-shadow="none" testId=`frame-${v.id}`
+                // A parked frame stays in place, not drawn and not taking input, so its preview keeps running.
+                for v in scene.views.filter(v => not v.hidden or v.parked) key=v.id
+                  // A live app paints its own page; paper behind it would show at its edges. Each frame sits on whole pixels: a
+                  // preview from another origin is composited apart and snapped on its own, so a fractional corner leaves a seam.
+                  column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom)}px ${round((hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     // A route the app no longer serves, or a project whose address another app answers, shows why instead of
                     // that app's not-found page.
                     if v.route != "" and (missingRoutes.includes(v.route) or linkState == "mismatch")
@@ -1542,9 +1971,9 @@ component Studio
                             for device in doc.nativeDevices key=device.slug
                               option device.name value=device.slug
                         row class=Segmented width=104 flex-shrink=0 role="group" aria-label="Appearance"
-                          button press=chooseNativeAppearance("light") class=Segment aria-pressed=(nativeAppearance == "light") aria-label="Light appearance" testId="native-light"
+                          button press=chooseNativeAppearance("light") class=(nativeAppearance == "light" ? SegmentOn : Segment) aria-pressed=(nativeAppearance == "light") aria-label="Light appearance" testId="native-light"
                             text "Light"
-                          button press=chooseNativeAppearance("dark") class=Segment aria-pressed=(nativeAppearance == "dark") aria-label="Dark appearance" testId="native-dark"
+                          button press=chooseNativeAppearance("dark") class=(nativeAppearance == "dark" ? SegmentOn : Segment) aria-pressed=(nativeAppearance == "dark") aria-label="Dark appearance" testId="native-dark"
                             text "Dark"
                     column position="relative" flex=1 min-height=0 align-items="center" justify-content="center" padding=16 overflow="hidden" background-color="surface.canvas"
                       if doc.route == ""
@@ -1677,7 +2106,8 @@ component Studio
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2
                   button popovertarget="appearance-menu" class=SmallTool aria-label="Appearance" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent"
                     Icon(name="sun-moon", size=14, angle=0)
-                  SmallButton(icon="zap", label="Reduce preview effects", hint=(reducedEffects ? "Restore preview effects · Show blur and animations in canvas previews again" : "Reduce preview effects · Hide blur and animations in canvas previews to save GPU and battery · Full-screen Preview is unchanged"), selected=reducedEffects, disabled=false, testId="reduce-effects", press=toggleReducedEffects)
+                  button popovertarget="effects-menu" class=(previewBlur and previewAnimations ? SmallTool : SmallToolSelected) aria-haspopup="dialog" aria-label="Preview effects" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects"
+                    Icon(name="zap", size=14, angle=0)
                   Divider()
                   SmallButton(icon="minus", label="Zoom out", hint="", selected=false, disabled=false, testId="zoom-out", press=zoomOut)
                   button press=resetView class=SmallTool width=48 aria-label="Fit all screens" data-tip="Fit all screens (⇧1) · Zoom to show every screen" testId="zoom" color="ink.primary"
@@ -1821,17 +2251,17 @@ component Studio
                                               row gap=2
                                                 for c in [0, 1, 2] key=`${c}`
                                                   for on in [alignOn(selectionFlow, designRows, r, c)] key=`${c}`
-                                                    button press=alignDesign(r, c) class=Segment flex="none" width=26 height=20 padding=0 aria-label=`Align ${alignName(r, c).toLowerCase()}` aria-pressed=on data-tip=`${alignName(r, c)} · Sets alignment on both axes` disabled=designWriting testId=`align-${r}-${c}`
+                                                    button press=alignDesign(r, c) class=(on ? SegmentOn : Segment) flex="none" width=26 height=20 padding=0 aria-label=`Align ${alignName(r, c).toLowerCase()}` aria-pressed=on data-tip=`${alignName(r, c)} · Sets alignment on both axes` disabled=designWriting testId=`align-${r}-${c}`
                                                       column width=(on ? 8 : 3) height=(on ? 8 : 3) border-radius=(on ? 2 : 2) background-color=(on ? "accent" : "ink.muted") aria-hidden=true
                                           // Stretch and baseline have no cell: they stay one press away beside the grid.
                                           column gap=2 padding=2 border-radius="radius.control" background-color="surface.field" role="group" aria-label="Cross-axis alignment"
                                             for choice in ["stretch", "baseline"] key=choice
-                                              button press=editDesign(property.id, choice) class=Segment flex="none" height=20 padding="0 8px" aria-label=`Align items: ${choice == "stretch" ? "Stretch" : "Baseline"}` aria-pressed=(property.value == choice) data-tip=(choice == "stretch" ? "Stretch · Children fill the cross axis" : "Baseline · Children line up on their text baseline") disabled=designWriting testId=`align-${choice}`
+                                              button press=editDesign(property.id, choice) class=(property.value == choice ? SegmentOn : Segment) flex="none" height=20 padding="0 8px" aria-label=`Align items: ${choice == "stretch" ? "Stretch" : "Baseline"}` aria-pressed=(property.value == choice) data-tip=(choice == "stretch" ? "Stretch · Children fill the cross axis" : "Baseline · Children line up on their text baseline") disabled=designWriting testId=`align-${choice}`
                                                 text (choice == "stretch" ? "Stretch" : "Baseline") font="type.caption"
                                       else if property.property == "flex-direction" or property.property == "align-items" or property.property == "justify-content"
                                         row class=Segmented
                                           for choice in property.options key=choice.value
-                                            button press=editDesign(property.id, choice.value) class=Segment aria-label=`${property.name}: ${choice.label}` data-tip=choice.label aria-pressed=(property.value == choice.value) disabled=designWriting
+                                            button press=editDesign(property.id, choice.value) class=(property.value == choice.value ? SegmentOn : Segment) aria-label=`${property.name}: ${choice.label}` data-tip=choice.label aria-pressed=(property.value == choice.value) disabled=designWriting
                                               Icon(name=propertyIcon(property.property, choice.value), size=14, angle=(choice.value.includes("reverse") ? 180 : 0))
                                       else if property.options.length > 0
                                         select value=property.value change=editDesign(property.id) class=Field aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting
@@ -1953,8 +2383,16 @@ component Studio
                               PropertyField(label="W", accessibleLabel="Viewport width", value=`${v.width}`, change=prop("width"), testId="frame-width")
                               PropertyField(label="H", accessibleLabel="Viewport height", value=`${v.height}`, change=prop("height"), testId="frame-height")
                               if v.canAutoHeight
-                                button press=prop("heightMode", "content") class=SmallTool width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height"
+                                button press=prop("heightMode", "content") class=(v.autoHeight ? SmallToolSelected : SmallTool) width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height"
                                   Icon(name="fold-vertical", size=14, angle=0)
+                            if v.canAutoHeight
+                              FieldLabel(label="List preview")
+                              select value=v.listRows change=prop("listRows") class=Field aria-label="List preview rows" testId="list-rows"
+                                option "First 5 rows" value="5"
+                                option "First 10 rows" value="10"
+                                option "First 20 rows" value="20"
+                                option "All loaded rows" value="0"
+                              text "Canvas sample only. Use Preview to scroll the app." font="type.caption" color="ink.muted"
                       for n in doc.layers.filter(n => n.id == doc.selected) key=n.id
                         column class=PanelSection
                           row class=SectionHead gap=8
@@ -1976,10 +2414,10 @@ component Studio
                             PropertyField(label="W", accessibleLabel="Width", value=`${n.width}`, change=prop("width"), testId="width")
                             PropertyField(label="H", accessibleLabel="Height", value=`${n.height}`, change=prop("height"), testId="height")
                           row class=Segmented
-                            button press=prop("widthMode", "fixed") class=Segment aria-pressed=(n.widthMode == "fixed") aria-label="Fixed width" data-tip="Keep this width in every viewport" testId="width-fixed"
+                            button press=prop("widthMode", "fixed") class=(n.widthMode == "fixed" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fixed") aria-label="Fixed width" data-tip="Keep this width in every viewport" testId="width-fixed"
                               Icon(name="move-horizontal", size=14, angle=0)
                               text "Fixed"
-                            button press=prop("widthMode", "fill") class=Segment aria-pressed=(n.widthMode == "fill") aria-label="Fill width" data-tip="Stretch with the viewport" testId="width-fill"
+                            button press=prop("widthMode", "fill") class=(n.widthMode == "fill" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fill") aria-label="Fill width" data-tip="Stretch with the viewport" testId="width-fill"
                               Icon(name="stretch-horizontal", size=14, angle=0)
                               text "Fill"
                         column class=PanelSection
@@ -2023,7 +2461,7 @@ component Studio
                 else
                   row overflow-x="auto" height=56 flex-shrink=0 align-items="center" padding="0 16px" gap=0 aria-label="Design history"
                     for point in history.entries key=point.id
-                      button press=inspectHistory(point.id) class=Segment flex="none" width="auto" min-width=44 height=30 flex-shrink=0 padding="0 10px" gap=6 border-radius=15 border="1px solid line.subtle" aria-label=`Change ${point.number}: ${point.label}` aria-pressed=(historySelected == point.id) data-tip=`${point.label} · ${point.target} · ${point.timeLabel}` background-color=(historySelected == point.id ? "surface.selected" : "surface.field") color=(historySelected == point.id ? "ink.selected" : "ink.secondary")
+                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}` aria-pressed=(historySelected == point.id) data-tip=`${point.label} · ${point.target} · ${point.timeLabel}`
                         Icon(name=point.icon, size=14, angle=0)
                         text `${point.number}` font="type.caption" font-variant-numeric="tabular-nums"
                       if point.number < history.entries.length
@@ -2127,8 +2565,8 @@ component Studio
                   if clicks > 0
                     text `Clicked ${clicks}` font="type.caption" color="ink.secondary" padding="2px 8px" border-radius=10 background-color="surface.field" testId="preview-clicks"
                   IconButton(icon="x", label="Close preview", hint="Close preview", shortcut="", selected=false, disabled=editing, testId="close-preview", press=togglePreview)
-                scroll width="100%" max-width=doc.width height=doc.height max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu"
-                  column position="relative" width=doc.width height=doc.height overflow="hidden" background-color="paper" testId="live-screen"
+                scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu"
+                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen"
                     if doc.route != "" and (missingRoutes.includes(doc.route) or linkState == "mismatch")
                       column position="absolute" inset=0 align-items="center" justify-content="center" gap=12 padding=32 box-sizing="border-box" background-color="surface.panel" color="ink.secondary" text-align="center" testId="preview-unavailable"
                         Icon(name="circle-alert", size=28, angle=0)
@@ -2174,10 +2612,10 @@ component Studio
                 else
                   if doc.projectUrl != ""
                     row class=Segmented
-                      button press=chooseKind("add") class=Segment aria-pressed=(screenKind == "add") testId="screen-project"
+                      button press=chooseKind("add") class=(screenKind == "add" ? SegmentOn : Segment) aria-pressed=(screenKind == "add") testId="screen-project"
                         Icon(name="route", size=14, angle=0)
                         text "Project" font="type.body"
-                      button press=chooseKind("blank") class=Segment aria-pressed=(screenKind == "blank") testId="screen-blank"
+                      button press=chooseKind("blank") class=(screenKind == "blank" ? SegmentOn : Segment) aria-pressed=(screenKind == "blank") testId="screen-blank"
                         Icon(name="square-dashed", size=14, angle=0)
                         text "Blank" font="type.body"
                   if screenKind == "add"
@@ -2202,20 +2640,26 @@ component Studio
                               Icon(name="info", size=14, angle=0)
                               text "No screens found. Enter a route below." font="type.caption" testId="discovery-empty"
                           else
+                            if discovered.notice != ""
+                              row gap=8 align-items="flex-start" padding="6px 8px" color="ink.secondary"
+                                Icon(name="circle-alert", size=14, angle=0)
+                                text discovered.notice font="type.caption" flex=1 role="status" testId="discovery-notice"
                             scroll max-height=184 border="1px solid line.subtle" border-radius="radius.panel"
                               column gap=1 padding=4
                                 for screen, i in discovered.routes key=screen.route
-                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=TreeRow testId=`discovered-${i}` aria-label=`${screen.name}, ${screen.route}` display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 background-color=(screenPath == screen.route and screenName == screen.name ? "surface.selected" : "transparent") color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1)
-                                    column color="ink.muted" flex-shrink=0
+                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=(screenPath == screen.route and screenName == screen.name ? TreeRowSelected : TreeRow) testId=`discovered-${i}` aria-label=(screen.state != "" ? `${screen.name}, ${screen.path}, fixture data` : `${screen.name}, ${screen.route}`) display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1)
+                                    column color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.muted") flex-shrink=0
                                       Icon(name=(screen.added ? "check" : "route"), size=14, angle=0)
                                     column flex=1 min-width=0 gap=0 align-items="flex-start"
                                       text screen.name font="type.body" font-weight=500
-                                      text screen.route font="type.mono" color="ink.secondary" text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=screen.route
+                                      text screen.path font="type.mono" color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.secondary") text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=screen.path
                                     if screen.added
                                       text "Added" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field"
                                     else
                                       if screen.dynamic
                                         text "Set path" font="type.caption" color="ink.selected" padding="1px 6px" border-radius=8 background-color="surface.notice"
+                                      if screen.state != ""
+                                        text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s fixture data instead of its server"
                   column gap=4
                     FieldLabel(label="Screen name")
                     input value=screenName input=screenNameInput class=Field placeholder="Settings" aria-label="Screen name" testId="new-screen-name"
@@ -2258,6 +2702,227 @@ component Studio
                   button press=saveScreen disabled=(screenName.trim() == "" or pending(libraryChanged)) class=PrimaryButton testId="create-screen"
                     Icon(name="plus", size=14, angle=0)
                     text "Add screen"
+        if entry.name == "onboard"
+          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
+            column class=Dialog width=880 max-width="100%" height=onboardDialogHeight aria-label=(onboardReview ? `Review ${onboardName}` : `Set up ${onboardName}`) testId="onboarding"
+              row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle"
+                row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary"
+                  Icon(name="link-2", size=14, angle=0)
+                column flex=1 min-width=0
+                  text (onboardReview ? `Review ${onboardName}` : `Set up ${onboardName}`) font="type.heading" font-weight=600 testId="onboarding-title"
+                  text (onboardReview ? `Choose the screens and devices this project shows · ${onboardUrl}` : `Choose the screens and devices to start with · ${onboardUrl}`) font="type.caption" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                IconButton(icon="refresh-cw", label="Refresh screens", hint="Refresh screens · Read the app's routes and preview-states.json again", shortcut="", selected=false, disabled=pending(onboarding), testId="onboarding-refresh", press=refreshOnboarding)
+                IconButton(icon="x", label="Close", hint=(onboardReview ? "Close · Keep the screens and devices as they are" : "Close · Connect later from the project menu"), shortcut="", selected=false, disabled=false, testId="onboarding-close", press=closeLibrary)
+              row padding="12px 16px 0" flex-shrink=0
+                row class=Segmented role="group" aria-label="Setup steps" width="100%"
+                  button press=chooseOnboardTab("screens") class=(onboardTab == "screens" ? SegmentOn : Segment) aria-pressed=(onboardTab == "screens") testId="onboarding-tab-screens"
+                    text `Screens ${onboardChosen.length}`
+                  button press=chooseOnboardTab("data") class=(onboardTab == "data" ? SegmentOn : Segment) aria-pressed=(onboardTab == "data") testId="onboarding-tab-data"
+                    text `Test data ${onboardStates.length}`
+                  button press=chooseOnboardTab("devices") class=(onboardTab == "devices" ? SegmentOn : Segment) aria-pressed=(onboardTab == "devices") testId="onboarding-tab-devices"
+                    text `Devices ${onboardPicked.length}`
+              if not onboardReady
+                row flex=1 gap=8 align-items="center" justify-content="center" color="ink.secondary" role="status"
+                  Icon(name="refresh-cw", size=14, angle=0)
+                  text "Finding screens…" font="type.body"
+              else
+                if onboarding.error != "" and onboardRoutes.length == 0
+                  row flex=1 gap=8 align-items="center" justify-content="center" padding=24 color="ink.secondary"
+                    Icon(name="circle-alert", size=14, angle=0)
+                    text onboarding.error font="type.caption" role="status" testId="onboarding-error"
+                else
+                  if onboardTab == "screens"
+                    row flex=1 min-height=0 gap=16 padding=16
+                      column flex=1 min-width=0 gap=8
+                        if onboarding.notice != ""
+                          row gap=8 align-items="flex-start" color="ink.secondary"
+                            Icon(name="circle-alert", size=14, angle=0)
+                            text onboarding.notice font="type.caption" flex=1 role="status" testId="onboarding-notice"
+                        scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel"
+                          column gap=1 padding=4
+                            for screen, i in onboardRoutes key=screen.route
+                              // One surface per row: the preview button fills it under the checkbox, so hover, press and focus cover the whole row.
+                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px"
+                                button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(onboardPicks(screen, onboardReview, onboardToggled)) aria-label=`Add ${screen.name}` data-tip=(onboardPicks(screen, onboardReview, onboardToggled) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(onboardPicks(screen, onboardReview, onboardToggled) ? "ink.selected" : "ink.muted")
+                                  Icon(name=(onboardPicks(screen, onboardReview, onboardToggled) ? "check" : "square"), size=14, angle=0)
+                                button press=focusOnboardScreen(screen.route) aria-label=`Preview ${screen.name}` testId=`onboarding-screen-${i}` position="absolute" inset=0 z-index=0 display="flex" align-items="center" gap=8 padding="0 8px 0 36px" border-width=0 border-radius="radius.control" background-color="transparent" color="ink.primary"
+                                  :hover
+                                    background-color="transparent"
+                                  :active
+                                    background-color="transparent"
+                                  :focus-visible
+                                    box-shadow="inset 0 0 0 2px accent"
+                                  column flex=1 min-width=0 gap=0 align-items="flex-start"
+                                    text screen.name font="type.body" font-weight=500 width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                    text screen.path font="type.mono" color="ink.secondary" width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                  if screen.state != ""
+                                    text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s test data instead of its server"
+                                  if screen.covered
+                                    text "Live" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Live · Opens against the app’s server. A preview state shows this path with test data"
+                        if onboardPatterns > 0
+                          text `${onboardPatterns} more routes need a concrete path, such as /notes/7. Add them later with Add screen.` font="type.caption" color="ink.muted"
+                      column width=300 flex-shrink=0 gap=8 min-height=0
+                        for shown in onboardShown key=shown.route
+                          row gap=6 align-items="center" color="ink.secondary"
+                            Icon(name=kindIcon(onboardFrame.kind), size=14, angle=0)
+                            text `${shown.name} · ${onboardFrame.name} ${onboardFrame.width} × ${onboardFrame.height}` font="type.caption" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="onboarding-preview-label"
+                        column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0
+                          column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box"
+                            column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview"
+                              for frame in onboardFrames key=frame.route
+                                iframe src=frame.previewSource load=onboardFrameLoaded(frame.route, frame.state == "") message=onboardFrameMessage(frame.route) position="absolute" top=0 left=0 width="100%" height="100%" border="none" outline="none" box-shadow="none" z-index=(frame.route == onboardShownRoute ? 2 : 1) title=`Preview of ${frame.name}` sandbox="allow-scripts allow-same-origin allow-forms" testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
+                            if onboardLoading
+                              for shown in onboardShown key=shown.route
+                                row position="absolute" left=0 right=0 bottom=10 z-index=3 justify-content="center" pointer-events="none" animation=(still ? "none" : "veilIn 160ms ease-out 150ms both") testId="onboarding-loading"
+                                  row class=FloatingBar gap=6 align-items="center" padding="4px 10px" color="ink.secondary" white-space="nowrap" role="status" aria-label=`Loading ${shown.name}`
+                                    column display="flex" animation=(still ? "none" : "nativeSpin 1s linear infinite")
+                                      Icon(name="refresh-cw", size=12, angle=0)
+                                    text "Loading…" font="type.caption"
+                  if onboardTab == "data"
+                    column flex=1 min-height=0 gap=12 padding=16
+                      if onboarding.notice != ""
+                        row gap=8 align-items="flex-start" color="ink.secondary" flex-shrink=0
+                          Icon(name="circle-alert", size=14, angle=0)
+                          text onboarding.notice font="type.caption" flex=1 role="status" testId="onboarding-data-notice"
+                      if onboardStates.length == 0
+                        row gap=8 align-items="flex-start" padding="8px 10px" border-radius="radius.control" background-color="surface.notice" color="ink.secondary" flex-shrink=0 testId="onboarding-no-data"
+                          column flex-shrink=0 padding-top=1
+                            Icon(name="info", size=14, angle=0)
+                          text "This app declares no preview states. Add preview-states.json beside its app.json to show screens that need a server, such as a signed-in inbox, with test data instead. Then click Refresh screens." font="type.caption" color="ink.primary" flex=1 min-width=0
+                      if onboardStates.length > 0 and onboarding.shared.reported
+                        column gap=2 flex-shrink=0
+                          text "A preview state opens its screen with test data instead of the app’s server: saved answers to its requests, and values its store starts with." font="type.caption" color="ink.secondary"
+                          text `To change the data, edit ${onboarding.shared.files}, then click Refresh screens.` font="type.caption" color="ink.secondary" testId="onboarding-data-files"
+                        // Side by side, or stacked in a narrow window.
+                        row flex=1 min-height=0 gap=16 flex-direction=(onboardNarrow ? "column" : "row")
+                          column flex=1 min-width=0 min-height=0 gap=8
+                            text (onboarding.shared.groups.length == 0 ? `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"}` : onboardChanged == 0 ? `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"} · All start with the shared data` : `${onboardStates.length} ${onboardStates.length == 1 ? "state" : "states"} · ${onboardChanged} ${onboardChanged == 1 ? "changes" : "change"} the shared data`) font="type.caption" color="ink.secondary" flex-shrink=0 testId="onboarding-data-summary"
+                            scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel"
+                              column padding="0 12px" role="list" aria-label="Preview states"
+                                for state, i in onboardStates key=state.route
+                                  row gap=12 align-items="flex-start" padding="6px 0" border-top=(i == 0 ? "0 solid line.subtle" : "1px solid line.subtle") role="listitem" testId=`onboarding-state-${i}`
+                                    column width=(onboardNarrow ? 112 : 172) flex-shrink=0 gap=0
+                                      text state.name font="type.body" font-weight=500 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.name
+                                      text state.path font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.path
+                                    column flex=1 min-width=0 gap=6 padding-top=1
+                                      if state.changes.length == 0
+                                        text (onboarding.shared.groups.length == 0 ? "No test data" : "Shared data only") font="type.caption" color="ink.secondary" testId=`onboarding-state-same-${i}`
+                                      for change, j in state.changes key=change.id
+                                        row gap=6 align-items="flex-start" data-tip=change.tip
+                                          column color="ink.selected" flex-shrink=0 padding-top=1
+                                            Icon(name=change.icon, size=14, angle=0)
+                                          column flex=1 min-width=0 gap=0
+                                            row column-gap=4 row-gap=0 align-items="baseline" flex-wrap="wrap"
+                                              text change.label font="type.body" flex-shrink=0 testId=`onboarding-change-label-${i}-${j}`
+                                              text change.target font="type.mono" testId=`onboarding-change-target-${i}-${j}` min-width=0 max-width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                            if change.detail != ""
+                                              text change.detail font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId=`onboarding-change-detail-${i}-${j}`
+                          column flex=(onboardNarrow ? "1 1 0" : "0 0 300px") min-width=0 min-height=0 gap=8
+                            text "Every state starts with" font="type.caption" color="ink.secondary" flex-shrink=0
+                            scroll flex=1 min-height=0 border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.field"
+                              column gap=14 padding=12 testId="onboarding-shared"
+                                if onboarding.shared.groups.length == 0
+                                  text "Nothing shared. Each state declares its own test data." font="type.caption" color="ink.secondary" testId="onboarding-shared-none"
+                                else
+                                  text onboarding.shared.summary font="type.caption" font-weight=600 testId="onboarding-shared-summary"
+                                for group, g in onboarding.shared.groups key=group.id
+                                  column gap=4 testId=`onboarding-group-${g}`
+                                    row gap=8 align-items="baseline"
+                                      text group.title font="type.caption" font-weight=600 color="ink.secondary" flex=1 min-width=0 testId=`onboarding-group-title-${g}`
+                                      text group.source font="type.caption" color="ink.secondary" flex-shrink=0 data-tip=`From ${group.source} · Edit this file to change these, then click Refresh screens`
+                                    if group.origin != ""
+                                      text group.origin font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                    for line in group.lines key=line.id
+                                      row gap=8 align-items="center" data-tip=line.tip
+                                        if line.icon != ""
+                                          column color="ink.secondary" flex-shrink=0
+                                            Icon(name=line.icon, size=14, angle=0)
+                                        if group.kind == "store"
+                                          text line.target font="type.mono" flex-shrink=0
+                                          text line.detail font="type.mono" color="ink.secondary" flex=1 min-width=0 text-align="right" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                        else
+                                          text line.target font="type.mono" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                                          if line.detail != ""
+                                            text line.detail font="type.mono" color="ink.secondary" flex-shrink=0
+                                    if group.note != ""
+                                      text group.note font="type.caption" color="ink.secondary"
+                  if onboardTab == "devices"
+                    scroll flex=1 min-height=0
+                      column gap=8 padding=16
+                        text "Choose the devices every screen starts with, and their sizes. Change them later with Devices in the Screens panel." font="type.caption" color="ink.secondary"
+                        for device in onboardDevices key=device.slug
+                          row gap=8 align-items="center" height=32 testId=`onboarding-device-${device.slug}`
+                            button press=toggleOnboardDevice(device.name) class=SmallTool role="checkbox" aria-checked=device.chosen aria-label=`Use ${device.name}` data-tip=(device.chosen ? `Leave out ${device.name}` : `Use ${device.name}`) testId=`onboarding-use-${device.slug}` color=(device.chosen ? "ink.selected" : "ink.muted")
+                              Icon(name=(device.chosen ? "check" : "square"), size=14, angle=0)
+                            column color="ink.muted" flex-shrink=0
+                              Icon(name=kindIcon(device.kind), size=14, angle=0)
+                            text device.name font="type.body" flex=1 min-width=0
+                            if device.chosen
+                              row width=84 flex-shrink=0
+                                InlineField(minimum="100", prefix="W", icon="", value=`${device.width}`, accessibleLabel=`${device.name} width`, hint=`${device.name} width`, testId=`onboarding-width-${device.slug}`, disabled=false, change=onboardWidth(device.name))
+                              row width=84 flex-shrink=0
+                                InlineField(minimum="100", prefix="H", icon="", value=`${device.height}`, accessibleLabel=`${device.name} height`, hint=`${device.name} height`, testId=`onboarding-height-${device.slug}`, disabled=false, change=onboardHeight(device.name))
+                            else
+                              text `${device.width} × ${device.height}` font="type.mono" color="ink.muted" width=176 text-align="right" flex-shrink=0
+              row padding="12px 16px" gap=8 align-items="center" border-top="1px solid line.subtle" flex-shrink=0
+                if libraryError != ""
+                  row gap=8 align-items="flex-start" color="ink.danger" flex=1 min-width=0
+                    Icon(name="circle-alert", size=14, angle=0)
+                    text libraryError role="alert" color="ink.primary" font="type.caption" flex=1 testId="onboarding-failed"
+                else
+                  text (onboardPicked.length == 0 ? "Choose at least one device." : `${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"} × ${onboardPicked.length} ${onboardPicked.length == 1 ? "device" : "devices"}`) font="type.caption" color="ink.secondary" flex=1 min-width=0 testId="onboarding-summary"
+                if not onboardReview
+                  button press=connectOnly disabled=pending(libraryChanged) class=SecondaryButton data-tip="Connect only · Connect the app without adding screens. Add them later with Add screen" testId="onboarding-connect-only"
+                    text "Connect only"
+                button press=finishOnboarding disabled=(not onboardReady or onboardChosen.length == 0 or onboardPicked.length == 0 or pending(libraryChanged)) class=PrimaryButton data-tip=(onboardReview ? "Apply · Add and remove screens and devices to match, in one undo step" : "") testId="onboarding-finish"
+                  Icon(name=(onboardReview ? "check" : "plus"), size=14, angle=0)
+                  text (onboardReview ? "Apply" : `Add ${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"}`)
+        if entry.name == "devices"
+          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
+            column class=Dialog width=480 max-width="100%" aria-label="Devices" testId="devices-dialog"
+              row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle"
+                row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary"
+                  Icon(name="monitor-smartphone", size=14, angle=0)
+                column flex=1 min-width=0
+                  text "Devices" font="type.heading" font-weight=600
+                  text "Each device's size applies to every screen" font="type.caption" color="ink.secondary"
+                IconButton(icon="x", label="Close", hint="Close", shortcut="", selected=false, disabled=false, testId="devices-close", press=closeLibrary)
+              column padding=16 gap=12 overflow-y="auto" min-height=0
+                for device in doc.workspaceDevices key=device.slug
+                  row gap=8 align-items="center" testId=`device-${device.slug}`
+                    column color="ink.muted" flex-shrink=0
+                      Icon(name=kindIcon(device.kind), size=14, angle=0)
+                    column flex=1 min-width=0
+                      text device.name font="type.body" font-weight=500
+                      text `${device.screens} ${device.screens == 1 ? "screen" : "screens"}${device.preset ? "" : " · custom size"}` font="type.caption" color="ink.secondary"
+                    row width=84 flex-shrink=0
+                      PropertyField(label="W", accessibleLabel=`${device.name} width`, value=`${device.width}`, testId=`device-width-${device.slug}`, change=deviceWidth(device.name, device.height))
+                    row width=84 flex-shrink=0
+                      PropertyField(label="H", accessibleLabel=`${device.name} height`, value=`${device.height}`, testId=`device-height-${device.slug}`, change=deviceHeight(device.name, device.width))
+                    SmallButton(icon="trash-2", label=`Remove ${device.name}`, hint=`Remove ${device.name} · Delete its viewport from every screen`, selected=false, disabled=(doc.workspaceDevices.length < 2 or pending(changed)), testId=`device-remove-${device.slug}`, press=removeDevice(device.name))
+                if doc.customViewports > 0
+                  text `${doc.customViewports} ${doc.customViewports == 1 ? "viewport has" : "viewports have"} a custom size and no device. Choose a device in the viewport's inspector to join one.` font="type.caption" color="ink.muted" testId="devices-custom"
+                column gap=4
+                  FieldLabel(label="Add to every screen")
+                  row gap=8
+                    row class=FieldShell flex=1 min-width=0
+                      row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" aria-hidden=true
+                        Icon(name=(deviceToAdd == "" ? "monitor-smartphone" : deviceIcon(deviceToAdd)), size=14, angle=0)
+                      select value=deviceToAdd change=chooseDeviceToAdd class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Device to add" testId="device-add-choice"
+                        option "Choose a device" value=""
+                        for device in addableDevices key=device.slug
+                          option device.label value=device.name
+                    button press=addDeviceToAll disabled=(deviceToAdd == "" or pending(changed)) class=SecondaryButton data-tip="Add · Give every screen a viewport of this device, then tidy" testId="device-add"
+                      Icon(name="plus", size=14, angle=0)
+                      text "Add"
+                if doc.status != "" and doc.status != "Saved"
+                  row gap=8 align-items="flex-start" color="ink.secondary"
+                    Icon(name="info", size=14, angle=0)
+                    text doc.status role="status" font="type.caption" color="ink.primary" flex=1 testId="devices-status"
+              row padding="12px 16px" gap=8 align-items="center" border-top="1px solid line.subtle"
+                row flex=1
+                button press=closeLibrary class=PrimaryButton testId="devices-done"
+                  text "Done"
         if entry.name == "expo"
           column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
             column class=Dialog width=440 aria-label="Expo Simulators" testId="expo-dialog"
@@ -2327,7 +2992,7 @@ component FileHeader
             column color="ink.muted" flex-shrink=0
               Icon(name="chevron-down", size=12, angle=0)
           if not compact
-            text subtitle font="type.caption" color="ink.muted" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+            text subtitle font="type.caption" color="ink.secondary" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
       IconButton(icon="panel-left", label=(open ? "Hide screens" : "Show screens"), hint=(open ? "Hide screens panel" : "Show screens panel"), shortcut="", selected=false, disabled=false, testId="toggle-screens", press=toggle)
 
 component ActionBar
@@ -2395,10 +3060,14 @@ component ScreenView
     resizing: bool
     activate: action
   view
-    column position="relative" width="100%" height="100%" overflow="hidden" background-color="paper" font-family="system-ui"
+    // Paper is a blank screen's page. Behind a live app it would show as a light seam at the frame's edges when the
+    // canvas zoom leaves the iframe's edge on a fractional pixel, so a live app paints its own background.
+    column position="relative" width="100%" height="100%" overflow="hidden" background-color=(source == "" ? "paper" : "transparent") font-family="system-ui"
       if source != ""
         // A new frame avoids adding preview URL changes to the editor's browser history.
         for url in [source] key=url
+          // Nothing is painted behind a live app: it is composited apart and scaled, so any colour there would show at its
+          // edges. The preview proxy gives a page without a background the browser's default canvas colour instead.
           iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
       else
         for n in layers key=n.id

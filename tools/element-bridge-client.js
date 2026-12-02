@@ -1,7 +1,7 @@
 // Runs only in the local development proxy, never in the app's source.
 const frame=new URL(location.href).searchParams.get('__ed_frame')||'preview';
 const page=crypto.randomUUID();
-const nodes=new Map();let command=0,selectionCommand=0,working=false,pushed=false;
+const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
 let pageObserver;
 let spacingObserver,measurement={id:'',plan:''};
 let draftObserver,draft={patches:[],revision:0};
@@ -18,14 +18,23 @@ async function renderDraft(){
     if(current===draft)void feedback({kind:'draft-status',revision:current.revision,plan:globalThis.exact?.plan||'',error:''});}
   catch(error){if(current===draft)void feedback({kind:'draft-status',revision:current.revision,plan:globalThis.exact?.plan||'',error:String(error.message??error).slice(0,300)});}
 }
+// The helper refuses feedback whose plan is not the one this frame last reported. The first report leaves
+// before the app has started, so feedback for the app's plan waits for a report that carries it.
 async function feedback(packet){
+  if(packet.plan!==helperPlan&&packet.plan===(globalThis.exact?.plan||'')){
+    if(ticking)await ticking;
+    if(packet.plan!==helperPlan)await tick();
+    if(packet.plan!==helperPlan)return false;
+  }
   try{return (await fetch('/__exact_design/feedback',{method:'POST',headers:{'content-type':'application/json'},keepalive:packet.kind==='hover',body:JSON.stringify({...packet,frame,page})})).ok;}catch{return false;}
 }
 window.__exactDesignPick=(x,y)=>{
   if(!document.getElementById('exact-inspect'))return;
+  ready();
   const root=document.getElementById('exact-root');
   const el=document.elementsFromPoint(x,y).find(el=>root?.contains(el))?.closest('[data-site]');
   const id=[...nodes].find(([,node])=>node===el)?.[0];
+  unsettle();
   if(id)void feedback({kind:'pick',id,plan:globalThis.exact?.plan||''});
 };
 const style=document.createElement('style');style.textContent='#exact-inspect{display:none!important}';document.head.append(style);
@@ -62,6 +71,7 @@ async function sendHover(){
 }
 window.__exactDesignHover=event=>{
   window.__exactDesignClearNativeHover();
+  if(event)ready();
   const root=document.getElementById('exact-root');
   const el=event&&document.getElementById('exact-inspect')?document.elementsFromPoint(event.clientX,event.clientY).find(el=>root?.contains(el))?.closest('[data-site]'):null;
   const id=el?[...nodes].find(([,node])=>node===el)?.[0]||'':'';
@@ -80,23 +90,58 @@ function presentElement(el,css){
   const explicit=(el.getAttribute('aria-label')||el.getAttribute('data-testid')||el.dataset.testid||'').trim().replace(/\s+/g,' ').slice(0,120);
   return {kind,label:explicit||(kind==='text'||kind==='button'?text:'')||names[kind]};
 }
-function snapshot(){
-  nodes.clear();const rows=[],ids=new Map();
+// Reading the layer tree means reading up to 600 elements' styles and boxes. Every preview shares the studio's
+// main thread, and doing that in each of them every 400ms took a sixth of it. So each report repeats the
+// tree as last read, and the tree is read again only when the page may have changed: on the next report
+// while the app is inspected, and at most every IDLE reports otherwise, when it only has to be present for
+// the helper to match a selection to this frame. While inspected, every RESCAN reports it is read anyway,
+// for changes that leave no mutation, such as an image or a font arriving. Reports are counted, not
+// timed: they keep the helper's five-second liveness whatever clock drives the page.
+// Each tick takes a report, but sends it only when it differs from the last one the helper accepted, and
+// sends the tree only when the helper does not hold its revision. An unchanged page sends a small report
+// every HEARTBEAT ticks (1.2s), for liveness. With 30 previews, resending every tree every 400ms uploaded 3.3 MB/s.
+const RESCAN=5,IDLE=10,SETTLE=4,HEARTBEAT=3;
+let stale=true,quiet=0,settling=0,read=false,inspected=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
+// Exact's inspector loads its instance table on the first selection, which changes each row's identity
+// without changing the page, and the helper waits 1.5s for a tree that matches a selection. So a pick, a
+// selection and the start of inspection are each followed by SETTLE reports that read the tree again.
+const unsettle=()=>{settling=SETTLE;};
+const own=node=>{const el=node.nodeType===1?node:node.parentElement;return !el||el===outline||!!el.closest?.('#ed-plan');};
+if(typeof MutationObserver==='function'){
+  // The studio's hover outline moves every frame, and the plan drawing is not the app's layers.
+  new MutationObserver(list=>{if(!stale&&list.some(m=>!own(m.target)))stale=true;}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+  addEventListener('resize',()=>{stale=true;});
+}
+function scan(){
+  nodes.clear();const list=[],ids=new Map(),byId=new Map(),children=new Map();
   for(const el of document.querySelectorAll('#exact-root [data-site]')){
-    if(rows.length>=600)break;
+    if(list.length>=600)break;
     if(el.closest('[data-exiting], [hidden], [inert]') || !el.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true}))continue;
     const rect=el.getBoundingClientRect();if(!rect.width||!rect.height)continue;
+    const sample=el.parentElement?.closest('[data-ed-list-sample]');
+    if(sample){const clip=sample.getBoundingClientRect();if(rect.top>=clip.bottom||rect.bottom<=clip.top)continue;}
     let parent=el.parentElement?.closest('[data-site]');while(parent&&!ids.has(parent))parent=parent.parentElement?.closest('[data-site]');
     const instance=globalThis.exact?.instanceOf?.(el)??[];
     const identity=JSON.stringify([Number(el.dataset.site),instance]);
-    const parentId=ids.get(parent)||'';
-    const tag=el.tagName.toLowerCase();
-    const path=(rows.find(r=>r.id===parentId)?.path||'root')+'/'+rows.filter(r=>r.parent===parentId).length+':'+tag;
+    const parentId=ids.get(parent)||'',above=byId.get(parentId);
+    const tag=el.tagName.toLowerCase(),index=children.get(parentId)??0;children.set(parentId,index+1);
+    const path=(above?.path||'root')+'/'+index+':'+tag;
     const id=path;ids.set(el,id);nodes.set(id,el);
     const {kind,label}=presentElement(el,getComputedStyle(el));
-    rows.push({id,identity,path,parent:parentId,depth:parentId?(rows.find(r=>r.id===parentId)?.depth??0)+1:0,label,kind,tag,site:Number(el.dataset.site),instance});
+    const row={id,identity,path,parent:parentId,depth:parentId?(above?.depth??0)+1:0,label,kind,tag,site:Number(el.dataset.site),instance};
+    list.push(row);byId.set(id,row);
   }
-  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',inspecting:!!document.getElementById('exact-inspect'),nodes:rows};
+  return list;
+}
+function readTree(){stale=false;quiet=0;read=true;rows=scan();const text=JSON.stringify(rows);if(text!==rowsText||!tree)tree++;rowsText=text;}
+// A hover or a click can arrive before the first report after inspection begins.
+function ready(){if(!rows.length&&document.getElementById('exact-inspect')){unsettle();readTree();}}
+function snapshot(){
+  const inspecting=!!document.getElementById('exact-inspect');
+  if(inspecting&&!inspected)unsettle();
+  inspected=inspecting;quiet++;
+  if(!read||(inspecting?stale||settling>0||quiet>=RESCAN:stale&&quiet>=IDLE)){if(settling>0)settling--;readTree();}
+  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',generation:document.baseURI?new URL(document.baseURI).pathname:undefined,inspecting,nodes:rows};
 }
 // Scroll only this document. scrollIntoView also scrolls the embedding
 // editor's overflow:hidden canvas, independently of its camera coordinates.
@@ -130,7 +175,7 @@ async function select(id,sequence){
     window.parent?.postMessage({kind:'exact-design:canvas',op:'reveal',x:bounds.left,y:bounds.top,width:bounds.width,height:bounds.height},'*');
     for(const type of ['pointerdown','pointerup'])inspector.gate(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,pointerId:991,button:0}));
   }
-  finally{mask.remove();el.removeAttribute('data-ed-pick');}
+  finally{mask.remove();el.removeAttribute('data-ed-pick');unsettle();}
 }
 async function deliver(task){
   if(!Number.isSafeInteger(task.seq)||task.seq<=command)return;
@@ -144,21 +189,36 @@ async function deliver(task){
 const events=new EventSource('/__exact_design/events?frame='+encodeURIComponent(frame));
 events.onopen=()=>{pushed=true;};events.onerror=()=>{pushed=false;clearHover();};
 events.onmessage=e=>{try{void deliver(JSON.parse(e.data)).catch(()=>{});}catch{}};
-async function tick(){
-  if(working)return;working=true;
+// One report runs at a time; a tick during one waits for it.
+function tick(){return ticking??=reportFrame().finally(()=>{ticking=null;});}
+async function reportFrame(){
   try{
     const plan=globalThis.exact?.plan;
     if(plan&&instancePlan!==plan&&document.getElementById('exact-inspect')){
       nativeInspector??=import('/__dev/inspect.js');
       const inspector=await nativeInspector;
-      if(inspector.prepareStudioInstances){await inspector.prepareStudioInstances();instancePlan=plan;}
+      // The instance table changes each row's identity without changing the page.
+      if(inspector.prepareStudioInstances){await inspector.prepareStudioInstances();instancePlan=plan;stale=true;}
     }
-    const response=await fetch('/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...snapshot(),after:command})});
-    if(!response.ok)return;
-    const tasks=(await response.json()).commands||[];
-    if(hoverPending)void sendHover();
-    if(!pushed)for(const task of tasks)await deliver(task);
-  }catch{}finally{working=false;}
+    const state=snapshot(),report=JSON.stringify({...state,nodes:undefined,tree});
+    // Commands arrive by push; without it, every tick polls for them. A hover the helper refused retries now.
+    if(report===sent&&held===tree&&pushed&&!hoverPending&&++unsent<HEARTBEAT)return;
+    for(let attempt=0;attempt<2;attempt++){
+      // The tree's text is kept from its last read, so sending it costs no serialization of 600 rows.
+      const body=report.slice(0,-1)+',"after":'+command+(held===tree?'':',"nodes":'+rowsText)+'}';
+      const response=await fetch('/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body});
+      if(!response.ok){sent='';return;}
+      const result=await response.json();
+      held=result.tree??-1;
+      // A helper that restarted, or expired this frame, asks for the tree again.
+      if(held!==tree)continue;
+      sent=report;unsent=0;helperPlan=state.plan;
+      if(hoverPending)void sendHover();
+      if(!pushed)for(const task of result.commands||[])await deliver(task);
+      return;
+    }
+    sent='';
+  }catch{sent='';}
 }
 setInterval(tick,400);void tick();
 import('/__exact_design/spacing-client.js').then(m=>{spacingObserver=m.observeSpacing(id=>nodes.get(id),feedback);spacingObserver.select(measurement.id,measurement.plan);}).catch(()=>{});

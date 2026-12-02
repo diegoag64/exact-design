@@ -1,5 +1,7 @@
 import {previewScreens} from './preview-screens';
-import { projectUrl } from '../studio/project';
+import { projectUrl, localPreview } from '../studio/project';
+import { previewStatesFor, type AppStates } from './app-states';
+import { bridgeFor } from './element-bridge';
 import { parseRoutes } from '../studio/discovery';
 import { designRequest,designEvents } from './design-session';
 import { identifyApp } from './project-identity';
@@ -33,6 +35,12 @@ export async function readRoutes(origin: string, request: typeof fetch = fetch) 
     const landing=new Set((app.protocol_handlers??[]).map((h:any)=>new URL(h.url,origin).pathname));
     return routes.filter(route=>!landing.has(route.route));
   } catch { return routes; }
+}
+/** The screens `/discover` lists: the app's routes, then its preview states. Onboarding reviews the test data, so each
+ *  state carries what it declares itself (`changes`), and `testData` is what every state starts with. */
+export function discovered(routes:Awaited<ReturnType<typeof readRoutes>>,found:Pick<AppStates,'screens'|'testData'>){
+  const {states:changes,...testData}=found.testData;
+  return {routes:[...routes.map(r=>({...r,state:'',path:r.route})),...found.screens.map(s=>({name:s.name,route:s.route,dynamic:false,state:s.state,path:s.path,changes:changes[s.state]}))],testData};
 }
 /** Native previews: `native-previews.ts` drives Xcode's simulators; the test launchers use `native-fixture.ts` instead. */
 type NativeModule={nativeScreens(body:unknown,request:Request):Response;nativeShot(path:string):Response};
@@ -76,12 +84,16 @@ export function startDiscoveryServer(port=5175) {
         }
         if(typeof body?.url!=='string') throw new Error('Choose a project server first.');
         if(url.pathname==='/identify')return Response.json(await identifyApp(body.url),{headers});
-        const routes=await readRoutes(body.url);
-        return Response.json({routes,error:''},{headers});
+        const routes=await readRoutes(body.url),origin=projectUrl(body.url);
+        // Preview states from the app's preview-states.json: concrete screens backed by fixture data.
+        // A file that does not read keeps the bridge's last good states and is reported beside the routes.
+        const found=await previewStatesFor(origin);
+        if(!found.error&&localPreview(origin))bridgeFor(origin).setPreviewStates(found.states);
+        return Response.json({...discovered(routes,found),error:'',notice:found.error,bridge:localPreview(origin)?bridgeFor(origin).origin:''},{headers});
       } catch(e) {
         const message=e instanceof Error ? e.message : '';
         const error=message.includes('manifest') || message.startsWith('Use a ') || message.startsWith('Choose a ') ? message : 'Couldn’t reach the project. Check that its dev server is running, then refresh.';
-        return Response.json({routes:[],error},{headers});
+        return Response.json({routes:[],error,notice:''},{headers});
       }
     }
   });

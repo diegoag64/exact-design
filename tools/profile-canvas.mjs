@@ -67,7 +67,7 @@ async function startVariant(temp,variant){
   const port=freePort(),emberPort=freePort();
   await checkout('WORKTREE','examples/ember',resolve(dir,'ember'));
   const [origin,ember]=await Promise.all([serve(temp,resolve(dir,'studio'),`studio-${variant.name}`,port,port),serve(temp,resolve(dir,'ember'),`ember-${variant.name}`,emberPort,port)]);
-  return {...variant,url:`${origin}/?connect=${encodeURIComponent(ember)}&name=Ember&viewports=Core`,commit:variant.ref==='WORKTREE'?'WORKTREE':(await sh(['git','rev-parse','--short',variant.ref])).trim()};
+  return {...variant,url:`${origin}/?connect=${encodeURIComponent(ember)}&name=Ember&viewports=Core&skip=1`,commit:variant.ref==='WORKTREE'?'WORKTREE':(await sh(['git','rev-parse','--short',variant.ref])).trim()};
 }
 
 // Synthetic wheel events each animation frame (one by default; a trackpad can
@@ -127,9 +127,10 @@ async function trial(variant,index){
     await page.waitForTimeout(8000);
     await page.getByRole('button',{name:'Fit all screens',exact:true}).click();await page.waitForTimeout(1500);
     if(reducedEffects.has(variant.name)){
-      const toggle=page.getByRole('button',{name:'Reduce preview effects',exact:true});
-      await toggle.click();
-      await page.waitForFunction(()=>document.querySelector('[aria-label="Reduce preview effects"]')?.getAttribute('aria-pressed')==='true');
+      const effects=page.getByRole('button',{name:'Preview effects',exact:true});
+      await effects.click();
+      for(const id of ['effects-blur-hide','effects-animations-hide']){await page.getByTestId(id).click();await page.waitForFunction(id=>document.querySelector(`[data-testid="${id}"]`)?.getAttribute('aria-pressed')==='true',id);}
+      await effects.click();
       await Promise.all(previews().map(f=>f.waitForFunction(()=>[...document.querySelectorAll('style')].some(s=>s.textContent.includes('animation:none!important')))));
       await page.waitForTimeout(1000);
     }

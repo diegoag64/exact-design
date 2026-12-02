@@ -18,8 +18,9 @@ export function sharedRuntime(source:string){
 // The pinned SDK splits the runtime and TypeScript installer into hashed chunks.
 // Resolve their exported names from the bundle instead of depending on minifier names.
 function runtimeChunk(source:string){
-  const namespace=source.match(/(?:var|let|const) ([\w$]+)=[\w$]+\(\{((?:AGENT_ADMITTED|After):[^;]+?)\}\)/);
-  if(!namespace||!['After:','Store:','W:','commit:','conforms:','useSchedule:'].every(key=>namespace[2].includes(key)))return null;
+  const namespace=[...source.matchAll(/(?:var|let|const) ([\w$]+)=[\w$]+\(\{([^;]+?)\}\)/g)]
+    .find(match=>['After:','Store:','W:','commit:','conforms:','useSchedule:'].every(key=>match[2].includes(key)));
+  if(!namespace)return null;
   const scheduleName=namespace[2].match(/useSchedule:\(\)=>([\w$]+)/)?.[1];
   const schedule=scheduleName&&source.match(new RegExp(`${scheduleName}=([\\w$]+)=>\\{([\\w$]+)=\\1\\}`))?.[2];
   const exported=source.match(/export\{([^}]+)\};?\s*$/)?.[1];
@@ -31,7 +32,7 @@ export function sharedRuntimeChunk(source:string){return runtimeChunk(source)?.s
 
 export async function sharedBundle(source:string,load:(path:string)=>Promise<string>){
   const legacy=sharedRuntime(source);if(legacy)return legacy;
-  const runtime=source.match(/from["'](\.\/rt-[\w-]+\.js)["']/)?.[1];
+  const runtime=source.match(/from["'](\.\/mount-[\w-]+\.js)["']/)?.[1]??source.match(/from["'](\.\/rt-[\w-]+\.js)["']/)?.[1];
   const installer=source.match(/import\{([^}]+)\}from["'](\.\/ts-data-[\w-]+\.js)["']/);
   const data=source.match(/,data:([\w$]+),state:/)?.[1];
   if(!runtime||!data||source.includes('__exactDesignRuntime'))return null;
@@ -51,4 +52,19 @@ export async function sharedBundle(source:string,load:(path:string)=>Promise<str
   if(calls.length!==1)return null;
   const call=calls[0];
   return prefix+source.slice(0,call.index!)+call[0]+`,globalThis.__exactDesignInstallRuntime?.(__exactDesignRuntime,${data})`+source.slice(call.index!+call[0].length);
+}
+
+/** The pinned SDK samples frame pacing on every development page (`host/web/frames.js`). The sampler keeps a
+ *  `requestAnimationFrame` loop while any animation runs and reads `document.getAnimations()` in each callback,
+ *  which forces a style pass. An app with an endless animation therefore never lets a canvas preview rest.
+ *  `canvas-input-client.js` marks embedded canvas previews; there the sampler's activity hook does nothing, so
+ *  its loop never starts. Full-screen Preview and the app's own dev page keep sampling.
+ *  Returns null, leaving the chunk as served, unless exactly one activity hook has the pinned shape. */
+export function quietFrameSampler(source:string){
+  if(!source.includes('createFrameSampler')||source.includes('__exactDesignCanvas'))return null;
+  // function activity(event){event?.exactFlowCapture||(…requestAnimationFrame(tick)…)}
+  const hooks=[...source.matchAll(/function [\w$]+\(([\w$]+)\)\{(?=\1\?\.exactFlowCapture\|\|\([^{}]*requestAnimationFrame\([\w$]+\)[^{}]*\)\})/g)];
+  if(hooks.length!==1)return null;
+  const at=hooks[0].index!+hooks[0][0].length;
+  return source.slice(0,at)+'globalThis.__exactDesignCanvas===!0||'+source.slice(at);
 }

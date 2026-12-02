@@ -33,7 +33,7 @@ test('precision editing: nudges, math, distances, theme colours, alignment and s
     suite=await suiteBrowser();page=await suite.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});page.on('pageerror',(e:Error)=>errors.push(e.message));
     await page.goto('http://127.0.0.1:'+editorPort,{waitUntil:'load'});
     await page.getByRole('button',{name:'Projects',exact:true}).click();await page.getByRole('menuitem',{name:'Project settings…',exact:true}).click();
-    await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Ember');await page.getByRole('textbox',{name:'Project URL',exact:true}).fill('http://127.0.0.1:'+appPort);await page.getByRole('button',{name:'Connect',exact:true}).click();
+    await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Ember');await page.getByRole('textbox',{name:'Project URL',exact:true}).fill('http://127.0.0.1:'+appPort);await page.getByRole('button',{name:'Connect',exact:true}).click();await page.getByRole('button',{name:'Connect only',exact:true}).click();
     await page.getByRole('button',{name:'Add screen',exact:true}).click();await page.getByRole('textbox',{name:'Screen name',exact:true}).fill('Library');await page.getByRole('textbox',{name:'Route',exact:true}).fill('/');await page.getByRole('button',{name:'Add screen',exact:true}).last().click();
     await page.getByRole('button',{name:'Edit app design',exact:true}).click();await page.getByRole('button',{name:'Finish editing app',exact:true}).waitFor();
     const frame=await(await page.locator('iframe[title="Live app preview"]').last().elementHandle()).contentFrame();await frame.waitForFunction(()=>document.getElementById('exact-inspect'),undefined,{polling:50});
@@ -92,6 +92,11 @@ test('precision editing: nudges, math, distances, theme colours, alignment and s
     await settled();
     const button=()=>frame.locator('[data-testid="create"]').evaluate((el:Element)=>{const s=getComputedStyle(el);return {justify:s.justifyContent,align:s.alignItems,background:s.backgroundColor,paddingLeft:s.paddingLeft,width:el.getBoundingClientRect().width};});
     const before=await button();
+    // Chromium serializes the flex alignment aliases as flow-start and flow-end.
+    const waitAlignment=(justify:string,align:string)=>frame.waitForFunction(([justify,align]:string[])=>{
+      const style=getComputedStyle(document.querySelector('[data-testid="create"]')!);
+      return style.justifyContent.replace(/^flow-/,'flex-')===justify&&style.alignItems.replace(/^flow-/,'flex-')===align;
+    },[justify,align],{polling:50});
     // The grid follows the rendered row flow: centred vertically, packed at the start.
     await page.locator('[data-testid="align-1-0"][aria-pressed="true"]').waitFor({timeout:6000});
     // Flow reads the rendered direction when source leaves it unset.
@@ -100,7 +105,7 @@ test('precision editing: nudges, math, distances, theme colours, alignment and s
     // One grid cell sets both axes as one draft change.
     const count=await drafts();
     await page.locator('[data-testid="align-2-2"]').click();
-    await frame.waitForFunction(()=>{const s=getComputedStyle(document.querySelector('[data-testid="create"]')!);return s.justifyContent==='flex-end'&&s.alignItems==='flex-end';},undefined,{polling:50});
+    await waitAlignment('flex-end','flex-end');
     await settled();expect(await drafts()).toBe(count+2);
     expect(await page.locator('[data-testid="align-2-2"]').getAttribute('aria-pressed')).toBe('true');
     await page.getByRole('button',{name:'Undo draft change',exact:true}).click();
@@ -112,7 +117,7 @@ test('precision editing: nudges, math, distances, theme colours, alignment and s
       await frame.locator('[data-testid="create"]').evaluate((el:HTMLElement,f:string)=>el.style.flexDirection=f,flow);
       await page.locator(`button[aria-label="Flow: ${flow==='row-reverse'?'Row reversed':'Column reversed'}"][aria-pressed="true"]`).waitFor({timeout:6000});
       await page.locator('[data-testid="align-0-0"]').click();
-      await frame.waitForFunction(()=>{const s=getComputedStyle(document.querySelector('[data-testid="create"]')!);return s.justifyContent==='flex-end'&&s.alignItems==='flex-start';},undefined,{polling:50});
+      await waitAlignment('flex-end','flex-start');
       await settled();
       expect(await page.locator('[data-testid="align-0-0"]').getAttribute('aria-pressed')).toBe('true');
       await page.getByRole('button',{name:'Undo draft change',exact:true}).click();await settled();

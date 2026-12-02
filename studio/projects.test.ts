@@ -487,3 +487,36 @@ test('routes match as the router does, and a migration finishing late never repl
   const loading=slow.load(d.fs);hide=false;await loading;d.fs.readFile=read0;
   expect(d.files.get(projectFiles(LEGACY_KEY).workspace)).toBe(newer);
 });
+test('onboarding opens in the app’s own workspace, fills it once, and a review applies the difference',async()=>{
+  const d=disk(),call=await tab(d.storage);
+  helper.apps.set('http://127.0.0.1:5177',lumen);helper.apps.set('http://127.0.0.1:5194',tide);
+  const onboard=(key:string,name:string,url:string,routes:string[],devices:string)=>call('library',[key,'onboard',name,url,devices,routes.join('\n'),'',clock++]);
+  // A setup link for a new app opens a workspace without adding screens, and asks for onboarding.
+  const a=await call('library',['','prepare','Lumen','http://127.0.0.1:5177','setup','','',clock++]);
+  expect(a.ok).toBe(true);expect(a.onboard).toBe(true);
+  expect((await call('document',[a.project,1])).projectUrl).toBe('');
+  const done=await onboard(a.project,'Lumen','http://127.0.0.1:5177',['/'],'Phone=440x956');
+  expect(done.ok).toBe(true);expect(done.project).toBe(a.project);
+  let doc=await call('document',[a.project,1]);
+  expect(doc.projectUrl).toBe('http://127.0.0.1:5177');expect(doc.projectVerified).toBe(true);
+  expect(doc.groups.map((g:any)=>g.route)).toEqual(['/']);
+  expect(doc.views.map((v:any)=>[v.name,v.width])).toEqual([['Phone',440]]);
+  // Its link again opens the workspace as it was, with no onboarding.
+  const again=await call('library',[a.project,'prepare','Lumen','http://127.0.0.1:5177','setup','','',clock++]);
+  expect(again.onboard).toBe(false);expect(again.project).toBe(a.project);
+  // Connecting another app from this workspace opens onboarding in a new one, and leaves this one alone.
+  const saved=d.files.get(projectFiles(a.project).workspace);
+  const b=await call('library',[a.project,'prepare','Tide','http://127.0.0.1:5194','new','','',clock++]);
+  expect(b.onboard).toBe(true);expect(b.project).not.toBe(a.project);
+  expect(d.files.get(projectFiles(a.project).workspace)).toBe(saved);
+  // A review of the first app swaps a screen and a device, in one undo step.
+  const review=await onboard(a.project,'Lumen','http://127.0.0.1:5177',['/activity'],'Tablet=768x1024');
+  expect(review.ok).toBe(true);
+  doc=await call('document',[a.project,1]);
+  expect(doc.groups.map((g:any)=>g.route)).toEqual(['/activity']);
+  expect(doc.views.map((v:any)=>[v.name,v.width])).toEqual([['Tablet',768]]);
+  await call('edit',[a.project,'undo','','',0,0,clock++]);
+  doc=await call('document',[a.project,1]);
+  expect(doc.groups.map((g:any)=>g.route)).toEqual(['/']);
+  expect(doc.views.map((v:any)=>[v.name,v.width])).toEqual([['Phone',440]]);
+});

@@ -1,14 +1,15 @@
 import {draftChanges,workspaceChanges} from './design-history';
 import type { Answer, Sources, Ctx2D, Frame } from './app.contract.d.ts';
-import { validSource } from './workspace';
+import { validSource, validDevice, type DeviceSize } from './workspace';
 import {draftBucket} from './draft-storage';
 import {draftReview} from './draft-review';
 import { emptySpacing } from './spacing';
 import { screenSource,localPreview,projectUrl } from './project';
-import { parseRoutes, routeServed, type DiscoveredScreen } from './discovery';
+import { coveredRoutes, parseRoutes, routeServed, type DiscoveredScreen } from './discovery';
+import { noShared, testDataView, type TestDataView } from './test-data';
 import { snapTargets } from './snapping';
 import { render } from './render';
-import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE } from './devices';
+import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOfWidth, slug, type DeviceKind } from './devices';
 import { ProjectStore, ProjectWorkspace, resolveConnection, validKey, type LiveApp, type Intent } from './projects';
 import { validCamera } from './persistence';
 const catalog=deviceOptions();
@@ -23,7 +24,7 @@ const checks=new Map<string,{url:string;app:LiveApp}>();
 let status = ''; let resizing = false;
 export const DISCOVERY_API = 'http://127.0.0.1:5175';
 export const grants = `fs.read app:/data/projects.json\nfs.write app:/data/projects.json\nfs.read app:/data/projects\nfs.write app:/data/projects\nfs.read app:/data/design.json\nfs.read app:/data/design-drafts.json\nfs.read app:/data/design-history.json\nnet.fetch ${DISCOVERY_API}`;
-let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string}|undefined;
+let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string;notice:string;data:TestDataView}|undefined;
 const previewBridges=new Map<string,string>();
 // Frame ids reach the helper scoped to this page and project, so two studio pages showing view-1, or two projects
 // in one page, never share a frame's readiness, size or editing state. The scope comes from the page's start time;
@@ -40,12 +41,18 @@ const scopeParts=(id:string)=>{
 const unscoped=(id:string)=>scopeParts(id).id;
 async function discoverProject(owner:string,revision:number) {
   if(discoveryCache?.owner===owner && discoveryCache.revision===revision) return discoveryCache;
-  const response=await fetch(`${DISCOVERY_API}/discover`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:owner}),exactTimeout:6000});
+  // Reading preview states can compile the app's test file once, so allow longer than a route manifest needs.
+  const response=await fetch(`${DISCOVERY_API}/discover`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:owner}),exactTimeout:30000});
   if(!response.ok) throw new Error('Discovery unavailable');
   const body=await response.json();
   if(typeof body.error!=='string' || !Array.isArray(body.routes)) throw new Error('Invalid discovery response');
-  const routes=parseRoutes({routes:body.routes.map((r:{name:string;route:string})=>({name:r.name,pattern:r.route}))});
-  return discoveryCache={owner,revision,routes,error:body.error};
+  const routes=parseRoutes({routes:body.routes.map((r:{name:string;route:string;state?:string;path?:string})=>({name:r.name,pattern:r.route,state:r.state,path:r.path}))});
+  // The helper names the project's preview proxy, so onboarding can preview a screen before the project is connected.
+  if(typeof body.bridge==='string'&&localPreview(owner)&&localPreview(body.bridge))previewBridges.set(new URL(owner).origin,new URL(body.bridge).origin);
+  const data=testDataView(body.testData,body.routes);
+  // A helper started before this studio was built lists states without their test data, so say how to get it.
+  const notice=typeof body.notice==='string'&&body.notice?body.notice:routes.some(r=>r.state)&&!data.shared.reported?'Restart bun run dev to read this app’s test data: the helper is older than the studio.':'';
+  return discoveryCache={owner,revision,routes,error:body.error,notice,data};
 }
 /** Which app answers at `url`. The helper reads the app's folder from Exact's editing API; see tools/project-identity.ts. */
 async function identify(url:string):Promise<LiveApp>{
@@ -57,13 +64,13 @@ async function identify(url:string):Promise<LiveApp>{
     return {state:identity||state!=='verified'?state:'unverified',identity,name:typeof body.name==='string'?body.name.slice(0,120):''};
   }catch(e){if((e as {code?:string}).code==='bake')throw e;return {state:'unverified',identity:'',name:''};}
 }
-function framePreview(key:string,source:string,id:string,height:number,auto:boolean,canvas:boolean){
+function framePreview(key:string,source:string,id:string,height:number,auto:boolean,canvas:boolean,listRows=5){
   if(!source)return '';
   if(localPreview(source)&&!previewBridges.has(new URL(source).origin))return '';
   const url=new URL(source),bridge=previewBridges.get(url.origin);
   if(bridge&&bridge!==url.origin){
     url.host=new URL(bridge).host;url.searchParams.set('__ed_frame',scoped(key,id));url.searchParams.set('__ed_events','project-v2');url.searchParams.set('__ed_canvas',canvas?'1':'0');
-    url.searchParams.set('__ed_height',String(height));url.searchParams.set('__ed_full',auto?'1':'0');
+    url.searchParams.set('__ed_height',String(height));url.searchParams.set('__ed_full',auto?'1':'0');url.searchParams.set('__ed_rows',String(canvas?listRows:0));
   }
   return url.href;
 }
@@ -77,37 +84,50 @@ function connection(ws:ProjectWorkspace){
   const state=app.state==='offline'?'offline':app.state==='unverified'?(identity?'unconfirmed':'unverified'):!identity?'confirm':identity===app.identity?'ok':'mismatch';
   return {state,liveName:app.name};
 }
+// Viewports this page has drawn, as `<project>~<view>`. One the size filter then hides stays on the canvas, parked:
+// loaded but not drawn. Choosing its size again shows it at once; loading every preview of a size together starts as
+// many apps in the same moment, and their entry animations stutter. Hiding with the eye, or reloading, unloads.
+const drawn=new Set<string>();
 const snapshot = (ws:ProjectWorkspace) => {
   const editor=ws.editor,document = editor.document,frames=editor.frames,shown=editor.shownFrames,bounds=shown.length?shown:frames;
+  const drawnKey=(id:string)=>`${ws.key}~${id}`;
+  for(const key of drawn)if(key.startsWith(ws.key+'~')&&!editor.isFiltered(key.slice(ws.key.length+1)))drawn.delete(key);
+  for(const view of shown)drawn.add(drawnKey(view.id));
   const linked=connection(ws),blocked=linked.state==='mismatch';
   // A different app answers at this project's address: its screens show no preview rather than another app's pages.
   const screens = new Map(document.screens.map(screen => [screen.id, {...screen, source:blocked&&screen.route?'':screenSource(screen,document.project)}]));
   const targets = editor.selected === editor.active ? snapTargets(editor.frame, shown) : {x: [], y: []};
   const camera=ws.persistence.camera;
   return {
-    frameX: editor.view.x, frameY: editor.view.y, snapX: targets.x, snapY: targets.y,
+    frameX: editor.frame.x, frameY: editor.frame.y, snapX: targets.x, snapY: targets.y,
     drawing: JSON.stringify({...document,views:shown, screens:[...screens.values()], active: editor.active}),
     projectKey: ws.key, projectName: document.project.name, projectUrl: document.project.url, projectVerified: !!document.project.identity,
     connectionState: linked.state, liveName: linked.liveName,
     projects: store.records.filter(r=>r.key===ws.key||!store.pristine.has(r.key)).map(r=>({key:r.key,name:r.name,url:r.url,current:r.key===ws.key})),
     cameraX: camera?.x??0, cameraY: camera?.y??0, cameraZoom: camera?.zoom??0,
     route: editor.screen.route,
+    // The size filter, and how many viewports each choice shows; '' is every size.
+    filter: document.filter??'',
+    filters: ['' as const,...deviceKinds].map(kind=>({kind,count:kind?document.views.filter(v=>kindOfWidth(v.width)===kind).length:document.views.length})),
+    // Under a size filter a screen lists only its matching viewports; `filtered` marks a screen that has none.
     groups: [...screens.values()].map(screen=>({id:screen.id,name:screen.name,route:screen.route,source:screen.source,
       hidden:!frames.some(v=>v.screenId===screen.id&&editor.isShown(v.id)),
-      views:frames.filter(v=>v.screenId===screen.id).map(({id,name,x,y,width,height})=>({id,name,x,y,width,height,hidden:!editor.isShown(id)})),
+      filtered:!frames.some(v=>v.screenId===screen.id&&editor.matches(v)),
+      views:frames.filter(v=>v.screenId===screen.id&&editor.matches(v)).map(({id,name,x,y,width,height})=>({id,name,kind:kindOfWidth(width),x,y,width,height,hidden:!editor.isShown(id)})),
       layers:editor.screen.id===screen.id && !screen.source && !screen.route ? editor.layers : []})),
     name: document.name,
     // Screens the native preview drawer can capture: each connected screen with a route, keyed by screen id.
     nativeScreens:document.project.url&&!blocked?JSON.stringify({project:document.project.url,screens:document.screens.filter(s=>s.route).map(s=>({id:s.id,route:s.route}))}):'',
-    previewRequests:JSON.stringify(document.views.flatMap(v=>{const screen=screens.get(v.screenId)!;return screen.source&&editor.isShown(v.id)?[{id:scoped(ws.key,v.id),url:screen.source,width:v.width,height:v.height,auto:localPreview(screen.source)&&v.heightMode!=='fixed'}]:[];})),
+    previewRequests:JSON.stringify(document.views.flatMap(v=>{const screen=screens.get(v.screenId)!;return screen.source&&editor.isShown(v.id)?[{id:scoped(ws.key,v.id),url:screen.source,width:v.width,height:v.height,listRows:v.listRows??5,auto:localPreview(screen.source)&&v.heightMode!=='fixed'}]:[];})),
     layers: editor.source||(blocked&&editor.screen.route) ? [] : editor.layers,
     views: frames.map(view => {
       const screen = screens.get(view.screenId)!;
-      const previewSource=framePreview(ws.key,screen.source,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true);
-      const {heightMode,hidden:_,...geometry}=view;
-      return {...geometry,canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, route: screen.route, previewSource, layers: screen.source||screen.route ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id)};
+      const previewSource=framePreview(ws.key,screen.source,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true,view.listRows??5);
+      const {heightMode,hidden:_,listRows,...geometry}=view;
+      return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, route: screen.route, previewSource, layers: screen.source||screen.route ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id), parked: drawn.has(drawnKey(view.id))&&editor.isFiltered(view.id)};
     }),
-    previewSource:framePreview(ws.key,screens.get(editor.screen.id)!.source,'preview-'+editor.active,editor.view.height,editor.view.heightMode!=='fixed',false),
+    previewHeight:editor.view.height,
+    previewSource:framePreview(ws.key,screens.get(editor.screen.id)!.source,'preview-'+editor.active,editor.view.height,false,false),
     active: editor.active, screenId: editor.screen.id, source: screens.get(editor.screen.id)!.source,
     frameSelected: editor.selected === editor.active,
     width: editor.view.width, height: editor.frame.height, screenName: editor.screen.name,
@@ -116,18 +136,24 @@ const snapshot = (ws:ProjectWorkspace) => {
     maxX: Math.max(...bounds.map(view => view.x + view.width)),
     maxY: Math.max(...bounds.map(view => view.y + view.height)),
     selected: editor.selected, canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-    code: editor.code(), status: ws.persistence.error || store.error || status, resizing, devices: catalog.devices, nativeDevices: catalog.native, deviceSets: catalog.sets,
+    code: editor.code(), status: ws.persistence.error || store.error || status, resizing, // Device sizes are this workspace's own, such as a 440-point Phone.
+    devices: catalog.devices.map(d=>{const size=editor.deviceSize(d.name)!;return {...d,width:size.width,height:size.height,label:`${d.name} · ${size.width} × ${size.height}`};}),
+    workspaceDevices: editor.deviceList().map(d=>({...d,slug:slug(d.name),label:`${d.name} · ${d.width} × ${d.height}`})),
+    customViewports: document.views.filter(v=>v.name==='Custom').length,
+    nativeDevices: catalog.native, deviceSets: catalog.sets,
   };
 };
-const reply = (ws:ProjectWorkspace,fit=false,error='',extra:{project?:string;choice?:string;options?:string;message?:string}={}) => {
+const reply = (ws:ProjectWorkspace,fit=false,error='',extra:{project?:string;choice?:string;options?:string;message?:string;onboard?:boolean}={}) => {
   const d=snapshot(ws);
-  return {ok:error==='',error,fit,minX:d.minX,minY:d.minY,maxX:d.maxX,maxY:d.maxY,project:extra.project??'',choice:extra.choice??'',options:extra.options??'',message:extra.message??''};
+  return {ok:error==='',error,fit,minX:d.minX,minY:d.minY,maxX:d.maxX,maxY:d.maxY,project:extra.project??'',choice:extra.choice??'',options:extra.options??'',message:extra.message??'',onboard:extra.onboard??false};
 };
 /** The project a request names. An empty or unknown key means the project this page shows by default. */
 async function project(storage:any,key:string){return store.current(storage.fs,key);}
-async function logWorkspace(ws:ProjectWorkspace,storage:any,before:string,kind:string,target:string,timestamp:number){
-  const after=JSON.stringify(ws.editor.document),changes=workspaceChanges(JSON.parse(before),ws.editor.document);
-  if(changes.length)await ws.history.append(storage.fs,{time:new Date(timestamp).toISOString(),kind:'workspace-'+kind,project:ws.editor.document.project.url,label:kind==='property'?'Edit '+changes.map(c=>c.property).join(', '):kind==='move'?'Move / resize':kind==='arrange'?'Tidy up':kind==='variants'?'Add device set':kind==='add-all'?'Add all screens':kind==='setup'?'Set up project':kind==='remove-missing'?'Remove missing screens':kind==='adopt'?'Confirm app':kind.charAt(0).toUpperCase()+kind.slice(1),target,changes,beforeState:before,afterState:after});
+async function logWorkspace(ws:ProjectWorkspace,storage:any,before:string,kind:string,target:string,timestamp:number,named=''){
+  // The size filter is a view of the workspace, so it never appears in the timeline.
+  const unfiltered=({filter:_,...rest}:any)=>rest;
+  const after=JSON.stringify(ws.editor.document),changes=workspaceChanges(unfiltered(JSON.parse(before)),unfiltered(ws.editor.document));
+  if(changes.length)await ws.history.append(storage.fs,{time:new Date(timestamp).toISOString(),kind:'workspace-'+kind,project:ws.editor.document.project.url,label:named||(kind==='property'?'Edit '+changes.map(c=>c.property).join(', '):kind==='move'?'Move / resize':kind==='arrange'?'Tidy up':kind==='variants'?'Add device set':kind==='add-all'?'Add all screens':kind==='setup'||kind==='onboard'?'Set up project':kind==='review'?'Review screens and devices':kind==='remove-missing'?'Remove missing screens':kind==='adopt'?'Confirm app':kind.charAt(0).toUpperCase()+kind.slice(1)),target,changes,beforeState:before,afterState:after});
 }
 /** Opens, adopts or creates the workspace a connection request resolves to, without adding screens. `before` is the
  *  target's document before this request changed it, for its timeline. */
@@ -222,7 +248,7 @@ const sources: Sources = {
         if(frame.previewSource&&frame.source){const origin=new URL(frame.source).origin;const proxy=new URL(frame.previewSource).origin;if(proxy!==origin)previewBridges.set(origin,proxy);}
         // Each size belongs to the project the frame was requested for.
         const {key,id}=scopeParts(frame.id),owner=store.workspaces.get(key);
-        if(frame.ready&&owner)owner.editor.contentSizes.set(id,{source:frame.source,width:frame.width,viewportHeight:frame.viewportHeight,height:frame.height});
+        if(frame.ready&&owner)owner.editor.contentSizes.set(id,{source:frame.source,width:frame.width,viewportHeight:frame.viewportHeight,height:frame.height,listRows:frame.listRows??5});
       }
       return latest={requests,loaded:result.frames.filter((f:{ready:boolean})=>f.ready).length,total:result.frames.length,ready:!!result.frames.every((f:{ready:boolean})=>f.ready),signature:JSON.stringify(result.frames.map((f:{id:string;height:number;ready:boolean})=>[f.id,f.height,f.ready]))};
     }});
@@ -281,15 +307,20 @@ const sources: Sources = {
     }
   },
   discover: async ([owner,existing,revision]) => {
-    if(!owner) return {owner,routes:[],missing:[],error:''};
+    if(!owner) return {owner,routes:[],missing:[],error:'',notice:'',shared:noShared()};
     try {
-      const result=await discoverProject(owner,revision), added=new Set(existing);
+      const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
       // Screens whose route the app no longer lists are flagged instead of loading its not-found page.
       const missing=result.error?[]:[...new Set(existing)].filter(route=>route&&!result.routes.some(r=>routeServed(route,r.route)));
-      return {owner,routes:result.routes.map(route=>({...route,added:added.has(route.route)})),missing,error:result.error};
+      return {owner,routes:result.routes.map((route,i)=>({...route,added:added.has(route.route),covered:covered.has(route.route),
+        // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
+        // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one. Onboarding
+        // previews belong to no project's canvas, so they take a key of their own.
+        previewSource:route.dynamic?'':framePreview('p-onboarding',owner+route.route,`onboarding-${i}`,844,false,false),
+        changes:result.data.changes.get(route.route)??[]})),missing,error:result.error,notice:result.notice,shared:result.data.shared};
     } catch(e) {
       if((e as {code?:string}).code==='bake') throw e;
-      return {owner,routes:[],missing:[],error:'Discovery is unavailable. Run bun run dev, or enter a route below.'};
+      return {owner,routes:[],missing:[],error:'Discovery is unavailable. Run bun run dev, or enter a route below.',notice:'',shared:noShared()};
     }
   },
   // Checks which app answers at a project's address. Each project records the identity it was set up with.
@@ -317,32 +348,53 @@ const sources: Sources = {
     if(validKey(key)&&ws.key!==key)return reply(ws,false,'That project is no longer saved in this browser.');
     try {
       await ws.history.load(storage.fs);
-      let target=ws,before=JSON.stringify(ws.editor.document),opened=false,fit=op==='add'||op==='blank'||op==='add-all',message='';
-      if(op==='connect'||op==='new'||op==='open'||op==='adopt'||op==='setup') {
+      let target=ws,before=JSON.stringify(ws.editor.document),opened=false,fit=op==='add'||op==='blank'||op==='add-all',message='',onboard=false;
+      if(op==='connect'||op==='new'||op==='open'||op==='adopt'||op==='setup'||op==='prepare'||op==='onboard') {
         // `connect` edits this project's connection; `new` and `open` open the app's own workspace; `adopt` confirms
         // that the app now answering is this project's; `setup` opens the app's workspace and adds its screens.
+        // `prepare` opens the workspace an onboarding is for without adding screens, and says whether it needs one:
+        // `preset` names how it was asked for, "new", "connect" or "setup". `onboard` gives the workspace the screens and
+        // devices onboarding chose, or applies a review of a project that already holds the app's screens.
         const url=op==='adopt'?ws.editor.document.project.url:value;
         if(!url)return reply(ws,false,'Connect a project first.');
+        const needsRoutes=op==='setup'||op==='onboard';
         let found:Awaited<ReturnType<typeof discoverProject>>|undefined;
-        if(op==='setup'||op==='open'){
+        if(needsRoutes||op==='open'||op==='prepare'){
           // A different app may now own the same dev-server URL.
           discoveryCache=undefined;
-          try{found=await discoverProject(projectUrl(url),0);}catch(e){if(op==='setup')throw e;}
-          if(op==='setup'&&found!.error&&!found!.routes.length) return reply(ws,false,found!.error);
-          if(found&&!found.routes.some(r=>!r.dynamic))found=op==='setup'?found:undefined;
+          try{found=await discoverProject(projectUrl(url),0);}catch(e){if(needsRoutes)throw e;}
+          if(needsRoutes&&found!.error&&!found!.routes.length) return reply(ws,false,found!.error);
+          if(found&&!found.routes.some(r=>!r.dynamic))found=needsRoutes?found:undefined;
         }
-        const intent:Intent=op==='new'?'new':op==='open'||op==='setup'?'setup':'connect';
-        const result=await connectTarget(storage,ws,intent,op==='adopt'?ws.editor.document.project.name:name,url,op==='adopt'?'adopt':decision,op==='setup'||(op==='open'&&!!found));
+        const intent:Intent=op==='new'||(op==='prepare'&&preset==='new')?'new':op==='open'||op==='setup'||(op==='prepare'&&preset==='setup')?'setup':'connect';
+        const result=await connectTarget(storage,ws,intent,op==='adopt'?ws.editor.document.project.name:name,url,op==='adopt'?'adopt':decision,needsRoutes||op==='prepare'||(op==='open'&&!!found));
         if(!result.target)return reply(ws,false,result.message,{choice:result.choice,options:result.options});
         target=result.target;before=result.before;opened=true;
         // The routes were read before the identity: the same app must still answer, or they may be another app's.
         if(found&&result.live.state==='verified'&&(await identify(url)).identity!==result.live.identity)return reply(ws,false,'The app at this address changed during setup. Try again.');
         await target.history.load(storage.fs);
         if(target!==ws)message=`Opened ${target.record.name} in its own workspace.`;
-        // Setup adds the app's screens; opening an app adds them only to the workspace it just created.
-        if(found&&(op==='setup'||result.created||target.editor.isPristine())){
+        const identity=result.live.state==='verified'?result.live.identity:'';
+        // A workspace without the app's screens yet is a first connection: onboarding fills it.
+        const fresh=result.created||target.editor.isPristine()||!target.editor.document.screens.some(s=>s.route);
+        if(op==='prepare'){
+          onboard=fresh;
+          if(onboard)message='';
+        }
+        else if(op==='onboard'){
+          // `preset` carries the chosen devices one per line as `Name=WIDTHxHEIGHT`, `show` the chosen routes one per line.
+          const devices:DeviceSize[]=preset.split('\n').filter(Boolean).map(line=>{const m=/^(.+)=(\d+)x(\d+)$/.exec(line);return {name:m?.[1]??'',width:Number(m?.[2]),height:Number(m?.[3])};});
+          if(devices.length>12||!devices.every(validDevice))return reply(target,false,'Use a width and height from 100 to 10000 for each device.',{project:target.key});
+          const routes=new Set(show.split('\n')),listed=found!.routes.filter(r=>!r.dynamic),chosen=listed.filter(r=>routes.has(r.route)).map(r=>({name:r.name,route:r.route}));
           const start=JSON.stringify(target.editor.document);
-          if(!target.editor.setupProject(name||result.live.name,url,found.routes.map(r=>({name:r.name,route:r.route})),preset||'Core',show.split(','),result.live.state==='verified'?result.live.identity:'')) return reply(target,false,'That project lists no screens to add.',{project:target.key});
+          if(!fresh&&target.editor.document.project.url===projectUrl(url))target.editor.review(chosen,listed.map(r=>r.route),devices);
+          else target.editor.onboard(name||result.live.name,url,chosen,devices,identity);
+          fit=JSON.stringify(target.editor.document)!==start;
+        }
+        // Setup adds the app's screens; opening an app adds them only to the workspace it just created.
+        else if(found&&(op==='setup'||result.created||target.editor.isPristine())){
+          const start=JSON.stringify(target.editor.document),covered=coveredRoutes(found.routes);
+          if(!target.editor.setupProject(name||result.live.name,url,found.routes.filter(r=>!covered.has(r.route)).map(r=>({name:r.name,route:r.route})),preset||'Core',show.split(','),identity)) return reply(target,false,'That project lists no screens to add.',{project:target.key});
           // A workspace that already holds the app's screens keeps its arrangement and camera.
           fit=JSON.stringify(target.editor.document)!==start;
         }
@@ -352,8 +404,8 @@ const sources: Sources = {
       else if((op==='add-all'||op==='remove-missing')&&!await ownApp(ws)) return reply(ws,false,'The app at this address isn’t confirmed as this project’s, so its routes can’t change the screens.');
       else if(op==='add-all') {
         const found=await discoverProject(ws.editor.document.project.url,discoveryCache?.owner===ws.editor.document.project.url?discoveryCache.revision:0);
-        const added=new Set(ws.editor.document.screens.map(s=>s.route));
-        ws.editor.addScreens(found.routes.filter(r=>!r.dynamic&&!added.has(r.route)).map(r=>({name:r.name,route:r.route})),preset,true);
+        const added=new Set(ws.editor.document.screens.map(s=>s.route)),covered=coveredRoutes(found.routes);
+        ws.editor.addScreens(found.routes.filter(r=>!r.dynamic&&!added.has(r.route)&&!covered.has(r.route)).map(r=>({name:r.name,route:r.route})),preset,true);
       }
       else if(op==='remove-missing') {
         // Screens whose routes the app no longer serves, in one undo step. A workspace keeps at least one screen.
@@ -364,8 +416,8 @@ const sources: Sources = {
       resizing=false;status='';
       if(!await target.persistence.save(storage.fs))return reply(target,false,target.persistence.error,{project:target.key});
       await store.register(storage.fs,target,opened);
-      await logWorkspace(target,storage,before,op,name||target.record.name,timestamp);
-      return reply(target,fit,'',{project:target.key,message});
+      await logWorkspace(target,storage,before,op==='onboard'&&!fit?'review':op,name||target.record.name,timestamp);
+      return reply(target,fit,'',{project:target.key,message,onboard});
     } catch(e) {if((e as {code?:string}).code==='bake')throw e;return reply(ws,false,(e as Error).message);}
   },
   document: async ([key,since], _store, storage) => {
@@ -387,20 +439,30 @@ const sources: Sources = {
     if(op === 'duplicate') editor.addView('',true,true);
     if(op === 'variant') editor.addView(id);
     if(op === 'variants') { try { editor.addViews(id); } catch(e) { status=(e as Error).message; } }
-    let merged=false;
-    if(op === 'arrange') merged=editor.arrange(id.endsWith('settle'),id.startsWith('collage'));
+    if(op === 'arrange') editor.arrange(id.endsWith('settle'),id.startsWith('collage'));
     if(op === 'add') editor.add(id);
     if(op === 'property') { if(id === 'source' && !validSource(value.trim())) status = 'Use an http:// or https:// URL'; else { try { editor.property(id, value); } catch(e) {status=(e as Error).message;} } }
     if(op === 'undo') editor.undo();
     if(op === 'redo') editor.redo();
     if(op === 'delete') editor.remove();
     if(op === 'hide' || op === 'show') editor.setHidden(id, op === 'hide');
+    if(op === 'filter' && (id === '' || deviceKinds.includes(id as DeviceKind))) editor.setFilter(id as DeviceKind|'');
+    // Workspace devices: `value` is `<width>x<height>` for a resize.
+    if(op === 'device-size' || op === 'device-add' || op === 'device-remove') {
+      try {
+        if(op==='device-size'){const [w,h]=value.split('x').map(Number);editor.setDevice(id,w,h);}
+        if(op==='device-add'&&editor.addDevice(id)===0)status=`Every screen already shows ${id}.`;
+        if(op==='device-remove')editor.removeDevice(id);
+      } catch(e) { status=(e as Error).message; }
+    }
     const saved=await ws.persistence.save(storage.fs,op==='save');
     // Undo and redo can connect or disconnect the project, so the list follows.
     if(saved&&(op==='undo'||op==='redo'))await store.register(storage.fs,ws).catch(()=>{});
-    if(saved&&!merged)try{await logWorkspace(ws,storage,before,op,target,timestamp);}catch{status='Could not save the timeline. Your workspace is saved.';}
+    // Record an initial automatic layout choice; later measurements do not mutate the document.
+    const settled=op==='arrange'&&id.endsWith('settle');
+    if(saved)try{await logWorkspace(ws,storage,before,op,settled?'All screens':target,timestamp,settled?'Tidy up as previews load':'');}catch{status='Could not save the timeline. Your workspace is saved.';}
     if(op==='save'&&saved&&!status)status='Saved';
-    return reply(ws,['screen','duplicate','variant','variants'].includes(op)||(op==='arrange'&&!id.endsWith('settle'))||(op==='property'&&['source','route'].includes(id)),'',{project:ws.key});
+    return reply(ws,['screen','duplicate','variant','variants','filter','device-add','device-remove'].includes(op)||(op==='arrange'&&!id.endsWith('settle'))||(op==='property'&&['source','route'].includes(id)),'',{project:ws.key});
   },
 };
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native);

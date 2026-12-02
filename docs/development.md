@@ -73,6 +73,10 @@ Commands run from the repository root after `bun run setup`.
 | `bun tools/demo.mjs --app waymark test web` | Run Waymark behavior tests |
 | `bun tools/demo.mjs --app lumen test web` | Run Lumen behavior tests |
 
+Setup links for a new app open onboarding. Scripts and Contract tests that need the instant setup add `&skip=1`, as `tools/profile-canvas.mjs` does.
+
+Onboarding runs inside a project's own workspace. A setup link, **Connect another app…**, or **Project settings…** on an unconnected workspace sends the `library` op `prepare`. It resolves the app's workspace as any connection does, including the **Use saved** and **New workspace** choices, but adds no screens. Its reply sets `onboard` when that workspace has none of the app's routes, and the studio then opens onboarding there. Finishing sends `onboard`, which calls `WorkspaceEditor.onboard` for a first connection and `WorkspaceEditor.review` for a project that already holds the app's screens. **Review screens and devices…** opens the same dialog with the project's screens and devices chosen.
+
 `test:ui` and `verify` copy current tracked and untracked source into `.exact/verification/run-*/workspace`. They start private helper and fixture servers on OS-assigned ports, then substitute those origins only in the copied app and tests. Each run has separate build output. The copied generated launcher uses the pinned SDK and retains its Bun version check. Direct SDK commands, including `bun tools/run.mjs test web`, still use fixed ports and are not isolated. The preview tests create temporary copies under `.exact` and use separate ports. Tests that compile Contract require the SDK toolchain even when run through `bun run test`.
 
 Each verification run prints its artifact directory. `output.log` retains console output, `result.json` records the source HEAD, SDK revision, dirty state, command, private origins, and exit status, and `shots/` retains SDK audit captures and findings when available. Runs remove their copied source and builds and stop their owned servers and child processes, including on SIGINT or SIGTERM. Output is piped to retain logs, so SDK terminal colors and interactive progress may be absent. Logs and captures remain until you delete that run directory. A forced kill cannot run cleanup.
@@ -104,6 +108,9 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `studio/modules/web/number-fields.js` | Number-field arrow keys, scrubbing and math |
 | `tools/element-bridge.ts`, `tools/element-bridge-client.js` | Preview inspection and element navigation |
 | `tools/event-stream.ts`, `tools/shared-runtime.ts` | Shared connections and the pinned runtime adapter |
+| `tools/preview-states.ts` | Fixture-backed preview states and their SDK launch adapter |
+| `tools/app-states.ts` | Read an app's `preview-states.json` and shared test fixtures |
+| `studio/test-data.ts` | Onboarding's Test data model: shared data and each state's changes |
 | `studio/design-history.ts`, `studio/draft-review.ts` | Persistent timeline and draft review model |
 | `examples/ember/` | Interactive demo app |
 | `examples/waymark/` | Art-directed demo app: a game companion |
@@ -153,7 +160,49 @@ For browser timings, the pinned SDK's `suiteBrowser('chromium', {needs: ['perf']
 
 The decoration renderer in `studio/render.ts` caches the current serialized scene and bounded label widths per drawing context, and clears the widths after a font load. It measures labels at their fixed screen size and skips offscreen inactive decorations. Exact's canvas recorder still measures each `fillText` call on the page, so native `measureText` counts include draw replay work as well as label fitting.
 
-The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations reduced idle work without improving navigation timings, so previews retain their normal animation behavior.
+Frame intervals do not show texture cost. To see it, record a `disabled-by-default-memory-infra` trace, request a detailed memory dump (`Tracing.requestMemoryDump`), and sum the renderer's `cc/tile_memory` allocators about seven seconds after the camera rests, when the compositor has dropped pooled tiles. In a `cc` trace, `LayerTreeHostImpl::CalculateRenderPasses` reports `missing tiles` for each drawn frame, and `DidPrepareTiles` reports the tile budget (`hard_memory_limit_in_bytes`, 512 MB on desktop) and `did_oom_on_last_assign`. Measure after zooming in and back out as well as on a fresh load: a preview's texture scale depends on the zooms it has passed through.
+
+The pinned SDK starts a frame sampler on every development page (`host/web/frames.js`). Its `requestAnimationFrame` loop continues while an animation runs and calls `document.getAnimations()` on each frame, which forces a style pass, so an app with a looping animation kept every canvas preview's main thread working. The preview proxy adapts the served `frames-*.js` chunk (`quietFrameSampler` in `tools/shared-runtime.ts`): where `canvas-input-client.js` has set `__exactDesignCanvas`, the sampler's activity hook does nothing and the loop never starts. Chunk requests carry no `__ed_` parameters, so the page answers at run time. Full-screen Preview keeps its sampler, and a chunk that does not match the pinned shape is served unchanged. Check the adapter after each SDK upgrade.
+
+The canvas keeps separate preview layers. A shared transformed parent reduced Exact binding evaluations in an Ember experiment but increased rendering cost. Pausing preview animations at every zoom reduced idle work without improving navigation timings, and it changes what a readable preview shows, so previews keep their animations at normal zoom. Below the low-detail zoom (15%) the decision is narrower: looping animations are parked, because their motion is not visible at that size and one running animation makes the browser composite every frame. With nothing animating, the compositor reuses its tiles while the canvas is still. Animations that end by themselves are left to finish.
+
+These idle and zoom changes were measured against `063d905` on 2026-11-29: Ember previews in headless Chromium at 1280×800 and device scale 2, on an 8-core Mac at load averages of 2–6, six alternating trials for each cell. CPU is process CPU time as a percentage of one core, which a busy machine does not stretch the way wall-clock timings are. Each value is the median before → after.
+
+| Measure | 30 previews | 50 previews |
+| --- | --- | --- |
+| Idle at fit zoom, all processes | 105% → 15% | 177% → 24% |
+| Idle at fit zoom, renderer | 41% → 8% | 75% → 15% |
+| Idle at fit zoom, GPU process | 49% → 0.1% | 80% → 0.1% |
+| Idle at 100% with one preview in view, all processes | 64% → 48% | 79% → 64% |
+| Uploads at idle | 3.5 MB/s → 15 kB/s | 5.8 MB/s → 28 kB/s |
+| Time until the loading veil clears | 2.8 s → 2.5 s | 4.8 s → 3.4 s |
+| Longest frame while zooming across 15% | 67 ms → 17 ms | 83 ms → 17 ms |
+| Pan at fit zoom, frames over 20 ms of 240 | 0 → 0 | 7 → 2 |
+| Pan at fit zoom, all processes | 86% → 69% | 119% → 85% |
+| Memory at the end of a trial, all processes | 1.6 GB → 1.5 GB | 1.9 GB → 1.8 GB |
+
+What remains at idle is timer work: each preview checks `exact.plan` every 100ms (`design-preview-client.js`), runs its 400ms report tick, and posts a report every 1.2 seconds. With 50 previews that is about 600 timer callbacks and 44 requests a second. At 100% the preview in view also runs its own animations. A pan step still costs the main thread about as much as before, and memory did not change. Loading takes about 7 CPU-seconds across the browser's processes for 30 previews and 10 for 50 before the veil clears, down from 8 and 13.
+
+## Preview states
+
+A preview state opens a route against fixture data instead of the app's server: a named set of `answer fetch` responses plus values seeded into the app's store. [Use the studio](use-the-studio.md#preview-screens-with-fixture-data) describes `preview-states.json`.
+
+`tools/app-states.ts` finds the app's folder the way native previews do: among the bundled examples, `EXACT_DESIGN_APPS` and `EXACT_DESIGN_NATIVE_APPS`, it reads only the one whose `app.json` matches the project's `manifest.json`. It reads the shared fixtures of `fixtures` through the pinned compiler (`.exact-sdk/target/debug/contract test <file> --app <dir>`), taking the steps above the file's first `test` line, and caches them by modification time. `/discover` lists each state as a screen whose route ends in `__ed_state=<id>`, with `state` and the readable `path`, and passes the states to the project's bridge with `ElementBridge.setPreviewStates`. A bridge asked for a state it lacks, as after a helper restart, reads them again once. A plain route whose path a state opens is `covered`: setup and **Add all** skip it.
+
+The pinned SDK has no public way to open a page in a state ([diegoag64/exact#7](https://github.com/diegoag64/exact/issues/7)), so the bridge adapts the handshake its test driver uses:
+
+1. It redirects the frame to its route with `agent=1`, `storage=exact-design-<id>` and `failFetch=1`. The SDK keeps these on History entries and restores them on a dev-loop reload, so the state survives in-app navigation.
+2. It sends the fixture table to the dev server as `x-exact-faults` on that request, and removes the header from every other request.
+3. A script at the top of the page sets `__exactLaunchFaults`, gives the frame its own in-memory `localStorage` seeded under the store's development prefix, and settles the agent clock (`exact.agentSettled`) after load and after input. Frames of a project share an origin, so the shared `localStorage` never receives a state's session.
+4. The frame leaves the project's shared state (`tools/shared-state-client.js`): its data module runs in the frame, so its own fixtures answer it.
+
+Onboarding's **Test data** tab reviews the states without repeating the shared data. `readStates` also returns `testData`: the shared answers and store values, each answer with its source (`fixtures` for the test file, `shared` for the top level of `preview-states.json`), and for each state only what it declares itself, with `replaces` on an entry that takes a shared one's place and `removed` for the shared store values it drops. Bodies are cut to 160 characters. `/discover` sends the shared part once as `testData` and each state's part as `changes` on its screen (`discovered` in `tools/discovery-server.ts`). `studio/test-data.ts` turns the report into the lines the tab shows: shared data grouped by file and server, a blocked prefix worded as intended, and each state's changes. The `discover` source passes them to the Contract as `Discovery.shared` and `DiscoveredScreen.changes`. A helper started before the studio was built sends no `testData`; the tab then shows a notice to restart `bun run dev` instead of the lists (`SharedData.reported`).
+
+The test launchers register `tools/states-fixture`, a folder with only `app.json` and `preview-states.json`. The discovery fixture's `states` mode serves the matching manifest, so Contract tests and `verify` read real states through the helper.
+
+`tools/states-fixture/rakazo/` keeps the states used to preview Rakazo, with setup steps in its README. No test reads it. It is temporary until [diegoag64/exact#7](https://github.com/diegoag64/exact/issues/7) adds preview states to the SDK.
+
+Agent mode freezes animation clocks; settling moves them to rest, so transitions jump to their end instead of playing. A state frame stays invisible until its first settle, or 4 s, so a sheet never shows the screen below it first. Onboarding keeps the previously shown screen's frame loaded under the current one, so that screen stays in view while the next one settles. Streams without a fixture fail, and app timers do not fire. `studio/preview-states.test.ts` checks the table against the pinned SDK's `parseFaults`. Check the handshake after each SDK upgrade.
 
 ## Native iOS previews
 
@@ -278,7 +327,7 @@ Pan moves in one direction and back. Zoom sweeps from the fitted overview to 100
 | `--traces DIR` | none | Save each Chromium trace |
 | `--categories LIST` | none | Add trace categories, such as `disabled-by-default-viz.quads` |
 | `--preview-css NAME=CSS` | none | Inject CSS into every preview of variant `NAME`, to test an effect's cost |
-| `--reduce-effects NAME` | none | Turn on **Reduce preview effects** in variant `NAME` before measuring. Repeat for several variants. |
+| `--reduce-effects NAME` | none | Hide blur and animations with **Preview effects** in variant `NAME` before measuring. Repeat for several variants. |
 | `--zoom-levels LIST` | none | Also record idle and pan at each zoom, such as `0.25,0.5`, centred on the nearest preview. Each scenario reports how many previews were visible. |
 | `--keep` | off | Keep the temporary copies under `.exact` after the run |
 

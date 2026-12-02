@@ -12,17 +12,23 @@ EXACT_TOOL_PORT=5173 bun exact.mjs web --port 5174
 
 2. In the editor, click the project name above Screens and choose **Project settings…**.
 3. Enter a project name and `http://127.0.0.1:5174`, then click **Connect**.
-4. Click **+** beside Screens, choose a discovered route, and select its viewports.
+4. Set up the app in the onboarding that opens:
+	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
+	- **Test data** reviews what the preview states use. The left side lists each state with what it changes: an answer it replaces or adds, an address it blocks, or a store value it sets or starts without. A state with no changes shows **Shared data only**. The right side shows once what every state starts with: its store values, its answers grouped by server, and the addresses blocked on purpose, each with the file it comes from. Hover a line for the full address and response. The tab is read-only: edit the named file, then click **Refresh screens**.
+	- **Devices** chooses the devices every screen starts with, and their sizes. Without a `viewports` setting it starts with iPhone Pro Max at 440 × 956, which fits apps that need a phone wider than 400 points.
 
-Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.
+	While a screen's preview gets ready, the last one stays in view with a **Loading…** indicator, so a sheet or dialog never flashes the screen below it.
+5. Click **Add screens**. The canvas shows **Loading screens** while the new previews load, then shows them together. **Connect only** connects the app without adding screens, and the close button leaves it unconnected.
 
-For a connection that also adds the screens, open a setup link:
+Click **+** beside Screens later to add a discovered route with its viewports. Use **Add all** to add routes that are not already on the canvas. For a dynamic route, replace parameters with a real path, such as `/note/7`. Use **Refresh screens** after adding routes to your app.
+
+A setup link opens the same onboarding with the app and its choices filled in:
 
 ```text
 http://127.0.0.1:5173/?connect=http://127.0.0.1:5174&name=Ember&viewports=Core
 ```
 
-Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. To load fewer previews at first, add `show` with a comma-separated list of screen names or routes, such as `&show=Today,/welcome`. The link still adds every screen, but only the listed ones start visible; show the others from the Screens panel. A link opens its app's own workspace and adds the screens once per browser. Opening it again opens that workspace as you left it. If setup fails, start the app and click **Retry**.
+Replace the app URL and name with your own. Set `viewports` to a device preset or a set: `Core`, `Apple%20devices`, or `Every%20size`. A link opens its app's own workspace. The first time, or while that workspace has none of the app's screens, it opens onboarding; closing onboarding leaves the app unconnected, and opening the link again offers onboarding again. Once the workspace has the app's screens, the link opens it as you left it. To add every screen without onboarding, as scripts and tests do, add `&skip=1`. With `skip=1`, `show` takes a comma-separated list of screen names or routes that start visible, such as `&show=Today,/welcome`. The link still adds every screen, with the hidden ones placed below the visible ones; show the others from the Screens panel. If setup fails, start the app and click **Retry**.
 
 If a preview is blank, use `127.0.0.1` for the editor URL and restart the app with `EXACT_TOOL_PORT` matching the editor port. Keep the app server running.
 
@@ -31,8 +37,9 @@ If a preview is blank, use `127.0.0.1` for the editor URL and restart the app wi
 Each app you connect is a project with its own workspace: its screens, layout, camera, drafts and timeline. Projects never share a canvas.
 
 - Click the project name above Screens to open the project menu. Choose a project to switch to it. The project you leave keeps its camera and everything else.
-- **Connect another app…** opens a new app in its own workspace. A setup link for another app does the same.
+- **Connect another app…** opens a new app in its own workspace, starting with onboarding. A setup link for another app does the same.
 - **Project settings…** renames the shown project or changes its address. Entering the address of an app that already has a project opens that project instead.
+- **Review screens and devices…** opens onboarding again for the shown project. Its screens and devices start chosen. Check a screen to add it, clear one to remove it, and change the devices or their sizes, then click **Apply**. The changes are one undo step. Screens you drew, and routes onboarding doesn't list, stay as they are.
 - Each tab's address names its project (`/?project=…`). Open two tabs to work on two apps side by side; reloading a tab keeps its project. A tab opened without one shows the project you opened last.
 
 The studio identifies an app by its folder, which Exact's local editing server reports, not by its address. An app that restarts on another port keeps its project. If a different app answers at a project's address, the studio says so: the project's screens pause, editing is refused, and **Open** opens the running app in its own workspace. Click the refresh button in the notice to check again. A setup link or **Project settings** that points at an address where another app's project ran asks before opening the new app in a **New workspace**; × cancels and leaves everything as it was.
@@ -46,21 +53,81 @@ While another app answers at a project's address, its route list is not offered:
 
 When the app no longer lists a screen's route, the Screens panel marks that screen and the canvas shows why instead of the app's not-found page. Click **Remove** in the panel to delete those screens in one undo step, or add the route back to your app.
 
+### Preview screens with fixture data
+
+Some screens need a server to show anything: a signed-in session, a record with a known ID, or an empty list. Declare preview states to show those screens with fixture data instead of the app's server. Each state is a route with the answers its requests get and the values its store starts with.
+
+1. Add `preview-states.json` next to the app's `app.json`:
+
+	```json
+	{
+	  "fixtures": "app.test.contract",
+	  "store": {"session.token": "fixture-token"},
+	  "states": [
+	    {"id": "inbox", "name": "Inbox", "route": "/"},
+	    {"id": "signed-out", "name": "Sign in", "route": "/", "store": {"session.token": null}},
+	    {"id": "chat", "name": "Chat", "route": "/chat/7", "fetch": [
+	      {"prefix": "https://api.example.com/chats/7", "status": 200, "body": {"title": "Launch"}}
+	    ]}
+	  ]
+	}
+	```
+
+	- `fixtures` names a test file. Every state gets the `answer fetch` and `fail fetch` lines above its first test.
+	- `fetch` lists answers, at the top level for every state or inside a state for that state. Each answer has a URL `prefix`, a `status`, a `body` and optional `method` and `headers`. A text body is plain text, and any other value is JSON. `{"prefix": …, "fail": true}` blocks the prefix instead: its requests are refused, so the screen never reaches a real server there. A state's answer replaces a shared answer for the same prefix and method.
+	- `store` seeds the app's store, at the top level or inside a state. A state's value of `null` removes a shared value.
+	- Each state needs a unique `id` of lowercase letters, digits and dashes, a `name`, and a concrete `route`, such as `/chat/7`, not `/chat/:id`.
+
+2. Start the studio with the app's directory registered. The bundled examples are registered already:
+
+	```sh
+	EXACT_DESIGN_APPS=/path/to/app bun run dev
+	```
+
+	Separate several directories with `:`. The studio reads only registered directories whose `app.json` matches the connected app.
+
+3. Connect the app, or click **Refresh screens**. Each state appears under Available screens with its name and a **Fixtures** tag. A setup link and **Add all** add the states. Each route a state opens stays in the list to add by hand, without fixtures.
+
+A state opens in its own world. It has its own store, reset on reload, so the session it seeds never reaches the app's other previews. Animations finish at once instead of playing. Requests without an answer still go to the network, and a stream without an answer fails. If `preview-states.json` has a mistake, a notice above the screen list names it, and the app's routes still list. Edit the file and click **Refresh screens**, then reload a preview to apply changed answers.
+
 ## Arrange screens
 
 - Click a sidebar screen or viewport to pan to it without changing zoom.
 - Drag a frame title to move it. Hold Option or Alt to bypass snapping.
 - Drag the lower-right handle to resize a frame, or enter dimensions in the inspector.
 - Click **+** beside Viewport to add a linked size or device set.
-- Click **Tidy up** beside Screens to arrange one row per screen. For a workspace that fits one view, such as a demo screenshot, add `layout=collage` to the studio's address (`http://127.0.0.1:5173/?layout=collage`). Tidy up then packs the screens into columns and keeps each screen's viewports side by side. The option applies while it is in the address.
+- Click **Tidy up** beside Screens to arrange the canvas. Click the arrow beside it to choose a layout: **Single column** stacks one row per screen, and **Collage** packs those rows into columns so the workspace fits one view, such as for a demo screenshot. Choosing a layout tidies the canvas in it at once, and the arrow's menu marks the current one. Both layouts keep each screen's viewports side by side, use loaded content heights so frames never overlap, and place hidden screens below the visible ones. The studio remembers the layout for later tidies. Arranged rows follow content heights, including after reload, without adding undo steps. Moving a frame or changing its X or Y returns to free placement. One **Undo** restores the previous arrangement. The chosen layout stays selected.
+- To start a page in the collage, add `layout=collage` to the studio's address (`http://127.0.0.1:5173/?layout=collage`), for example on a setup link. The address selects the collage each time the page loads, until you choose a layout from the menu.
 - Click the zoom percentage to fit all screens.
 - Hover a screen or viewport in the sidebar and click its eye to hide it. A hidden screen hides all of its viewports. Hidden rows stay dimmed with a crossed-out eye; click it to show them again. Showing a viewport inside a hidden screen shows only that viewport.
 
 Linked viewports share screen content. To create independent content, duplicate the screen instead.
 
+### Devices
+
+Each workspace keeps its own size for each device. Click the device button beside **Tidy up** in the Screens panel, or choose **Devices…** in the studio menu:
+
+- Change a device's **W** or **H** to resize every viewport of that device at once. Screens you add later use the new size.
+- Choose a device under **Add to every screen** and click **Add** to give every screen a viewport of it. The canvas tidies so the rows don't overlap.
+- Click a device's trash button to remove its viewports from every screen. A screen that shows only that device keeps it.
+
+Each change is one **Undo** step. A viewport resized by hand in the inspector gets a custom size and leaves its device, so device changes pass it by. Choose a device in its inspector to rejoin.
+
+### Show one size
+
+To work on one size of your app, choose **Phone**, **Tablet** or **Desktop** under the Screens heading. The canvas and the Screens list then show only the viewports of that size. Choose **All** to see every size again. Previews you have already seen stay loaded while their size is filtered out, so switching between sizes is immediate. The control appears once the workspace has more than one kind of size.
+
+- Phone sizes are narrower than 600, tablet sizes run from 600 to 1199, and desktop sizes start at 1200. A custom size is sorted by its width.
+- In a tidied workspace, the matching screens line up left to right in the order of the Screens list and wrap into rows that fit the view. **All** returns them to the layout you chose for **Tidy up**. Frames you placed by hand stay where they are; click **Tidy up** to line them up.
+- A screen with no viewport of the chosen size stays in the list, dimmed. The eye buttons work as usual: showing a screen shows its viewports of the chosen size.
+- The choice is saved with the workspace. It is not an undo step, and undo leaves it alone.
+- Adding a viewport of another size, or resizing one out of the chosen range, returns to **All** so that frame stays visible. New screens keep the choice when they include a viewport of that size.
+
 For local previews, use **Auto** beside Height to expand frames to their rendered content. Enter a height to test a fixed device viewport. Modal routes keep the device height. Auto height does not load unrendered items in infinite feeds or virtualized lists.
 
-Use **Preview** to interact with the app. Local previews share supported app data and root state, while navigation and scroll remain separate for each frame.
+Connected Exact lists show a sample of the first five repeated rows on the canvas. Select a viewport and use **List preview** to choose 5, 10, 20, or **All loaded rows**. The choice is saved per viewport. Samples clip vertical row groups inside Exact lists; horizontal carousels, grids, and ordinary page content keep their layout. Rows outside the sample remain in the app's data. Sampling does not create fixtures or load missing rows.
+
+Use **Preview** to scroll and interact with the full app at the viewport's device height, without the canvas sample. Local previews share supported app data and root state, while navigation and scroll remain separate for each frame.
 
 ## Preview on the iOS Simulator
 
@@ -114,6 +181,12 @@ A running cloud iPhone uses your plan's simulator time. It stops when you click 
 3. Change its properties in the inspector. Press Enter or leave the field to preview a value.
 4. Click **Review** to inspect changes grouped by source file.
 5. Revert individual changes if needed, then click **Apply changes**.
+
+### Focus a nested group
+
+In a deep layout, focus one group of the Layers tree to see only what it holds. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. For an element without children, the menu focuses its parent group. The focused tree indents from the group, so nesting stays readable however deep the group sits.
+
+The path above the tree shows the layers icon (**All layers**), the parent group and the focused group. Click the back arrow or the parent to go up one level, the **…** to go up two, or the layers icon to see the whole tree again. Going up keeps the group you came from in view and focused. Hovering a layer or a path item outlines its element in the previews, and selecting works as usual. Selecting an element outside the focused group, on the canvas or with **Select parent**, widens the focus to the closest group that holds both, or shows all layers. If the focused group leaves the page, the tree focuses its nearest parent that remains, and returns to the group when it renders again. Finishing editing clears the focus.
 
 Property edits create a local draft. They do not write source until Apply. Drafts survive reloads and remain after **Done editing**. Use draft undo to undo an edit, or discard to restore the source values.
 
@@ -182,4 +255,4 @@ Use these shortcuts when a text field is not focused:
 - **Command or Control+Z** undoes.
 - **Command or Control+Shift+Z** redoes.
 
-Scroll to pan and pinch to zoom. Use the panel buttons to hide or restore the sidebar and inspector. Below 15% zoom, canvas previews omit backdrop blur to keep navigation smooth. Zoom in, or use full-screen Preview, to see it. On a slower machine or on battery, turn on **Reduce preview effects** (the lightning button beside the zoom controls). Canvas previews then omit backdrop blur at every zoom and skip CSS animations, showing each element at rest. Full-screen Preview always shows the real effects, and the setting is remembered.
+Scroll to pan and pinch to zoom. Use the panel buttons to hide or restore the sidebar and inspector. Below 15% zoom, canvas previews omit backdrop blur to keep navigation smooth. Zoom in, or use full-screen Preview, to see it. On a slower machine, on battery, or with many screens in view, open **Preview effects** (the lightning button beside the zoom controls) and hide **Blur**, **Animations**, or both. Hiding blur omits backdrop blur at every zoom, which makes panning and zooming lighter. Hiding animations skips CSS animations and shows each element at rest. The button is highlighted while either is hidden. Full-screen Preview always shows the real effects, and both settings are remembered.

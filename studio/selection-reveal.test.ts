@@ -31,7 +31,7 @@ test('offscreen layer selections pan the camera without scrolling or resizing th
     suite=await suiteBrowser();page=await suite.newPage({viewport:{width:1440,height:1000},colorScheme:'dark'});page.on('pageerror',(e:Error)=>errors.push(e.stack || e.message));
     await page.goto('http://127.0.0.1:'+editorPort,{waitUntil:'load'});
     await page.getByRole('button',{name:'Projects',exact:true}).click();await page.getByRole('menuitem',{name:'Project settings…',exact:true}).click();
-    await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Ember');await page.getByRole('textbox',{name:'Project URL',exact:true}).fill('http://127.0.0.1:'+appPort);await page.getByRole('button',{name:'Connect',exact:true}).click();
+    await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Ember');await page.getByRole('textbox',{name:'Project URL',exact:true}).fill('http://127.0.0.1:'+appPort);await page.getByRole('button',{name:'Connect',exact:true}).click();await page.getByRole('button',{name:'Connect only',exact:true}).click();
     await page.getByRole('button',{name:'Add screen',exact:true}).click();await page.getByRole('textbox',{name:'Screen name',exact:true}).fill('Library');await page.getByRole('textbox',{name:'Route',exact:true}).fill('/');await page.getByRole('button',{name:'Add screen',exact:true}).last().click();
     await page.getByRole('button',{name:'Add viewport',exact:true}).click();await page.getByRole('button',{name:'Add Tablet viewport',exact:true}).click();
     await page.getByRole('button',{name:'Edit app design',exact:true}).click();await page.getByRole('button',{name:'Finish editing app',exact:true}).waitFor();
@@ -54,28 +54,62 @@ test('offscreen layer selections pan the camera without scrolling or resizing th
       await zoomBy(target/await frameScale());
       await page.waitForFunction(target=>Math.abs(parseFloat(document.querySelector('#canvas-stage > [data-testid^="frame-"]').style.scale)-target)<0.0001,target);
     };
-    await probe('blur(4px)');
+    // Below 15% looping animations also wait at their current frame, and continue from it above 18%.
+    const loop=(expected:string)=>Promise.all(previewFrames.map(preview=>preview.waitForFunction(expected=>{
+      let el=document.getElementById('loop-probe');
+      if(!el){
+        const keyframes=document.createElement('style');keyframes.textContent='@keyframes probe-loop{to{opacity:.5}}@keyframes probe-once{to{margin-left:1px}}';document.head.append(keyframes);
+        el=document.createElement('div');el.id='loop-probe';el.style.animation='probe-loop 1s linear infinite,probe-once 600s linear';document.body.append(el);
+      }
+      // An animation that ends by itself keeps running, so an entry animation never stops at its first frame.
+      const [looping,once]=el.getAnimations();
+      return looping?.playState===expected&&once?.playState==='running';
+    },expected,{polling:50,timeout:3000})));
+    await probe('blur(4px)');await loop('running');
     // Multiplicative steps can overshoot 15%, depending on the fitted starting scale.
     await zoomTo(0.16);
-    await probe('blur(4px)');
+    await probe('blur(4px)');await loop('running');
     await zoomTo(0.14);
-    await probe('none');
+    await probe('none');await loop('paused');
+    // A pause applies with the preview's next frame, which an offscreen preview does not draw. From then on the value holds.
+    const held=()=>Promise.all(previewFrames.map(preview=>preview.evaluate(()=>document.getElementById('loop-probe')!.getAnimations()[0].pending?null:getComputedStyle(document.getElementById('loop-probe')!).opacity)));
+    await page.waitForTimeout(100);const parkedAt=await held();await page.waitForTimeout(150);const later=await held();
+    parkedAt.forEach((value,i)=>{if(value!==null)expect(later[i]).toBe(value);});
     await zoomTo(0.17);
-    await probe('none');
-    await zoomTo(0.19);await probe('blur(4px)');
-    await zoomTo(0.16);await probe('blur(4px)');
+    await probe('none');await loop('paused');
+    await zoomTo(0.19);await probe('blur(4px)');await loop('running');
+    await zoomTo(0.16);await probe('blur(4px)');await loop('running');
+    // A zoom gesture that crosses the threshold keeps its level until the zoom rests. Switching restyles a whole preview.
+    await zoomTo(0.2);await probe('blur(4px)');
+    await Promise.all(previewFrames.map(preview=>preview.evaluate(()=>{
+      (window as any).lowAt=null;
+      new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if((node as Element).localName==='style'&&node.textContent!.includes('backdrop-filter:none'))(window as any).lowAt??=Date.now();}).observe(document.head,{childList:true});
+    })));
+    const lastStep=await page.evaluate(async()=>{
+      const canvas=document.querySelector('[aria-label="Design canvas"]')!;let at=0;
+      for(let i=0;i<10;i++){at=Date.now();canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:(1-0.94)/0.005}));await new Promise(done=>setTimeout(done,40));}
+      return at;
+    });
+    expect(await frameScale()).toBeLessThan(0.14);
+    await probe('none');await loop('paused');
+    for(const preview of previewFrames)expect(await preview.evaluate(()=>(window as any).lowAt)).toBeGreaterThanOrEqual(lastStep+150);
+    await zoomTo(0.19);await probe('blur(4px)');await loop('running');
     await page.getByRole('button',{name:'Fit all screens',exact:true}).click();await probe('blur(4px)');
-    // Reduced preview effects drop blurs at every zoom and remove CSS animations.
+    // Preview effects hide blurs at every zoom and CSS animations, each on its own.
     const motion=(expected:string)=>Promise.all(previewFrames.map(preview=>preview.waitForFunction(expected=>{
       let el=document.getElementById('motion-probe');
       if(!el){el=document.createElement('div');el.id='motion-probe';el.style.animation='probe-spin 1s infinite';document.body.append(el);}
       return getComputedStyle(el).animationName===expected;
     },expected,{polling:50,timeout:3000})));
-    const reduce=page.getByRole('button',{name:'Reduce preview effects',exact:true});
-    await motion('probe-spin');expect(await reduce.getAttribute('aria-pressed')).toBe('false');
-    await reduce.click();expect(await reduce.getAttribute('aria-pressed')).toBe('true');
-    await probe('none');await motion('none');
-    await reduce.click();await probe('blur(4px)');await motion('probe-spin');
+    const effects=page.getByRole('button',{name:'Preview effects',exact:true}),choice=(id:string)=>page.getByTestId('effects-'+id);
+    await motion('probe-spin');await effects.click();await page.waitForSelector('#effects-menu:popover-open');
+    expect(await choice('blur-show').getAttribute('aria-pressed')).toBe('true');expect(await choice('animations-show').getAttribute('aria-pressed')).toBe('true');
+    await choice('blur-hide').click();expect(await choice('blur-hide').getAttribute('aria-pressed')).toBe('true');
+    await probe('none');await motion('probe-spin');
+    await choice('animations-hide').click();await probe('none');await motion('none');
+    await choice('blur-show').click();await probe('blur(4px)');await motion('none');
+    await choice('animations-show').click();await probe('blur(4px)');await motion('probe-spin');
+    await effects.click();await page.waitForFunction(()=>!document.getElementById('effects-menu').matches(':popover-open'));
     for(const preview of previewFrames)await preview.evaluate(()=>{document.getElementById('detail-probe')?.remove();document.getElementById('motion-probe')?.remove();});
     const assertHover=async(text:string)=>{
       for(const preview of previewFrames){

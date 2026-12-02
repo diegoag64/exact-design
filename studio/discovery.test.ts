@@ -4,7 +4,7 @@ import {readRoutes,startDiscoveryServer} from '../tools/discovery-server';
 
 test('Exact routes preserve order, omit notfound, deduplicate, and identify parameters',()=>{
   expect(parseRoutes({routes:[{name:'home',pattern:'/'},{name:'noteDetail',pattern:'/note/:id'},{name:'files',pattern:'/files/*path'},{name:'alias',pattern:'/'},{name:'notfound',pattern:'',notfound:true}]})).toEqual([
-    {name:'Home',route:'/',dynamic:false},{name:'Note Detail',route:'/note/:id',dynamic:true},{name:'Files',route:'/files/*path',dynamic:true}
+    {name:'Home',route:'/',dynamic:false,state:'',path:'/'},{name:'Note Detail',route:'/note/:id',dynamic:true,state:'',path:'/note/:id'},{name:'Files',route:'/files/*path',dynamic:true,state:'',path:'/files/*path'}
   ]);
   expect(hasRouteParameters('/notes/7')).toBe(false);
   expect(parseRoutes({routes:[]})).toEqual([]);
@@ -12,7 +12,7 @@ test('Exact routes preserve order, omit notfound, deduplicate, and identify para
 });
 test('reads a real manifest and reports missing, malformed and oversized responses',async()=>{
   const fixture=Bun.serve({port:0,hostname:'127.0.0.1',fetch:()=>Response.json({routes:[{name:'library',pattern:'/'}]})});
-  try { expect(await readRoutes(fixture.url.origin)).toEqual([{name:'Library',route:'/',dynamic:false}]); }
+  try { expect(await readRoutes(fixture.url.origin)).toEqual([{name:'Library',route:'/',dynamic:false,state:'',path:'/'}]); }
   finally {fixture.stop(true);}
   for(const response of [new Response('missing',{status:404}),new Response('<html>app</html>'),new Response('x'.repeat(1024*1024+1))]) {
     await expect(readRoutes('http://localhost:5174', (async()=>response) as typeof fetch)).rejects.toThrow();

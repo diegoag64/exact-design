@@ -34,7 +34,7 @@ test('two tabs on two apps keep separate workspaces while both are edited, and e
     const open=async(name:string,port:number)=>{
       const page=await context.newPage();
       page.on('pageerror',(e:Error)=>errors.push(e.message));
-      await page.goto(`http://127.0.0.1:${editorPort}/?connect=http://127.0.0.1:${port}&name=${name}&viewports=Phone`,{waitUntil:'load'});
+      await page.goto(`http://127.0.0.1:${editorPort}/?connect=http://127.0.0.1:${port}&name=${name}&viewports=Phone&skip=1`,{waitUntil:'load'});
       await page.waitForFunction((n:string)=>document.querySelector('[data-testid="document-name"]')?.textContent===n&&new URL(location.href).searchParams.has('project'),name,{timeout:20000});
       return page;
     };
