@@ -443,7 +443,8 @@ test('reopening an app’s link keeps the person’s layout and visibility, and 
   await call('edit',[a.project,'show',doc.groups[1].id,'',0,0,clock++]);
   const saved=d.files.get(projectFiles(a.project).workspace);
   await setup(call,a.project,'Tide','http://127.0.0.1:5194');
-  const again=await setup(call,a.project,'Lumen',url,'Home');
+  // A link this browser already applied reopens with `open`, which leaves layout and visibility alone.
+  const again=await setup(call,a.project,'Lumen',url,'Home','','open');
   expect(again.project).toBe(a.project);expect(again.fit).toBe(false);
   expect(d.files.get(projectFiles(a.project).workspace)).toBe(saved);
   // Tide now answers at Lumen's address: its routes may neither add nor remove Lumen's screens.
@@ -453,6 +454,12 @@ test('reopening an app’s link keeps the person’s layout and visibility, and 
     expect(refused.ok).toBe(false);expect(refused.error).toContain('isn’t confirmed');
   }
   expect(d.files.get(projectFiles(a.project).workspace)).toBe(saved);
+  // A link with a new `show` list sets which screens are visible again, as on a first setup.
+  helper.apps.set(url,lumen);
+  const other=await setup(call,a.project,'Lumen',url,'Activity');
+  expect(other.ok).toBe(true);
+  const shown=await call('document',[a.project,1]);
+  expect(shown.groups.map((g:any)=>[g.route,g.hidden])).toEqual([['/',true],['/activity',false]]);
 });
 
 test('a tab returning to a project another tab edited works from that edit, not its older copy',async()=>{

@@ -387,22 +387,21 @@ export class WorkspaceEditor {
     return this.document.screens.filter(s=>s.route).length;
   }
   /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
-   *  A non-empty `show` (screen names or routes) leaves only the matching added screens visible; with no match, visibility is unchanged. */
+   *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */
   setupProject(name: string, url: string, routes: NewScreen[], choice: string, show: string[] = [], identity = '') {
     const pristine=this.isPristine(),starter=this.document.screens[0]?.id,before=this.document;
     this.batch(()=>{
       if(this.document.project.url!==projectUrl(url)||(identity&&this.document.project.identity!==identity)) this.connectProject(name||this.document.project.name||'Project',url,identity);
       const have=new Set(this.document.screens.map(s=>s.route)),missing=routes.filter(r=>!hasRouteParameters(r.route)&&!have.has(screenRoute(r.route)));
-      const existing=new Set(this.document.screens.map(s=>s.id));
-      // `show` sets the visibility of the screens this setup adds; screens already in the library keep the person's choice.
-      const added=(s:Screen)=>!!s.route&&!existing.has(s.id);
+      // `show` only sets which of the project's screens are visible, to see a few at once: the setup still adds every
+      // screen, and the person can show or hide any of them afterwards.
       const wanted=new Set(show.map(entry=>entry.trim().toLowerCase()).filter(Boolean)),listed=(s:{name:string;route:string})=>wanted.has(s.name.toLowerCase())||wanted.has(s.route);
-      const filtering=wanted.size>0&&missing.some(r=>listed({name:r.name.trim(),route:screenRoute(r.route)}));
+      const filtering=wanted.size>0&&[...this.document.screens,...missing.map(r=>({name:r.name.trim(),route:screenRoute(r.route)}))].some(s=>s.route&&listed(s));
       if(missing.length) {this.addScreens(missing,choice,true,filtering?row=>!listed(row):undefined);this.change(d=>{d.arranged=true;});}
       if(pristine&&missing.length) this.change(d=>{d.views=d.views.filter(v=>v.screenId!==starter);d.screens=d.screens.filter(s=>s.id!==starter);});
-      if(wanted.size&&this.document.screens.some(s=>added(s)&&listed(s))) this.change(d=>{
+      if(wanted.size&&this.document.screens.some(s=>s.route&&listed(s))) this.change(d=>{
         for(const s of d.screens) {
-          if(!added(s)) continue;
+          if(!s.route) continue;
           if(!listed(s)) {s.hidden=true;continue;}
           delete s.hidden;
           if(d.views.every(v=>v.screenId!==s.id||v.hidden)) for(const v of d.views) if(v.screenId===s.id) delete v.hidden;

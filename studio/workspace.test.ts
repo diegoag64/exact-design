@@ -280,16 +280,18 @@ test('project setup lays the screens it hides below the visible ones, and the ti
   const collage=tidied(e);expect(collage.overlap).toBe(false);expect(collage.columns).toBeGreaterThan(1);
   e.undo();expect(e.isPristine()).toBe(true);
 });
-test('a second setup link keeps the screens already in the workspace as they are',()=>{
+test('a second setup link that only changes visibility settles its reorder into the same undo step',()=>{
   const e=new WorkspaceEditor();
   const routes=[{name:'Today',route:'/'},{name:'Welcome',route:'/welcome'},{name:'Diary',route:'/diary'},{name:'Profile',route:'/profile'}];
   e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core');
-  const document=JSON.stringify(e.document),depth=e.past.length;
-  // Every screen exists, so this setup adds nothing, and `show` applies only to the screens a setup adds.
+  const views=JSON.stringify(e.document.views),depth=e.past.length;
+  // Every screen exists, so this setup adds nothing: it only hides all but a later screen.
   e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core',['/profile']);
-  expect(e.past.length).toBe(depth);
-  expect(JSON.stringify(e.document)).toBe(document);
-  expect(e.arrange(true)).toBe(false);expect(e.past.length).toBe(depth);
+  expect(e.past.length).toBe(depth+1);
+  for(const collage of [false,true]){expect(e.arrange(true,collage)).toBe(collage);expect(e.past.length).toBe(depth+1);}
+  const profile=tidied(e).rows.find(r=>e.document.screens.find(s=>s.id===r[0].screenId)!.route==='/profile')!;
+  expect(profile[0].y).toBe(Math.min(...e.document.views.map(v=>v.y)));
+  e.undo();expect(e.document.screens.every(s=>!s.hidden)).toBe(true);expect(JSON.stringify(e.document.views)).toBe(views);
 });
 test('project setup with a show list adds every route but leaves only the listed screens visible, in one undo step',()=>{
   const e=new WorkspaceEditor();
@@ -297,18 +299,15 @@ test('project setup with a show list adds every route but leaves only the listed
   expect(e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core',['today',' /welcome ',''])).toBe(4);
   expect(e.document.screens.filter(s=>!s.hidden).map(s=>s.name)).toEqual(['Today','Welcome']);
   expect(e.shownFrames.length).toBe(6);expect(e.isShown(e.active)).toBe(true);expect(e.past.length).toBe(1);
-  // Running it again keeps the person's visibility for screens already in the library; the list applies to new screens.
+  // Running it again with a new list re-applies visibility to existing screens, including a screen whose viewports were all hidden.
   for(const v of e.document.views.filter(v=>v.screenId===e.document.screens[2].id)) v.hidden=true;
-  e.setHidden(e.document.screens[0].id,true);
-  const before=JSON.stringify(e.document),steps=e.past.length;
   e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core',['Diary']);
-  expect(JSON.stringify(e.document)).toBe(before);expect(e.past.length).toBe(steps);
-  e.setupProject('Ember','http://127.0.0.1:5174',[...routes,{name:'Notes',route:'/notes'},{name:'Help',route:'/help'}],'Core',['Notes']);
-  expect(e.document.screens.filter(s=>!s.hidden).map(s=>s.name)).toEqual(['Welcome','Notes']);
+  expect(e.document.screens.filter(s=>!s.hidden).map(s=>s.name)).toEqual(['Diary']);
+  expect(e.shownFrames.length).toBe(3);expect(e.isShown(e.active)).toBe(true);
   // A list that matches nothing leaves visibility alone, so the canvas never starts empty.
-  e.setupProject('Ember','http://127.0.0.1:5174',[...routes,{name:'Notes',route:'/notes'},{name:'Help',route:'/help'},{name:'More',route:'/more'}],'Core',['Nope']);
-  expect(e.document.screens.find(s=>s.name==='More')?.hidden).toBeUndefined();
-  e.undo();e.undo();e.undo();e.undo();expect(e.isPristine()).toBe(true);
+  e.setupProject('Ember','http://127.0.0.1:5174',routes,'Core',['Nope']);
+  expect(e.shownFrames.length).toBe(3);
+  e.undo();e.undo();expect(e.isPristine()).toBe(true);
 });
 
 test('hiding screens and viewports removes them from the canvas, hit testing and snapping, and undoes',()=>{
