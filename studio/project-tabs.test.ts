@@ -23,12 +23,12 @@ test('two tabs on two apps keep separate workspaces while both are edited, and e
   const editorPort=freePort(),ports=[freePort(),freePort()],children:any[]=[];
   const start=async(dir:string,name:string,port:number)=>{
     const launcher=resolve(temp,name+'.mjs');await writeFile(launcher,`import {run} from ${JSON.stringify(resolve(root,'.exact-sdk/scripts/app-cli.mjs'))};process.exit(await run({dir:${JSON.stringify(dir)},name:${JSON.stringify(name)},exact2:${JSON.stringify(resolve(root,'.exact-sdk'))},args:['web','--port','${port}']}));`);
-    children.push(Bun.spawn([process.execPath,launcher],{cwd:root,env:{...process.env,PATH:resolve(homedir(),'.cargo/bin')+':'+process.env.PATH,EXACT_FEEDBACK:'0',EXACT_TOOL_PORT:String(editorPort)},stdout:Bun.file(resolve(temp,name+'.log')),stderr:Bun.file(resolve(temp,name+'-errors.log'))}));
-    const end=Date.now()+40000;for(;;){try{if((await fetch('http://127.0.0.1:'+port)).ok)return;}catch{}if(Date.now()>end)throw new Error(name+' did not start: '+await Bun.file(resolve(temp,name+'-errors.log')).text());await new Promise(r=>setTimeout(r,100));}
+    const child=Bun.spawn([process.execPath,launcher],{cwd:root,env:{...process.env,PATH:resolve(homedir(),'.cargo/bin')+':'+process.env.PATH,EXACT_FEEDBACK:'0',EXACT_TOOL_PORT:String(editorPort)},stdout:Bun.file(resolve(temp,name+'.log')),stderr:Bun.file(resolve(temp,name+'-errors.log'))});children.push(child);
+    const end=Date.now()+40000;for(;;){try{if((await fetch('http://127.0.0.1:'+port)).ok)return child;}catch{}if(Date.now()>end)throw new Error(name+' did not start: '+await Bun.file(resolve(temp,name+'-errors.log')).text());await new Promise(r=>setTimeout(r,100));}
   };
   let suite:any;const errors:string[]=[];
   try{
-    await Promise.all([start(editor,'tabs-editor',editorPort),start(apps[0],'tabs-alpha',ports[0]),start(apps[1],'tabs-beta',ports[1])]);
+    const [,server]=await Promise.all([start(editor,'tabs-editor',editorPort),start(apps[0],'tabs-alpha',ports[0]),start(apps[1],'tabs-beta',ports[1])]);
     suite=await suiteBrowser();
     const context=await suite.newContext({viewport:{width:1440,height:1000}});
     const open=async(name:string,port:number)=>{
@@ -79,6 +79,40 @@ test('two tabs on two apps keep separate workspaces while both are edited, and e
     expect(await alpha.evaluate(()=>document.activeElement?.textContent)).toContain('Beta');
     await alpha.keyboard.press('Escape');
     await alpha.waitForFunction(()=>!document.querySelector('#project-menu:popover-open')&&document.activeElement?.getAttribute('aria-label')==='Projects');
+    // Switching back to a project this page already showed keeps its screens veiled until they have loaded again: the
+    // preview pages are held here, so readiness left over from the last visit would lift the veil over blank frames.
+    const notice=alpha.locator('[data-testid="connection-message"]');
+    // A leaving veil fades while the next one enters, so there can be two for a moment.
+    const veiled=()=>alpha.evaluate(()=>!!document.querySelector('[data-testid="canvas-loading"]'));
+    const unveiled=(timeout=10000)=>alpha.waitForFunction(()=>!document.querySelector('[data-testid="canvas-loading"]'),undefined,{timeout});
+    await unveiled();
+    let release=()=>{},held=0,gate=Promise.resolve();
+    const hold=()=>{held=0;gate=new Promise<void>(r=>{release=r;});};
+    await alpha.route((url:URL)=>url.searchParams.get('__ed_canvas')==='1',async(route:any)=>{held++;await gate;await route.continue().catch(()=>{});});
+    hold();await switchTo(alpha,'Beta');
+    await alpha.waitForFunction(()=>/^0 of [1-9]/.test(document.querySelector('[data-testid="canvas-loading-progress"]')?.textContent??''));
+    await alpha.waitForTimeout(1200);
+    expect(held).toBeGreaterThan(0);expect(await veiled()).toBe(true);
+    release();await unveiled(10000);
+    expect(await notice.count()).toBe(0);
+    // Alpha's server stops. Switching to it shows one notice and loads no previews.
+    server.kill('SIGTERM');await server.exited;
+    await switchTo(alpha,'Alpha');
+    await notice.waitFor();
+    expect(await notice.textContent()).toContain('Alpha’s app server isn’t running at 127.0.0.1:'+ports[0]);
+    await unveiled(3000);
+    expect(await alpha.locator('[data-testid^="waiting-"]').count()).toBeGreaterThan(0);
+    expect(await alpha.locator('iframe').count()).toBe(0);
+    // Switching there and straight back leaves no notice behind from the check of the other project.
+    await switchTo(alpha,'Beta');await switchTo(alpha,'Alpha');await switchTo(alpha,'Beta');
+    await unveiled(10000);await alpha.waitForTimeout(500);
+    expect(await notice.count()).toBe(0);expect(await alpha.locator('iframe').count()).toBeGreaterThan(0);
+    // Once the server starts again, the screens load by themselves, under the veil.
+    await switchTo(alpha,'Alpha');await notice.waitFor();await unveiled();
+    hold();await start(apps[0],'tabs-alpha-again',ports[0]);
+    await alpha.waitForFunction(()=>!!document.querySelector('[data-testid="canvas-loading"]'),undefined,{timeout:15000});release();
+    await unveiled(10000);
+    expect(await notice.count()).toBe(0);expect(await alpha.locator('iframe').count()).toBeGreaterThan(0);
     expect(errors).toEqual([]);
   }finally{await suite?.close();for(const child of children){child.kill('SIGTERM');await child.exited;}helper.stop(true);stopElementBridges();await rm(temp,{recursive:true,force:true});}
 },180000);

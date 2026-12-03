@@ -36,13 +36,13 @@ If a preview is blank, use `127.0.0.1` for the editor URL and restart the app wi
 
 Each app you connect is a project with its own workspace: its screens, layout, camera, drafts and timeline. Projects never share a canvas.
 
-- Click the project name above Screens to open the project menu. Choose a project to switch to it. The project you leave keeps its camera and everything else.
+- Click the project name above Screens to open the project menu. Choose a project to switch to it. The project you leave keeps its camera and everything else. The canvas shows **Loading screens** while the project's previews load, then shows them together.
 - **Connect another app…** opens a new app in its own workspace, starting with onboarding. A setup link for another app does the same.
 - **Project settings…** renames the shown project or changes its address. Entering the address of an app that already has a project opens that project instead.
 - **Review screens and devices…** opens onboarding again for the shown project. Its screens and devices start chosen. Check a screen to add it, clear one to remove it, and change the devices or their sizes, then click **Apply**. The changes are one undo step. Screens you drew, and routes onboarding doesn't list, stay as they are.
 - Each tab's address names its project (`/?project=…`). Open two tabs to work on two apps side by side; reloading a tab keeps its project. A tab opened without one shows the project you opened last.
 
-The studio identifies an app by its folder, which Exact's local editing server reports, not by its address. An app that restarts on another port keeps its project. If a different app answers at a project's address, the studio says so: the project's screens pause, editing is refused, and **Open** opens the running app in its own workspace. Click the refresh button in the notice to check again. A setup link or **Project settings** that points at an address where another app's project ran asks before opening the new app in a **New workspace**; × cancels and leaves everything as it was.
+The studio identifies an app by its folder, which Exact's local editing server reports, not by its address. An app that restarts on another port keeps its project. If a different app answers at a project's address, the studio says so: the project's screens pause, editing is refused, and **Open** opens the running app in its own workspace. Click the refresh button in the notice to check again. If nothing answers at a project's address, the notice says its app server isn't running and each screen waits instead of showing an error page. The studio checks again every few seconds, and the screens load once you start the app. A setup link or **Project settings** that points at an address where another app's project ran asks before opening the new app in a **New workspace**; × cancels and leaves everything as it was.
 
 Two cases need your choice before the studio ties an app to saved work:
 
@@ -115,7 +115,7 @@ Each change is one **Undo** step. A viewport resized by hand in the inspector ge
 
 ### Show one size
 
-To work on one size of your app, choose **Phone**, **Tablet** or **Desktop** under the Screens heading. The canvas and the Screens list then show only the viewports of that size. Choose **All** to see every size again. Previews you have already seen stay loaded while their size is filtered out, so switching between sizes is immediate. The control appears once the workspace has more than one kind of size.
+To work on one size of your app, choose **Phone**, **Tablet** or **Desktop** under the Screens heading. The canvas and the Screens list then show only the viewports of that size. The canvas moves to fit them all, and keeps them in view while their previews load, until you move the canvas or make an edit. Choose **All** to see every size again. Previews you have already seen stay loaded while their size is filtered out, so switching between sizes is immediate. The control appears once the workspace has more than one kind of size.
 
 - Phone sizes are narrower than 600, tablet sizes run from 600 to 1199, and desktop sizes start at 1200. A custom size is sorted by its width.
 - In a tidied workspace, the matching screens line up left to right in the order of the Screens list and wrap into rows that fit the view. **All** returns them to the layout you chose for **Tidy up**. Frames you placed by hand stay where they are; click **Tidy up** to line them up.

@@ -38,6 +38,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Switching projects shows **Loading screens** while the project's previews load, then shows them together, as when the page opens. A project with no previews to load opens at once.
 - Apps are identified by their folder, read from Exact's local editing API, not by their address. An app that moves to another port keeps its workspace. When a different app answers at a project's address, the project's screens pause, editing is refused, and the running app can open in its own workspace. Work saved before identities were checked, or an address that cannot be verified, waits for you to confirm or start a new workspace before an app is tied to it.
 
 - Saved data moves from one workspace per studio into one folder per project. On first launch, `design.json`, `design-drafts.json` and `design-history.json` migrate into projects with their screens, layout, selection, drafts and timeline; the original files are left unchanged.
@@ -55,6 +56,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Switching between **Phone**, **Tablet** and **Desktop** keeps every screen of the chosen size in view. Screens that grew as their previews loaded could end up outside the canvas, most often after switching twice in a row. The canvas now pans and zooms smoothly to the new size.
+- Opening a project whose app server isn't running no longer fills the canvas with error pages. The studio checks the project's address when you switch to it, pauses its screens, and says the app server isn't running, with a button to check again. It checks again every few seconds by itself, and the screens load under **Loading screens** once the app starts.
 - Opening a setup link for another app no longer adds its screens to the current app's workspace, and reopening the first app's link no longer leaves the other app's screens as "Not Found" frames.
 - Two studio tabs on different projects no longer overwrite each other's workspace, drafts or timeline.
 
