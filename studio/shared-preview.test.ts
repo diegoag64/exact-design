@@ -23,7 +23,8 @@ test('real Exact previews share controls and data while routes, widths, and scro
   try{
     const end=Date.now()+20000;
     for(;;){try{if((await fetch('http://127.0.0.1:'+port)).ok)break;}catch{}if(Date.now()>end)throw new Error('Exact fixture did not start.');await new Promise(r=>setTimeout(r,100));}
-    bridge=new ElementBridge('http://127.0.0.1:'+port);suite=await suiteBrowser();page=await suite.newPage();page.on('pageerror',(e:Error)=>errors.push(e.message));
+    // Keep every preview in view: Chromium stops animation frames in an off-screen cross-origin frame, and a click there never sees its target settle.
+    bridge=new ElementBridge('http://127.0.0.1:'+port);suite=await suiteBrowser();page=await suite.newPage({viewport:{width:2700,height:1800}});page.on('pageerror',(e:Error)=>errors.push(e.message));
     await page.goto(host.url.href,{waitUntil:'load'});
     let frames=[0,1,2].map(i=>page.frame({name:'view-'+i}));
     const count=async(n:number,targets=frames)=>Promise.all(targets.map(f=>f.waitForFunction(n=>Number(document.body.innerText.match(/(?:^|\n)(\d+) notes?(?:\n|$)/)?.[1])===n,n,{polling:50,timeout:10000})));
@@ -60,7 +61,8 @@ test('real Exact previews share controls and data while routes, widths, and scro
     await Promise.all([frames[1].waitForNavigation({waitUntil:'load'}),frames[1].evaluate(()=>location.reload())]);await count(1);
     await frames[2].getByRole('textbox',{name:'Search notes'}).fill('');await count(7);
     const widths=await Promise.all(frames.slice(0,3).map(f=>f.evaluate(()=>innerWidth)));expect(widths).toEqual([390,768,1440]);
-    const scroller=await frames[0].evaluate(()=>{const el=[...document.querySelectorAll('*')].find(el=>el.scrollHeight>el.clientHeight+100&&getComputedStyle(el).overflowY==='auto');if(!el)return false;el.scrollTop=100;return el.scrollTop>0;});
+    // The note list scrolls in an `overflow: auto` element or, on current SDKs, the document.
+    const scroller=await frames[0].evaluate(()=>{const page=document.scrollingElement!;const el=[...document.querySelectorAll('*')].find(el=>el.scrollHeight>el.clientHeight+100&&getComputedStyle(el).overflowY==='auto')??(page.scrollHeight>page.clientHeight+100?page:null);if(!el)return false;el.scrollTop=100;return el.scrollTop>0;});
     expect(scroller).toBe(true);expect(await frames[1].evaluate(()=>[...document.querySelectorAll('*')].every(el=>el.scrollTop===0))).toBe(true);
     await page.locator('iframe[name="view-0"]').evaluate(el=>el.remove());frames=frames.slice(1);
     await create(frames[1],'Still connected');await count(8);
