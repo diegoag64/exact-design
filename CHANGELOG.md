@@ -43,6 +43,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Saved data moves from one workspace per studio into one folder per project. On first launch, `design.json`, `design-drafts.json` and `design-history.json` migrate into projects with their screens, layout, selection, drafts and timeline; the original files are left unchanged.
 - A setup link for an app without a workspace, or whose workspace has none of its screens, opens onboarding instead of adding every screen at once. Add `&skip=1` to keep the instant setup, as scripts and tests do.
 - Pin the Exact SDK to `d9179742` from the `diegoag64/exact` fork. Load previews from its hashed entry and `mount-*` runtime chunks, and read source maps from the preview's build generation.
+- Upgrade the pinned Exact SDK from `d9179742` to `14b9d39e`, which merges the latest `expo/exact` main into the fork. It includes the upstream fix for [expo/exact#2968](https://github.com/expo/exact/issues/2968), so the studio's development build stays near 6 s instead of the 20 s an intermediate upstream revision took.
 
 - Compress Waymark artwork to WebP at its original dimensions, with lossless ornaments and transparency. Art regeneration includes the compression step.
 
