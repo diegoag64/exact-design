@@ -87,7 +87,7 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 
 ## Agent skills
 
-[exact-retro](../.agents/skills/exact-retro/SKILL.md) turns a development thread into feedback notes for the Exact team. Run it with `$exact-retro` in Codex or `/exact-retro` in Claude Code. Notes stay in the app's `.exact/diary/` until you approve sending them.
+[exact-retro](../.agents/skills/exact-retro/SKILL.md) writes feedback notes for the Exact team from current or past threads. The root launchers turn off Exact's feedback reminders, so run it when a thread is worth reporting: `$exact-retro` in Codex or `/exact-retro` in Claude Code. Drafts stay in the app's `.exact/diary/drafts/` until you approve sending them.
 
 Repository skills live in `.agents/skills/`. Claude Code finds them through symlinks in `.claude/skills/`.
 
