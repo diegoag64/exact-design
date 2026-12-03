@@ -20,7 +20,8 @@ const store=new ProjectStore();
 const designSessions=new Map<string,{key:string;bucket:string;origin:string}>();
 const designViews=new Map<string,any>();
 /** The latest identity check of each project's address on this page. */
-const checks=new Map<string,{url:string;app:LiveApp}>();
+const checks=new Map<string,{url:string;app:LiveApp;asked:number}>();
+let checksAsked=0;
 let status = ''; let resizing = false;
 export const DISCOVERY_API = 'http://127.0.0.1:5175';
 export const grants = `fs.read app:/data/projects.json\nfs.write app:/data/projects.json\nfs.read app:/data/projects\nfs.write app:/data/projects\nfs.read app:/data/design.json\nfs.read app:/data/design-drafts.json\nfs.read app:/data/design-history.json\nnet.fetch ${DISCOVERY_API}`;
@@ -28,15 +29,22 @@ let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];erro
 const previewBridges=new Map<string,string>();
 // Frame ids reach the helper scoped to this page and project, so two studio pages showing view-1, or two projects
 // in one page, never share a frame's readiness, size or editing state. The scope comes from the page's start time;
-// the studio only ever sees plain view ids.
+// the studio only ever sees plain view ids. Each time the page shows a project again its frames get new ids
+// (`<page>~<project>~<visit>~<view>`), so readiness the helper holds from the last visit never reveals frames that are
+// still loading.
 let pageScope='';
 const setScope=(since:number)=>{if(!pageScope&&since>0)pageScope='p'+Math.round(since*1000).toString(36);};
-const scoped=(key:string,id:string)=>pageScope?`${pageScope}~${key}~${id}`:`${key}~${id}`;
+const visits=new Map<string,number>();
+let shownKey='';
+const showing=(key:string)=>{if(key!==shownKey){shownKey=key;visits.set(key,(visits.get(key)??0)+1);}};
+const scoped=(key:string,id:string)=>{const visit=visits.get(key),scope=visit?`${key}~${visit}`:key;return pageScope?`${pageScope}~${scope}~${id}`:`${scope}~${id}`;};
 const scopeParts=(id:string)=>{
   const prefix=pageScope?pageScope+'~':'';
   if(typeof id!=='string'||!id.startsWith(prefix))return {key:'',id};
   const rest=id.slice(prefix.length),at=rest.indexOf('~');
-  return at>0&&validKey(rest.slice(0,at))?{key:rest.slice(0,at),id:rest.slice(at+1)}:{key:'',id};
+  if(at<=0||!validKey(rest.slice(0,at)))return {key:'',id};
+  const view=rest.slice(at+1),visit=/^\d+~/.exec(view);
+  return {key:rest.slice(0,at),id:visit?view.slice(visit[0].length):view};
 };
 const unscoped=(id:string)=>scopeParts(id).id;
 async function discoverProject(owner:string,revision:number) {
@@ -93,9 +101,11 @@ const snapshot = (ws:ProjectWorkspace) => {
   const drawnKey=(id:string)=>`${ws.key}~${id}`;
   for(const key of drawn)if(key.startsWith(ws.key+'~')&&!editor.isFiltered(key.slice(ws.key.length+1)))drawn.delete(key);
   for(const view of shown)drawn.add(drawnKey(view.id));
-  const linked=connection(ws),blocked=linked.state==='mismatch';
+  const linked=connection(ws),blocked=linked.state==='mismatch',offline=linked.state==='offline';
   // A different app answers at this project's address: its screens show no preview rather than another app's pages.
   const screens = new Map(document.screens.map(screen => [screen.id, {...screen, source:blocked&&screen.route?'':screenSource(screen,document.project)}]));
+  // Nothing answers there: its screens keep their addresses but load no preview, rather than one error page per frame.
+  const preview=(screen:{source:string;route:string},id:string,height:number,auto:boolean,canvas:boolean,listRows=5)=>offline&&screen.route?'':framePreview(ws.key,screen.source,id,height,auto,canvas,listRows);
   const targets = editor.selected === editor.active ? snapTargets(editor.frame, shown) : {x: [], y: []};
   const camera=ws.persistence.camera;
   return {
@@ -118,16 +128,16 @@ const snapshot = (ws:ProjectWorkspace) => {
     name: document.name,
     // Screens the native preview drawer can capture: each connected screen with a route, keyed by screen id.
     nativeScreens:document.project.url&&!blocked?JSON.stringify({project:document.project.url,screens:document.screens.filter(s=>s.route).map(s=>({id:s.id,route:s.route}))}):'',
-    previewRequests:JSON.stringify(document.views.flatMap(v=>{const screen=screens.get(v.screenId)!;return screen.source&&editor.isShown(v.id)?[{id:scoped(ws.key,v.id),url:screen.source,width:v.width,height:v.height,listRows:v.listRows??5,auto:localPreview(screen.source)&&v.heightMode!=='fixed'}]:[];})),
+    previewRequests:JSON.stringify(document.views.flatMap(v=>{const screen=screens.get(v.screenId)!;return screen.source&&!(offline&&screen.route)&&editor.isShown(v.id)?[{id:scoped(ws.key,v.id),url:screen.source,width:v.width,height:v.height,listRows:v.listRows??5,auto:localPreview(screen.source)&&v.heightMode!=='fixed'}]:[];})),
     layers: editor.source||(blocked&&editor.screen.route) ? [] : editor.layers,
     views: frames.map(view => {
       const screen = screens.get(view.screenId)!;
-      const previewSource=framePreview(ws.key,screen.source,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true,view.listRows??5);
+      const previewSource=preview(screen,view.id,document.views.find(v=>v.id===view.id)!.height,view.heightMode!=='fixed',true,view.listRows??5);
       const {heightMode,hidden:_,listRows,...geometry}=view;
       return {...geometry,listRows:String(listRows??5),canAutoHeight:localPreview(screen.source),autoHeight:localPreview(screen.source)&&view.heightMode!=='fixed', source: screen.source, route: screen.route, previewSource, layers: screen.source||screen.route ? [] : screen.layers, screenName: screen.name, hidden: !editor.isShown(view.id), parked: drawn.has(drawnKey(view.id))&&editor.isFiltered(view.id)};
     }),
     previewHeight:editor.view.height,
-    previewSource:framePreview(ws.key,screens.get(editor.screen.id)!.source,'preview-'+editor.active,editor.view.height,false,false),
+    previewSource:preview(screens.get(editor.screen.id)!,'preview-'+editor.active,editor.view.height,false,false),
     active: editor.active, screenId: editor.screen.id, source: screens.get(editor.screen.id)!.source,
     frameSelected: editor.selected === editor.active,
     width: editor.view.width, height: editor.frame.height, screenName: editor.screen.name,
@@ -330,7 +340,9 @@ const sources: Sources = {
     try{
       const ws=await project(storage,key);
       if(ws.editor.document.project.url!==url)return none;
-      checks.set(ws.key,{url,app:await identify(url)});
+      const asked=++checksAsked,app=await identify(url),prior=checks.get(ws.key);
+      // A slower check asked earlier never replaces a later one, as when switching away and back quickly.
+      if(!prior||prior.url!==url||prior.asked<asked)checks.set(ws.key,{url,app,asked});
       return {key:ws.key,url,...connection(ws)};
     }catch(e){if((e as {code?:string}).code==='bake')throw e;return none;}
   },
@@ -424,6 +436,7 @@ const sources: Sources = {
     setScope(since);
     const ws=await project(storage,key);
     await store.sync(storage.fs);
+    showing(ws.key);
     return snapshot(ws);
   },
   edit: async ([key, op, id, value, x, y,timestamp], _store, storage) => {

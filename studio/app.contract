@@ -1013,6 +1013,9 @@ component Studio
       if editing
         finishEditing()
       send cameraSaved = camera(doc.projectKey, px, py, zoom, key)
+      // The other project's screens load under the veil, as on page load, after a fresh check of its address.
+      startBoot()
+      connectionRevision = connectionRevision + 1
       addingViewport = false
       tidyWhenReady = false
       fitWhenReady = false
@@ -1059,13 +1062,21 @@ component Studio
   // Editing writes source and the route list shapes the screens, so both wait until the app at the address is this
   // project's.
   derive libraryBlocked = linkState == "mismatch" or linkState == "confirm" or linkState == "unconfirmed"
-  derive editBlocked = doc.route != "" and libraryBlocked
+  // Nothing answers at the address: the app's server is not running. Its screens wait rather than each showing an error.
+  derive appOffline = linkState == "offline"
+  derive editBlocked = doc.route != "" and (libraryBlocked or appOffline)
   action recheckConnection
     connectionRevision = connectionRevision + 1
   action refreshConnection
+    // The app's server came back: its screens load under the veil, so they appear together.
+    if doc.connectionState == "offline" and linkState != "offline" and doc.previewRequests == "[]"
+      startBoot()
     refresh doc
   task connectionShown when linkState != doc.connectionState and not pending(doc) and not pending(linked)
     after(1, refreshConnection)
+  // While the app's server is down, ask again every few seconds, so its screens load once it starts.
+  task connectionRetry when appOffline and not pending(linked) key=connectionRevision
+    after(5000, recheckConnection)
   action confirmApp
     send libraryChanged = library(doc.projectKey, "adopt", "", "", "", "", "", time.epochAtZero + performanceNow())
   action openLiveApp(decision: string)
@@ -1222,8 +1233,7 @@ component Studio
     // The canvas veils again while the chosen screens load, as it does when the page opens, so they appear together. A
     // review keeps the canvas as it is and its layout untouched.
     if not onboardReview
-      booting = true
-      bootSeen = -1
+      startBoot()
       startTidy()
     send libraryChanged = library(doc.projectKey, "onboard", onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), "", time.epochAtZero + performanceNow())
   // Devices: the sizes every screen of this workspace uses, changed in one place.
@@ -1343,14 +1353,18 @@ component Studio
   // fitted. Its indicator fades in after a short delay, so a fast load shows only a blank canvas. It leaves the moment
   // every visible preview has reported, at once when there is none to wait for, and on a click or Edit app. A preview
   // can fail to report (an app error, a stopped app server), so it also leaves after 4 seconds without progress, or 15 in all.
-  // Finishing onboarding raises it again for the screens just added.
+  // It waits for the check of the project's address, so an app whose server is down shows its notice, not error pages.
+  // Finishing onboarding, switching projects and an app's server coming back raise it again.
   state booting = true
   state bootSeen = -1
   derive setupPending = setupUrl != "" and setupError == "" and not setupDismissed
   derive still = viewport.prefersReducedMotion
+  action startBoot
+    booting = true
+    bootSeen = -1
   action finishBoot
     booting = false
-  task bootReady when booting and not pending(doc) and not pending(libraryChanged) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
+  task bootReady when booting and not pending(doc) and (linkProject == "" or linkProject == doc.projectKey) and not pending(linked) and linkState == doc.connectionState and not pending(libraryChanged) and not setupPending and not setupRunning and previews.ready and previews.requests == doc.previewRequests and not pending(renderedScene)
     after(1, finishBoot)
   action trackBoot
     bootSeen = previews.loaded
@@ -1427,6 +1441,7 @@ component Studio
           if r.project != "" and (r.project != linkProject or fromLink)
             // The request opened its app's own workspace: this tab shows it now, and the one it left keeps its camera.
             if r.project != doc.projectKey
+              startBoot()
               if editing
                 finishEditing()
               send cameraSaved = camera(doc.projectKey, px, py, zoom, "")
@@ -1886,7 +1901,10 @@ component Studio
                   column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom)}px ${round((hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     // A route the app no longer serves, or a project whose address another app answers, shows why instead of
                     // that app's not-found page.
-                    if v.route != "" and (missingRoutes.includes(v.route) or linkState == "mismatch")
+                    // While the app's server is down, frames stay empty: the connection notice says so once for all of them.
+                    if v.route != "" and appOffline
+                      column position="absolute" inset=0 box-sizing="border-box" background-color="surface.panel" border="1px dashed line.strong" aria-hidden=true testId=`waiting-${v.id}`
+                    else if v.route != "" and (missingRoutes.includes(v.route) or linkState == "mismatch")
                       column position="absolute" inset=0 align-items="center" justify-content="center" gap=12 padding=32 box-sizing="border-box" background-color="surface.panel" border="1px dashed line.strong" color="ink.secondary" text-align="center" testId=`unavailable-${v.id}`
                         Icon(name="circle-alert", size=28, angle=0)
                         text (linkState == "mismatch" ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${v.route} route`) font-size="1.25rem" font-weight=600 color="ink.primary"
@@ -2072,13 +2090,13 @@ component Studio
                       button press=decide("adopt") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 data-tip=`Use ${projectEntryName(doc.projects, choiceKey)} · Its screens, drafts and timeline belong to this app from now on` testId="choice-adopt"
                         text "Use saved"
                     SmallButton(icon="x", label="Cancel", hint="Cancel · Keep everything as it is", selected=false, disabled=false, testId="choice-dismiss", press=dismissChoice)
-                // The app at this project's address is another one, or cannot be confirmed: its screens stay paused and
-                // editing waits, so nothing of one app reaches another.
-                if choiceOp == "" and not setupRunning and setupError == "" and (linkState == "mismatch" or linkState == "confirm" or linkState == "unconfirmed")
+                // The app at this project's address is another one, cannot be confirmed, or is not running: its screens stay
+                // paused and editing waits, so nothing of one app reaches another.
+                if choiceOp == "" and not setupRunning and setupError == "" and (linkState == "mismatch" or linkState == "confirm" or linkState == "unconfirmed" or appOffline)
                   row class=FloatingBar position="absolute" bottom=108 left="50%" translate="-50% 0" width=560 max-width="calc(100% - 32px)" box-sizing="border-box" min-height=36 padding="6px 4px 6px 12px" gap=8 z-index=2 role="status" testId="connection-notice"
-                    column color=(linkState == "mismatch" ? "ink.danger" : "ink.secondary") flex-shrink=0
-                      Icon(name=(linkState == "mismatch" ? "circle-alert" : "info"), size=14, angle=0)
-                    text (linkState == "mismatch" ? `A different app${doc.liveName == "" ? "" : ` (${doc.liveName})`} is running at ${hostOf(doc.projectUrl)}. ${doc.projectName}’s screens are paused.` : linkState == "confirm" ? `Is ${doc.liveName == "" ? "the app" : doc.liveName} at ${hostOf(doc.projectUrl)} the app for ${doc.projectName}? Confirm before editing.` : `Can’t confirm that ${doc.projectName} is running at ${hostOf(doc.projectUrl)}. Editing is paused.`) font="type.body" color="ink.primary" flex=1 min-width=0 testId="connection-message"
+                    column color=(linkState == "mismatch" or appOffline ? "ink.danger" : "ink.secondary") flex-shrink=0
+                      Icon(name=(linkState == "mismatch" or appOffline ? "circle-alert" : "info"), size=14, angle=0)
+                    text (appOffline ? `${doc.projectName}’s app server isn’t running at ${hostOf(doc.projectUrl)}. Start it, and its screens load here.` : linkState == "mismatch" ? `A different app${doc.liveName == "" ? "" : ` (${doc.liveName})`} is running at ${hostOf(doc.projectUrl)}. ${doc.projectName}’s screens are paused.` : linkState == "confirm" ? `Is ${doc.liveName == "" ? "the app" : doc.liveName} at ${hostOf(doc.projectUrl)} the app for ${doc.projectName}? Confirm before editing.` : `Can’t confirm that ${doc.projectName} is running at ${hostOf(doc.projectUrl)}. Editing is paused.`) font="type.body" color="ink.primary" flex=1 min-width=0 testId="connection-message"
                     if linkState == "mismatch"
                       button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 data-tip="Open the running app in its own workspace · This project stays as it is" testId="open-live-app"
                         text (doc.liveName == "" ? "Open that app" : `Open ${doc.liveName}`)
@@ -2087,7 +2105,7 @@ component Studio
                         text "Open separately"
                       button press=confirmApp disabled=pending(libraryChanged) class=PrimaryButton height=26 padding="0 10px" flex-shrink=0 data-tip="Use this app · Its screens, drafts and timeline belong to it from now on" testId="confirm-app"
                         text "Confirm"
-                    IconButton(icon="refresh-cw", label="Check again", hint="Check again · Ask the app which one it is", shortcut="", selected=false, disabled=pending(linked), testId="recheck-connection", press=recheckConnection)
+                    IconButton(icon="refresh-cw", label="Check again", hint=(appOffline ? "Check again · See whether the app’s server is running" : "Check again · Ask the app which one it is"), shortcut="", selected=false, disabled=pending(linked), testId="recheck-connection", press=recheckConnection)
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" bottom=16 left="50%" translate="-50% 0" z-index=2
                   ToolbarButton(icon="mouse-pointer-2", label="Select", hint="Select (V) · Select and move screens and layers", shortcut="v", selected=not hand, disabled=false, testId="select-tool", press=selectTool)
                   ToolbarButton(icon="hand", label="Pan", hint="Pan (H) · Drag to move around the canvas · Hold Space to pan from any tool", shortcut="h", selected=hand, disabled=false, testId="hand-tool", press=handTool)
@@ -2125,7 +2143,7 @@ component Studio
                             Icon(name="check", size=14, angle=0)
                             text "Done" font="type.caption" font-weight=500
                         else
-                          button press=toggleEditing disabled=(designWriting or editBlocked) class=SecondaryButton height=24 padding="0 8px" aria-label="Edit app design" data-tip=(editBlocked ? "Edit app design · Paused until this project’s app is confirmed at its address" : "Edit app design · Select and edit elements in this app") testId="edit-app"
+                          button press=toggleEditing disabled=(designWriting or editBlocked) class=SecondaryButton height=24 padding="0 8px" aria-label="Edit app design" data-tip=(editBlocked ? (appOffline ? "Edit app design · Paused until this project’s app server is running" : "Edit app design · Paused until this project’s app is confirmed at its address") : "Edit app design · Select and edit elements in this app") testId="edit-app"
                             Icon(name="mouse-pointer-2", size=14, angle=0)
                             text "Edit app" font="type.caption" font-weight=500
                     if designError != ""
@@ -2567,10 +2585,10 @@ component Studio
                   IconButton(icon="x", label="Close preview", hint="Close preview", shortcut="", selected=false, disabled=editing, testId="close-preview", press=togglePreview)
                 scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu"
                   column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen"
-                    if doc.route != "" and (missingRoutes.includes(doc.route) or linkState == "mismatch")
+                    if doc.route != "" and (missingRoutes.includes(doc.route) or linkState == "mismatch" or appOffline)
                       column position="absolute" inset=0 align-items="center" justify-content="center" gap=12 padding=32 box-sizing="border-box" background-color="surface.panel" color="ink.secondary" text-align="center" testId="preview-unavailable"
                         Icon(name="circle-alert", size=28, angle=0)
-                        text (linkState == "mismatch" ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem" font-weight=600 color="ink.primary"
+                        text (linkState == "mismatch" or appOffline ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem" font-weight=600 color="ink.primary"
                     else
                       ScreenView(source=doc.previewSource, layers=doc.layers, prefix="preview", selected="", dx=0, dy=0, resizing=false, activate=previewClick)
         if entry.name == "project" or entry.name == "addScreen"

@@ -1744,6 +1744,96 @@ test "another app at a project's address opens separately and pauses the first"
   expect state linkState == "mismatch"
   expect tree has "connection-notice"
 
+test "switching to a workspace whose app server is down says so, and switching veils the screens while they load"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Alpha&viewports=Phone&skip=1"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  reload
+  clock data
+  clock +600 real
+  clock data
+  expect state linkState == "ok"
+  expect tree missing "canvas-loading"
+  // Alpha keeps its screens at an address where nothing answers.
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  type "project-url" "http://127.0.0.1:9"
+  tap "save-project"
+  clock data
+  tap "choice-adopt"
+  clock data
+  clock settle
+  expect state doc.projectUrl == "http://127.0.0.1:9"
+  expect state linkState == "offline"
+  expect state doc.previewRequests == "[]"
+  // Another app, connected without screens: an empty workspace.
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/beta","name":"Beta"}
+  tap "project-connection"
+  tap "menu-new-project"
+  clock settle
+  type "project-name" "Beta"
+  type "project-url" "http://127.0.0.1:5176"
+  tap "save-project"
+  clock data
+  clock settle
+  tap "onboarding-connect-only"
+  clock data
+  clock settle
+  expect state doc.projectName == "Beta"
+  expect state doc.projects.length == 2
+  // Switching to the app that is down shows one notice and no previews, and no veil once its address is checked.
+  tap "project-connection"
+  tap "project-0"
+  clock data
+  clock +600 real
+  clock data
+  expect state doc.projectName == "Alpha"
+  expect state linkState == "offline"
+  expect state doc.previewRequests == "[]"
+  expect state doc.views.0.route == "/"
+  expect state doc.views.0.previewSource == ""
+  expect tree missing "canvas-loading"
+  expect tree has "connection-notice"
+  expect text "connection-message" == "Alpha’s app server isn’t running at 127.0.0.1:9. Start it, and its screens load here."
+  tap "recheck-connection"
+  clock data
+  expect state linkState == "offline"
+  // An empty workspace drops the veil as soon as it loads.
+  tap "project-connection"
+  tap "project-1"
+  clock data
+  clock settle
+  expect state doc.projectName == "Beta"
+  expect state linkState == "ok"
+  expect tree missing "canvas-loading"
+  expect tree missing "connection-notice"
+  tap "add-screen"
+  clock settle
+  type "new-screen-name" "Settings"
+  type "new-screen-route" "/settings"
+  tap "create-screen"
+  clock data
+  clock settle
+  tap "project-connection"
+  tap "project-0"
+  clock data
+  clock +600 real
+  clock data
+  // Back on an app that is running, its screens load under the veil and appear together.
+  tap "project-connection"
+  tap "project-1"
+  expect state booting == true
+  expect tree has "canvas-loading"
+  clock data
+  clock +600 real
+  clock data
+  expect state doc.projectName == "Beta"
+  expect state doc.previewRequests != "[]"
+  expect state booting == false
+  expect tree missing "canvas-loading"
+  expect tree missing "connection-notice"
+
 test "screens whose routes the app dropped are flagged and can be removed"
   size 1440x900
   at "/?connect=http://127.0.0.1:5176&name=Alpha&viewports=Phone&skip=1"
