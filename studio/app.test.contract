@@ -1373,6 +1373,55 @@ test "the size filter shows one device kind on the canvas and in the screens lis
   expect tree has "frame-view-2"
   expect tree has "frame-view-3"
 
+test "choosing a size moves the camera smoothly to all of its screens"
+  size 1440x900
+  tap "view-view-1"
+  clock data
+  clock +300
+  tap "add-viewport"
+  tap "variant-phone"
+  clock data
+  clock +2100
+  tap "filter-phone"
+  clock data
+  clock +40
+  expect state panning == true
+  expect state sizeFit == true
+  clock +320
+  expect state panning == false
+  expect state cameraX == state px
+  expect state cameraZoom == state zoom
+  expect state sizeFit == true
+  // Moving the camera ends the following.
+  tap "canvas" wheel 100 50
+  expect state sizeFit == false
+  tap "filter-all"
+  clock data
+  clock +400
+  expect state sizeFit == true
+  // So does hiding a screen.
+  tap "visibility-view-1"
+  clock data
+  expect state sizeFit == false
+
+test "choosing a size moves the camera at once under reduced motion"
+  size 1440x900
+  prefer prefers-reduced-motion reduce
+  tap "view-view-1"
+  clock data
+  tap "add-viewport"
+  tap "variant-phone"
+  clock data
+  clock +2100
+  tap "canvas" wheel 100 50
+  tap "filter-phone"
+  clock data
+  clock +2
+  expect state panning == false
+  expect state sizeFit == true
+  expect state cameraZoom == state zoom
+  expect state sizeFitted == state sizeBounds
+
 test "the size filter appears with a second device kind and ends when a new size falls outside it"
   size 1440x900
   expect tree missing "size-filter"

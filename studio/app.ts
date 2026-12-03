@@ -475,7 +475,7 @@ const sources: Sources = {
     const settled=op==='arrange'&&id.endsWith('settle');
     if(saved)try{await logWorkspace(ws,storage,before,op,settled?'All screens':target,timestamp,settled?'Tidy up as previews load':'');}catch{status='Could not save the timeline. Your workspace is saved.';}
     if(op==='save'&&saved&&!status)status='Saved';
-    return reply(ws,['screen','duplicate','variant','variants','filter','device-add','device-remove'].includes(op)||(op==='arrange'&&!id.endsWith('settle'))||(op==='property'&&['source','route'].includes(id)),'',{project:ws.key});
+    return reply(ws,['screen','duplicate','variant','variants','device-add','device-remove'].includes(op)||(op==='arrange'&&!id.endsWith('settle'))||(op==='property'&&['source','route'].includes(id)),'',{project:ws.key});
   },
 };
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native);

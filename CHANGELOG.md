@@ -56,6 +56,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Switching between **Phone**, **Tablet** and **Desktop** keeps every screen of the chosen size in view. Screens that grew as their previews loaded could end up outside the canvas, most often after switching twice in a row. The canvas now pans and zooms smoothly to the new size.
 - Opening a project whose app server isn't running no longer fills the canvas with error pages. The studio checks the project's address when you switch to it, pauses its screens, and says the app server isn't running, with a button to check again. It checks again every few seconds by itself, and the screens load under **Loading screens** once the app starts.
 - Opening a setup link for another app no longer adds its screens to the current app's workspace, and reopening the first app's link no longer leaves the other app's screens as "Not Found" frames.
 - Two studio tabs on different projects no longer overwrite each other's workspace, drafts or timeline.

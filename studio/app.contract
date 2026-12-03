@@ -38,6 +38,7 @@ fn projectLocation(key: string, collage: bool): string = collage ? `/?project=${
 // An app's address without its scheme, as the project menu and notices show it.
 fn projectEntryName(projects: ProjectEntry[], key: string): string = match first(projects.filter(p => p.key == key)) { case some(p) => `“${p.name}”`, case none => "the saved workspace" }
 fn hostOf(url: string): string = url.replaceAll("http://", "").replaceAll("https://", "")
+fn fitScale(width: number, height: number, roomX: number, roomY: number): number = min(1, max(0.01, min(roomX / max(1, width), roomY / max(1, height))))
 fn panEase(t: number): number = 1 - (1 - t) * (1 - t) * (1 - t)
 fn layerKind(kind: string): string = kind == "text" or kind == "span" ? "Text" : kind == "button" ? "Button" : kind == "row" ? "Row" : kind == "column" ? "Column" : kind == "scroll" ? "Scroll" : kind == "grid" ? "Grid" : kind == "image" or kind == "img" ? "Image" : kind == "screen" or kind == "main" ? "Screen" : kind == "input" ? "Input" : kind == "rectangle" ? "Rectangle" : "Container"
 fn isSpacing(property: string): bool = property.startsWith("padding") or property.startsWith("margin") or property == "gap" or property.endsWith("-gap")
@@ -784,6 +785,7 @@ component Studio
   derive appCanUndo = match designChanged { case some(r) => r.canUndo, case none => false }
   state designError = ""
   action startEditing
+    sizeFit = false
     booting = false
     hand = false
     collapsedElements = [""]
@@ -1245,8 +1247,10 @@ component Studio
     deviceToAdd = ""
     nav = go(nav, path("devices"))
   action deviceWidth(name: string, height: number, value: string)
+    sizeFit = false
     send changed = edit(doc.projectKey, "device-size", name, `${value}x${height}`, 0, 0, time.epochAtZero + performanceNow())
   action deviceHeight(name: string, width: number, value: string)
+    sizeFit = false
     send changed = edit(doc.projectKey, "device-size", name, `${width}x${value}`, 0, 0, time.epochAtZero + performanceNow())
   action chooseDeviceToAdd(value: string)
     deviceToAdd = value
@@ -1295,6 +1299,7 @@ component Studio
     if on or hoveredRow == id
       hoveredRow = on ? id : ""
   action setVisibility(id: string, hidden: bool)
+    sizeFit = false
     send changed = edit(doc.projectKey, (hidden ? "hide" : "show"), id, "", 0, 0, time.epochAtZero + performanceNow())
   action openView(id: string, hidden: bool, x: number, y: number, w: number, h: number)
     if hidden
@@ -1315,6 +1320,30 @@ component Studio
     resetView()
   task fitLoaded when fitWhenReady and fittedSignature != previews.signature and previews.ready and previews.requests == doc.previewRequests and not pending(doc) and not pending(renderedScene)
     after(1, fitLoadedScreens)
+  // Choosing a size moves the camera to show all of its screens, and keeps them in view while their previews load and
+  // change height. It ends after 20 seconds, when the person moves the camera or edits, or when another change fits the view.
+  state sizeFit = false
+  state sizeRun = 0
+  state sizeFitted = ""
+  derive sizeBounds = `${scene.minX} ${scene.minY} ${scene.maxX} ${scene.maxY}`
+  action chooseSize(kind: string)
+    if not editing
+      fitWhenReady = false
+      tidyFit = false
+      sizeFit = true
+      sizeRun = sizeRun + 1
+      sizeFitted = ""
+      command("filter", kind)
+  action finishSizeFit
+    sizeFit = false
+  task stopSizeFit when sizeFit key=sizeRun
+    after(20000, finishSizeFit)
+  action fitSize
+    sizeFitted = sizeBounds
+    let z = fitScale(scene.maxX - scene.minX, scene.maxY - scene.minY, fitRoomX, fitRoomY)
+    glideTo(48 - scene.minX * z, 64 - scene.minY * z, z)
+  task followSize when sizeFit and sizeFitted != sizeBounds and cameraProject == doc.projectKey and not pending(changed) and not pending(doc) and not pending(renderedScene)
+    after(1, fitSize)
   // After a bulk add, enable row layout and keep the camera fitted during initial loading.
   // The workspace continues to place arranged rows from measured heights after this window ends.
   state tidyWhenReady = false
@@ -1481,9 +1510,11 @@ component Studio
   state panFromX = 0
   state panFromY = 0
   state panStarted = 0
+  state panFromZoom = 1
   state panProgress = 1
   derive cameraX = panning ? panFromX + (px - panFromX) * panEase(panProgress) : px
   derive cameraY = panning ? panFromY + (py - panFromY) * panEase(panProgress) : py
+  derive cameraZoom = panning ? panFromZoom + (zoom - panFromZoom) * panEase(panProgress) : zoom
   derive canvasWidth = viewport.width - (leftOpen and viewport.width >= 1000 ? screensWidth() : 0) - (rightOpen and viewport.width >= 700 ? inspectorWidth() : 0)
   derive canvasCenterX = ((leftOpen and viewport.width < 1000 ? screensWidth() : 0) + canvasWidth - (rightOpen and viewport.width < 700 ? inspectorWidth() : 0)) / 2
   action advancePan
@@ -1493,12 +1524,28 @@ component Studio
       panning = false
   task panFrames when panning
     every(16, advancePan)
-  action cancelPan
+  action freezePan
     let x = cameraX
     let y = cameraY
+    let z = cameraZoom
     panning = false
     px = x
     py = y
+    zoom = z
+  action cancelPan
+    freezePan()
+    sizeFit = false
+  // Move the camera smoothly from where it is now, or at once under reduced motion.
+  action glideTo(x: number, y: number, z: number)
+    panFromX = cameraX
+    panFromY = cameraY
+    panFromZoom = cameraZoom
+    px = x
+    py = y
+    zoom = z
+    panStarted = performanceNow()
+    panProgress = 0
+    panning = not viewport.prefersReducedMotion and (magnitude(x - cameraX) > 0.5 or magnitude(y - cameraY) > 0.5 or magnitude(z - cameraZoom) > 0.0001)
   state dragging = false
   state hand = false
   state sx = 0
@@ -1513,7 +1560,10 @@ component Studio
   derive dragX = snapping ? snappedDelta(scene.snapX, scene.frameX, dx, zoom) : dx
   derive dragY = snapping ? snappedDelta(scene.snapY, scene.frameY, dy, zoom) : dy
   action toggleLeft
-    cancelPan()
+    // A size's screens stay followed, and a move this interrupts starts again.
+    let fitted = panning ? "" : sizeFitted
+    freezePan()
+    sizeFitted = fitted
     leftPanel = leftOpen ? "closed" : "open"
     if viewport.width >= 1000
       px = cameraX + (leftOpen ? screensWidth() : -screensWidth())
@@ -1521,11 +1571,16 @@ component Studio
       if not leftOpen and viewport.width < 700
         rightPanel = "closed"
   action toggleRight
-    cancelPan()
+    // A size's screens stay followed, and a move this interrupts starts again.
+    let fitted = panning ? "" : sizeFitted
+    freezePan()
+    sizeFitted = fitted
     rightPanel = rightOpen ? "closed" : "open"
     if not rightOpen and viewport.width < 700
       leftPanel = "closed"
   action command(op: string, key: string)
+    if op != "filter" and op != "arrange"
+      sizeFit = false
     if op == "undo" or op == "redo"
       tidyWhenReady = false
     if editing and op == "undo"
@@ -1534,6 +1589,7 @@ component Studio
       if not editing or op == "save"
         send changed = edit(doc.projectKey, op, key, "", 0, 0, time.epochAtZero + performanceNow())
   action prop(key: string, value: string)
+    sizeFit = false
     if key == "x" or key == "y"
       tidyWhenReady = false
     send changed = edit(doc.projectKey, "property", key, value, 0, 0, time.epochAtZero + performanceNow())
@@ -1549,7 +1605,7 @@ component Studio
       dx = 0
       dy = 0
       if not hand
-        send changed = edit(doc.projectKey, "hit", "", `${zoom}`, (e.offsetX - cameraX) / zoom, (e.offsetY - cameraY) / zoom, time.epochAtZero + performanceNow())
+        send changed = edit(doc.projectKey, "hit", "", `${cameraZoom}`, (e.offsetX - cameraX) / cameraZoom, (e.offsetY - cameraY) / cameraZoom, time.epochAtZero + performanceNow())
   action move(e: PointerEvent)
     if dragging
       // Moving a frame ends settling, so a late tidy never pulls it back.
@@ -1574,8 +1630,8 @@ component Studio
     tidyFit = false
     preventDefault()
     if e.ctrlKey or e.metaKey
-      let z = min(3, max(0.01, zoom * (1 - e.deltaY * 0.005)))
-      let old = zoom
+      let z = min(3, max(0.01, cameraZoom * (1 - e.deltaY * 0.005)))
+      let old = cameraZoom
       zoom = z
       px = e.offsetX - (e.offsetX - cameraX) * z / old
       py = e.offsetY - (e.offsetY - cameraY) * z / old
@@ -1600,14 +1656,15 @@ component Studio
       screenTheme = value
   action zoomIn
     cancelPan()
-    zoom = min(3, zoom + 0.1)
+    zoom = min(3, cameraZoom + 0.1)
   action zoomOut
     cancelPan()
-    zoom = max(0.01, zoom - 0.1)
+    zoom = max(0.01, cameraZoom - 0.1)
+  derive fitRoomX = canvasWidth - 96
+  derive fitRoomY = viewport.height - 220 - (timelineOpen ? (historySelected == "" ? 96 : 240) : 0)
   action fitBounds(x: number, y: number, right: number, bottom: number)
     cancelPan()
-    let available = viewport.width - ((leftOpen and viewport.width >= 1000 ? screensWidth() : 0) + (rightOpen and viewport.width >= 700 ? inspectorWidth() : 0)) - 96
-    let z = min(1, max(0.01, min(available / max(1, right - x), (viewport.height - 220 - (timelineOpen ? (historySelected == "" ? 96 : 240) : 0)) / max(1, bottom - y))))
+    let z = fitScale(right - x, bottom - y, fitRoomX, fitRoomY)
     zoom = z
     px = 48 - x * z
     py = 64 - y * z
@@ -1627,7 +1684,7 @@ component Studio
   action canvasMenu(e: PointerEvent)
     menuLayer = ""
     if not editing
-      send changed = edit(doc.projectKey, "hit", "", `${zoom}`, (e.offsetX - cameraX) / zoom, (e.offsetY - cameraY) / zoom, time.epochAtZero + performanceNow())
+      send changed = edit(doc.projectKey, "hit", "", `${cameraZoom}`, (e.offsetX - cameraX) / cameraZoom, (e.offsetY - cameraY) / cameraZoom, time.epochAtZero + performanceNow())
   action resetView
     fitBounds(scene.minX, scene.minY, scene.maxX, scene.maxY)
   action afterEdit
@@ -1641,19 +1698,10 @@ component Studio
         hand = hand
   action focusView(id: string, x: number, y: number, w: number, h: number)
     fitWhenReady = false
+    sizeFit = false
     addingViewport = false
     send changed = edit(doc.projectKey, "select", id, "", 0, 0, time.epochAtZero + performanceNow())
-    let fromX = cameraX
-    let fromY = cameraY
-    panFromX = fromX
-    panFromY = fromY
-    let targetX = canvasCenterX - (x + w / 2) * zoom
-    let targetY = 64 - y * zoom
-    px = targetX
-    py = targetY
-    panStarted = performanceNow()
-    panProgress = 0
-    panning = not viewport.prefersReducedMotion and (magnitude(targetX - fromX) > 0.5 or magnitude(targetY - fromY) > 0.5)
+    glideTo(canvasCenterX - (x + w / 2) * zoom, 64 - y * zoom, zoom)
   action focusScreen(id: string)
     match first(scene.groups.filter(g => g.id == id))
       case some(group)
@@ -1846,7 +1894,7 @@ component Studio
                     if scene.filter != "" or scene.filters.filter(f => f.kind != "" and f.count > 0).length > 1
                       row class=Segmented role="group" aria-label="Sizes shown" flex-shrink=0 margin="0 12px 8px 16px" testId="size-filter"
                         for f in scene.filters key=f.kind
-                          button press=command("filter", f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
+                          button press=chooseSize(f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
                             text (f.kind == "" ? "All" : f.kind == "phone" ? "Phone" : f.kind == "tablet" ? "Tablet" : "Desktop")
                     if missingRoutes.length > 0
                       row margin="0 8px 8px" padding="6px 6px 6px 10px" gap=8 align-items="center" border-radius="radius.control" background-color="surface.notice" testId="missing-routes"
@@ -1898,7 +1946,7 @@ component Studio
                 for v in scene.views.filter(v => not v.hidden or v.parked) key=v.id
                   // A live app paints its own page; paper behind it would show at its edges. Each frame sits on whole pixels: a
                   // preview from another origin is composited apart and snapped on its own, so a fractional corner leaves a seam.
-                  column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * zoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * zoom)}px ${round((hand ? cameraY + dy * zoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * zoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=zoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
+                  column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * cameraZoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * cameraZoom)}px ${round((hand ? cameraY + dy * cameraZoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * cameraZoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=cameraZoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     // A route the app no longer serves, or a project whose address another app answers, shows why instead of
                     // that app's not-found page.
                     // While the app's server is down, frames stay empty: the connection notice says so once for all of them.
@@ -1911,7 +1959,7 @@ component Studio
                         text (linkState == "mismatch" ? "Another app answers at this address. This screen will load when its own app is back." : "Remove this screen from the Screens panel, or add the route back to your app.") font-size="0.9375rem" max-width="26.25rem"
                     else
                       ScreenView(source=v.previewSource, layers=v.layers, prefix=v.id, selected=(doc.screenId == v.screenId and not doc.frameSelected ? doc.selected : ""), dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing, activate=previewClick)
-                canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design(scene.drawing, doc.selected, zoom, (hand ? cameraX + dx * zoom : cameraX), (hand ? cameraY + dy * zoom : cameraY), (hand ? 0 : dragX), (hand ? 0 : dragY), doc.resizing, snapping) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
+                canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design(scene.drawing, doc.selected, cameraZoom, (hand ? cameraX + dx * cameraZoom : cameraX), (hand ? cameraY + dy * cameraZoom : cameraY), (hand ? 0 : dragX), (hand ? 0 : dragY), doc.resizing, snapping) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
                 if booting
                   column position="absolute" inset=0 z-index=1 display="flex" flex-direction="column" align-items="center" justify-content="center" background-color="surface.canvas" role="status" aria-label="Loading screens" pointerdown=finishBoot testId="canvas-loading" -exact-exit-animation=(still or previews.total == 0 ? "none" : "veilOut 280ms ease-in both")
                     if previews.total > 0
@@ -1935,29 +1983,29 @@ component Studio
                                 // Alt-hover distances replace the spacing overlay while they show.
                                 for box in measured.boxes.filter(b => isMeasure(b.property)) key=box.key
                                   if box.property == "measure-target"
-                                    column position="absolute" left=(cameraX + (v.x + box.x) * zoom) top=(cameraY + (v.y + box.y) * zoom) width=(box.width * zoom) height=(box.height * zoom) border="1px solid measure.line" box-sizing="border-box" aria-hidden=true testId="measure-target"
+                                    column position="absolute" left=(cameraX + (v.x + box.x) * cameraZoom) top=(cameraY + (v.y + box.y) * cameraZoom) width=(box.width * cameraZoom) height=(box.height * cameraZoom) border="1px solid measure.line" box-sizing="border-box" aria-hidden=true testId="measure-target"
                                   else
-                                    column position="absolute" left=(cameraX + (v.x + box.x) * zoom) top=(cameraY + (v.y + box.y) * zoom) width=(box.property == "measure-x" ? box.width * zoom : 1) height=(box.property == "measure-y" ? box.height * zoom : 1) background-color="measure.line" aria-hidden=true
-                                    text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * zoom) top=(cameraY + (v.y + box.labelY) * zoom) translate="-50% -50%" padding="0.125rem 0.25rem" border-radius=3 background-color="measure.line" color="measure.ink" font-size="0.625rem" font-weight=600 white-space="nowrap" testId=`measure-${box.key}`
-                                for hosts in [measured.boxes.filter(b => b.property == spacingProperty and b.label and max(b.width, b.height) * zoom >= 32).map(b => b.key)] key=v.id
+                                    column position="absolute" left=(cameraX + (v.x + box.x) * cameraZoom) top=(cameraY + (v.y + box.y) * cameraZoom) width=(box.property == "measure-x" ? box.width * cameraZoom : 1) height=(box.property == "measure-y" ? box.height * cameraZoom : 1) background-color="measure.line" aria-hidden=true
+                                    text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" padding="0.125rem 0.25rem" border-radius=3 background-color="measure.line" color="measure.ink" font-size="0.625rem" font-weight=600 white-space="nowrap" testId=`measure-${box.key}`
+                                for hosts in [measured.boxes.filter(b => b.property == spacingProperty and b.label and max(b.width, b.height) * cameraZoom >= 32).map(b => b.key)] key=v.id
                                   for host in [hosts.includes(spacingBox) ? spacingBox : match hosts.at(0) { case some(k) => k, case none => "" }] key=v.id
                                     for box in (measured.boxes.filter(b => isMeasure(b.property)).length > 0 ? [] : measured.boxes) key=box.key
                                       for linked in [box.linked] key=box.key
                                         for lit in [spacingHover == box.property or spacingProperty == box.property] key=box.key
-                                          column position="absolute" left=(cameraX + (v.x + box.x) * zoom) top=(cameraY + (v.y + box.y) * zoom) width=(box.width * zoom) height=(box.height * zoom) background-color=spacingFill(box.property, lit) background-image=spacingHatch(box.property, lit) border-width=1 border-style=(spacingKind(box.property) == "margin" ? "dashed" : "solid") border-color=spacingEdge(box.property) box-sizing="border-box" aria-hidden=true testId=(lit ? "spacing-linked" : "spacing-box")
-                                          if box.label and max(box.width, box.height) * zoom >= 32
+                                          column position="absolute" left=(cameraX + (v.x + box.x) * cameraZoom) top=(cameraY + (v.y + box.y) * cameraZoom) width=(box.width * cameraZoom) height=(box.height * cameraZoom) background-color=spacingFill(box.property, lit) background-image=spacingHatch(box.property, lit) border-width=1 border-style=(spacingKind(box.property) == "margin" ? "dashed" : "solid") border-color=spacingEdge(box.property) box-sizing="border-box" aria-hidden=true testId=(lit ? "spacing-linked" : "spacing-box")
+                                          if box.label and max(box.width, box.height) * cameraZoom >= 32
                                             for tip in [linked > 1 ? `${spacingName(box.property)} · Linked across ${linked} gaps` : spacingName(box.property)] key=box.key
                                               for targets in [result.spacingInputs.filter(p => p.property == box.property)] key=box.property
                                                 if targets.length == 0
-                                                  text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * zoom) top=(cameraY + (v.y + box.labelY) * zoom) translate="-50% -50%" font-size="0.625rem" font-weight=500 color=spacingInk(box.property) background-color="surface.panel" padding=3 border-radius=4 pointer-events="auto" hover=hoverSpacing(box.property) data-tip=`${tip} · Computed` testId=`spacing-readonly-${box.property}`
+                                                  text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" font-size="0.625rem" font-weight=500 color=spacingInk(box.property) background-color="surface.panel" padding=3 border-radius=4 pointer-events="auto" hover=hoverSpacing(box.property) data-tip=`${tip} · Computed` testId=`spacing-readonly-${box.property}`
                                                 else
                                                   for target in targets key=target.property
                                                     if spacingProperty == target.property and host == box.key
-                                                      input id="spacing-value" value=spacingValue input=editSpacing key=spacingKey blur=cancelSpacing data-nudge="live" data-nudge-min=nudgeMin(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * zoom) top=(cameraY + (v.y + box.labelY) * zoom) translate="-50% -50%" width=72 height=26 padding=4 box-sizing="border-box" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=5 background-color="surface.panel" color="ink.primary" font="type.caption" text-align="center" pointer-events="auto" aria-label=spacingName(box.property) data-tip=(linked > 1 ? `Updates all ${linked} gaps · Enter to apply · Escape to cancel` : "Enter to apply · Escape to cancel") testId="spacing-value"
+                                                      input id="spacing-value" value=spacingValue input=editSpacing key=spacingKey blur=cancelSpacing data-nudge="live" data-nudge-min=nudgeMin(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" width=72 height=26 padding=4 box-sizing="border-box" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=5 background-color="surface.panel" color="ink.primary" font="type.caption" text-align="center" pointer-events="auto" aria-label=spacingName(box.property) data-tip=(linked > 1 ? `Updates all ${linked} gaps · Enter to apply · Escape to cancel` : "Enter to apply · Escape to cancel") testId="spacing-value"
                                                     else if spacingProperty == target.property
-                                                      text (spacingValue == "" ? box.value : spacingValue) position="absolute" left=(cameraX + (v.x + box.labelX) * zoom) top=(cameraY + (v.y + box.labelY) * zoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 aria-hidden=true testId=`spacing-mirror-${box.property}`
+                                                      text (spacingValue == "" ? box.value : spacingValue) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 aria-hidden=true testId=`spacing-mirror-${box.property}`
                                                     else
-                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * zoom) top=(cameraY + (v.y + box.labelY) * zoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=true testId=`spacing-${box.property}`
+                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=true testId=`spacing-${box.property}`
                                                         text box.value
                         case none
                           column display="none"
