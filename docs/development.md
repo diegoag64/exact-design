@@ -85,6 +85,12 @@ A bind failure in the runner's helper or fixture reports a socket-permission dia
 
 The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a broader workflow than this repository uses.
 
+## Agent skills
+
+[exact-retro](../.agents/skills/exact-retro/SKILL.md) turns a development thread into feedback notes for the Exact team. Run it with `$exact-retro` in Codex or `/exact-retro` in Claude Code. Notes stay in the app's `.exact/diary/` until you approve sending them.
+
+Repository skills live in `.agents/skills/`. Claude Code finds them through symlinks in `.claude/skills/`.
+
 ## Source layout
 
 | Location | Responsibility |
