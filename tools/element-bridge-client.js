@@ -1,6 +1,7 @@
 // Runs only in the local development proxy, never in the app's source.
 const frame=new URL(location.href).searchParams.get('__ed_frame')||'preview';
-const page=crypto.randomUUID();
+// The native WebKit wrapper makes the preview an insecure context, even on loopback.
+const page=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
 let pageObserver;
 let spacingObserver,measurement={id:'',plan:''};
@@ -182,6 +183,7 @@ async function deliver(task){
   command=task.seq;
   if(task.op==='select'){selectionCommand=task.seq;if(task.plan===globalThis.exact?.plan)await select(task.id,task.seq);}
   if(task.op==='deselect'){selectionCommand=task.seq;if(document.getElementById('exact-inspect')){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).clearStudioSelection?.();}}
+  if(task.op==='outlines'){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).showStudioOutlines?.(task.id!=='hide');}
   if(task.op==='hover'&&(!task.page||task.page===page))hover(task.id,task.plan);
   if(task.op==='measure'){measurement={id:task.id,plan:task.plan};spacingObserver?.select(task.id,task.plan);}
   if(task.op==='draft'){draft={patches:task.patches||[],revision:task.draftRevision};void renderDraft();}

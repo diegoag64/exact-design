@@ -21,8 +21,9 @@ function labelWidth(c: Ctx2D, text: string) {
 }
 
 // Exact components render screen content. Canvas only draws editor decorations.
+// With `guidesOnly` the view draws the titles and the selection as elements, and this draws the snap guides alone.
 export function render(args: unknown[], c: Ctx2D, frame: Frame) {
-  const [drawing, selected, zoom, panX, panY, dx, dy, resizing, snapping] = args as [string, string, number, number, number, number, number, boolean, boolean];
+  const [drawing, selected, zoom, panX, panY, dx, dy, resizing, snapping, guidesOnly] = args as [string, string, number, number, number, number, number, boolean, boolean, boolean];
   let scene = scenes.get(c);
   if (!scene || scene.drawing !== drawing) {
     const workspace = JSON.parse(drawing || '{}') as Scene;
@@ -42,29 +43,7 @@ export function render(args: unknown[], c: Ctx2D, frame: Frame) {
     // Retain the active frame's handles and snap guides even outside the view.
     // The margin includes the label above the frame in screen pixels.
     if (!active && (panX + (vx + vw) * zoom < -32 || panX + vx * zoom > frame.width + 32 || panY + (vy + vh) * zoom < -32 || panY + vy * zoom > frame.height + 32)) continue;
-    const screen = screens.get(view.screenId)!;
-    c.save(); c.translate(vx,vy);
-    // Labels stay at 11 CSS pixels. Measuring at that size also reuses metrics
-    // across zoom levels instead of measuring a different font on every tick.
-    c.save(); c.scale(1 / zoom, 1 / zoom);
-    drawLabel(c, screen.name, view.name, vw * zoom, frameSelected);
-    c.restore();
-    if (frameSelected) drawSize(c, `${Math.round(vw)} × ${Math.round(vh)}`, vw, vh, zoom);
-    const original = active && !screen.source ? screen.layers.find(n => n.id === selected) : undefined;
-    let n = original && {...original};
-    if(n) {
-      if(resizing) { n.width=Math.max(1,n.width+dx); n.height=Math.max(1,n.height+dy); n.right-=dx; }
-      else { n.x+=dx; n.y+=dy; }
-      n=resolveLayer(n,vw);
-    }
-    if(n || frameSelected) {
-      const x=frameSelected?0:n!.x, y=frameSelected?0:n!.y;
-      const w=frameSelected?vw:n!.width, h=frameSelected?vh:n!.height;
-      c.strokeStyle = '#0d99ff'; c.lineWidth = 1 / zoom; c.strokeRect(x,y,w,h);
-      const hx=x+w,hy=y+h;
-      c.fillStyle='#ffffff'; c.fillRect(hx-3/zoom,hy-3/zoom,6/zoom,6/zoom); c.strokeRect(hx-3/zoom,hy-3/zoom,6/zoom,6/zoom);
-    }
-    c.restore();
+    if (!guidesOnly) drawMarks(c, view, screens.get(view.screenId)!, active, selected, vx, vy, vw, vh, zoom, dx, dy, resizing);
     if (frameSelected && snapping) {
       const targets = snapTargets(view, workspace.views);
       const tx = targets.x.find(t => Math.abs(t.value - vx) < 0.001);
@@ -72,6 +51,33 @@ export function render(args: unknown[], c: Ctx2D, frame: Frame) {
       if (tx) drawGuide(c,tx,true,vx,vy,vw,vh,zoom);
       if (ty) drawGuide(c,ty,false,vx,vy,vw,vh,zoom);
     }
+  }
+  c.restore();
+}
+
+/** A frame's title, and the selection's outline, handle and size badge. */
+function drawMarks(c: Ctx2D, view: Scene['views'][number], screen: Scene['screens'][number], active: boolean, selected: string, vx: number, vy: number, vw: number, vh: number, zoom: number, dx: number, dy: number, resizing: boolean) {
+  const frameSelected = active && selected === view.id;
+  c.save(); c.translate(vx,vy);
+  // Labels stay at 11 CSS pixels. Measuring at that size also reuses metrics
+  // across zoom levels instead of measuring a different font on every tick.
+  c.save(); c.scale(1 / zoom, 1 / zoom);
+  drawLabel(c, screen.name, view.name, vw * zoom, frameSelected);
+  c.restore();
+  if (frameSelected) drawSize(c, `${Math.round(vw)} × ${Math.round(vh)}`, vw, vh, zoom);
+  const original = active && !screen.source ? screen.layers.find(n => n.id === selected) : undefined;
+  let n = original && {...original};
+  if(n) {
+    if(resizing) { n.width=Math.max(1,n.width+dx); n.height=Math.max(1,n.height+dy); n.right-=dx; }
+    else { n.x+=dx; n.y+=dy; }
+    n=resolveLayer(n,vw);
+  }
+  if(n || frameSelected) {
+    const x=frameSelected?0:n!.x, y=frameSelected?0:n!.y;
+    const w=frameSelected?vw:n!.width, h=frameSelected?vh:n!.height;
+    c.strokeStyle = '#0d99ff'; c.lineWidth = 1 / zoom; c.strokeRect(x,y,w,h);
+    const hx=x+w,hy=y+h;
+    c.fillStyle='#ffffff'; c.fillRect(hx-3/zoom,hy-3/zoom,6/zoom,6/zoom); c.strokeRect(hx-3/zoom,hy-3/zoom,6/zoom,6/zoom);
   }
   c.restore();
 }

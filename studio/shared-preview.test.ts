@@ -26,6 +26,8 @@ test('real Exact previews share controls and data while routes, widths, and scro
     // Keep every preview in view: Chromium stops animation frames in an off-screen cross-origin frame, and a click there never sees its target settle.
     bridge=new ElementBridge('http://127.0.0.1:'+port);suite=await suiteBrowser();page=await suite.newPage({viewport:{width:2700,height:1800}});page.on('pageerror',(e:Error)=>errors.push(e.message));
     await page.goto(host.url.href,{waitUntil:'load'});
+    // WebKit ignores <base> for the engine's dynamic import, so the path must be absolute.
+    expect(await(await fetch(bridge.origin+'/__exact_design/engine')).text()).toMatch(/await import\("\/\.exact\/gen\/[a-f0-9]{32}\/app[\w-]*\.js"\)/);
     let frames=[0,1,2].map(i=>page.frame({name:'view-'+i}));
     const count=async(n:number,targets=frames)=>Promise.all(targets.map(f=>f.waitForFunction(n=>Number(document.body.innerText.match(/(?:^|\n)(\d+) notes?(?:\n|$)/)?.[1])===n,n,{polling:50,timeout:10000})));
     await count(6);expect(bridge.connections.size).toBe(1);expect(await page.locator('iframe[title="Project data runtime"]').count()).toBe(1);

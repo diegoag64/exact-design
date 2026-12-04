@@ -6,6 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- A native macOS studio. Run `bun run dev` and your app, then `bun run mac`. It has the web studio's canvas, live previews, app editing, plan view, regions, tooltips and number fields, with native menus and dialogs. It keeps its own workspaces, and changes made to an app's data in its previews last until you quit.
 - Projects. Each app you connect has its own workspace, with its own screens, layout, camera, drafts and timeline. The project menu under the project name lists them: choose one to switch, **Project settings…** to change the shown project's connection, or **Connect another app…** to open another app in its own workspace. Each tab's address names its project, so two tabs can edit two apps side by side.
 - Screens whose routes the app no longer lists are flagged in the Screens panel and show why on the canvas instead of the app's not-found page. **Remove** deletes them in one undo step.
 - Onboarding when you connect an app. Connecting from **Project settings…** or **Connect another app…**, or opening a setup link, shows the app's screens with a live preview, the test data its preview states use, and the devices to start with, beginning with iPhone Pro Max. While a preview gets ready, the last screen stays in view with a **Loading…** indicator, so a dialog never flashes the screen below it. After **Add screens**, the canvas shows **Loading screens** until the new previews are ready. **Test data** lists each state with what it changes, shows the shared answers and store values once with the file each comes from, and marks blocked addresses as intended. You can change the devices' sizes before adding them, such as a 440-point Phone for an app that needs a wider screen. **Connect only** connects without adding screens.
@@ -56,6 +57,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Onboarding previews load when the project URL ends in a slash.
+- Selecting an element while editing an app outlines it only on viewports of the same screen. Outlines no longer appear over unrelated screens, and Escape removes them with the selection.
 - Switching between **Phone**, **Tablet** and **Desktop** keeps every screen of the chosen size in view. Screens that grew as their previews loaded could end up outside the canvas, most often after switching twice in a row. The canvas now pans and zooms smoothly to the new size.
 - Opening a project whose app server isn't running no longer fills the canvas with error pages. The studio checks the project's address when you switch to it, pauses its screens, and says the app server isn't running, with a button to check again. It checks again every few seconds by itself, and the screens load under **Loading screens** once the app starts.
 - Opening a setup link for another app no longer adds its screens to the current app's workspace, and reopening the first app's link no longer leaves the other app's screens as "Not Found" frames.

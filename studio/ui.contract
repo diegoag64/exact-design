@@ -452,7 +452,7 @@ component IconButton
     testId: string
     press: action
   view
-    button press=press class=(selected ? ToolSelected : Tool) aria-label=label data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId
+    button press=press class=(selected ? ToolSelected : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId
       Icon(name=icon, size=16, angle=0)
 
 // Floating toolbar tool: the active tool is filled with the action colour, as in Figma.
@@ -467,7 +467,7 @@ component ToolbarButton
     testId: string
     press: action
   view
-    button press=press class=(selected ? ToolAction : Tool) aria-label=label data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary")
+    button press=press class=(selected ? ToolAction : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary")
       Icon(name=icon, size=16, angle=0)
 
 // Tree-row visibility toggle: shown while its row is hovered or the item is hidden,
@@ -528,7 +528,7 @@ component VisibilityButton
     testId: string
     press: action
   view
-    button press=press class=(hidden or revealed ? RevealTool : ConcealedTool) aria-label=(hidden ? `Show ${name}` : `Hide ${name}`) aria-pressed=hidden data-tip=(hidden ? `Show ${name}` : `Hide ${name}`) testId=testId
+    button press=press class=(hidden or revealed ? RevealTool : ConcealedTool) aria-label=(hidden ? `Show ${name}` : `Hide ${name}`) aria-pressed=hidden hatch="control" data-tip=(hidden ? `Show ${name}` : `Hide ${name}`) testId=testId
       Icon(name=(hidden ? "eye-off" : "eye"), size=14, angle=0)
 
 // Tree-row action: shown while its row is hovered, otherwise only on its own hover or keyboard focus.
@@ -541,7 +541,7 @@ component RowAction
     testId: string
     press: action
   view
-    button press=press class=(revealed ? RevealTool : ConcealedTool) aria-label=label data-tip=(hint == "" ? label : hint) testId=testId
+    button press=press class=(revealed ? RevealTool : ConcealedTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) testId=testId
       Icon(name=icon, size=14, angle=0)
 
 // Path item in a breadcrumb: a compact text button that shrinks before its neighbours.
@@ -578,7 +578,7 @@ component SmallButton
     testId: string
     press: action
   view
-    button press=press class=(selected ? SmallToolSelected : SmallTool) aria-label=label data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId
+    button press=press class=(selected ? SmallToolSelected : SmallTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId
       Icon(name=icon, size=14, angle=0)
 
 component SectionHeading
@@ -609,12 +609,12 @@ component InlineField
   view
     row class=FieldShell flex=1
       if icon != "" or prefix != ""
-        row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true data-scrub=true
+        row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true hatch="control" data-scrub=true
           if icon != ""
             Icon(name=icon, size=14, angle=0)
           else
             text prefix font="type.caption"
-      input value=value change=change class=Field flex=1 background-color="transparent" padding-left=(prefix == "" and icon == "" ? 8 : 0) aria-label=accessibleLabel data-tip=(hint == "" ? accessibleLabel : hint) testId=testId disabled=disabled data-nudge="commit" data-nudge-min=minimum
+      input value=value change=change class=Field flex=1 background-color="transparent" padding-left=(prefix == "" and icon == "" ? 8 : 0) aria-label=accessibleLabel hatch="control" data-tip=(hint == "" ? accessibleLabel : hint) testId=testId disabled=disabled data-nudge="commit" data-nudge-min=minimum
 
 component PropertyField
   props
@@ -680,7 +680,7 @@ component MenuChoice
     testId: string
     press: action
   view
-    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=(detail == "" ? 28 : 40) align-items="center" testId=testId color="ink.primary" data-tip=(detail == "" ? label : `${label} · ${detail}`)
+    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=(detail == "" ? 28 : 40) align-items="center" testId=testId color="ink.primary" hatch="control" data-tip=(detail == "" ? label : `${label} · ${detail}`)
       if checked
         Icon(name="check", size=16, angle=0)
       else

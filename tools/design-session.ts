@@ -136,7 +136,7 @@ export class DesignSession {
         if(this.restoring && ((!this.restoring.allowSamePlan&&frame!.plan===this.restoring.plan) || event.readOnly || this.files[this.restoring.file]!==this.restoring.sha))continue;
         if(this.restoring&&(event.source?.file!==this.restoring.file||event.source?.line!==this.restoring.line||event.source?.col!==this.restoring.col)){this.restoring=null;this.selection=null;this.version++;continue;}
         if(!this.pendingSelection&&!this.restoring)this.selectionRevision++;
-        if(frame&&node)this.picked={frame:frame.frame,node};
+        if(frame&&node){this.picked={frame:frame.frame,node};this.bridge?.linkedOutline?.(frame.frame);}
         this.selection=await this.withLayout(event);this.version++;this.applied=false;this.restoring=null;this.pendingSelection=null;
       }
       if(event.event==='selected' && event.selected===null && this.builds.has(String(event.build))) {this.selection=null;this.version++;this.ended=true;}
@@ -407,6 +407,7 @@ export class DesignSession {
     if(!frame||!node)return;
     this.picked={frame:frame.frame,node};this.selection=null;this.version++;this.selectionRevision++;
     this.pendingSelection={frame:frame.frame,path:node.path,until:Date.now()+1000};this.restoring=null;
+    this.bridge!.linkedOutline?.(frame.frame);
   }
   hover(id:string){
     const frame=this.bridge&&(this.picked?this.bridge.frames.get(this.picked.frame):this.bridge.frames.get(this.preferredFrame)??liveFrames(this.bridge.frames)[0]);

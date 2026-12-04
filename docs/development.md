@@ -68,6 +68,7 @@ Commands run from the repository root after `bun run setup`.
 | `bun run verify` | Run the Exact layout and behavior audit |
 | `bun run build` | Build the studio web app into `studio/dist` |
 | `bun run profile:canvas` | Benchmark canvas pan and zoom with many live previews |
+| `bun run mac` | Build and open the native macOS studio, which uses the helper from `bun run dev` |
 | `bun run icons` | Generate the Contract icon component from vendored SVGs |
 | `bun tools/demo.mjs test web` | Run Ember behavior tests |
 | `bun tools/demo.mjs --app waymark test web` | Run Waymark behavior tests |
@@ -97,6 +98,7 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `studio/render.ts` | Canvas labels and selection handles |
 | `studio/ui.contract`, `studio/app.forma` | Shared controls and theme tokens |
 | `studio/modules/web/` | Browser input, focus, and preview runtime lifecycle |
+| `studio/modules/apple/` | The same for the native macOS studio |
 | `tools/discovery-server.ts`, `studio/discovery.ts` | Local route discovery |
 | `tools/design-session.ts`, `tools/design-drafts.ts` | Inspection sessions, draft patches, and Apply |
 | `tools/layout-source.ts`, `tools/source-properties.ts` | Source addresses and compiler-validated writes |
@@ -118,6 +120,16 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `fixtures/ember/` | Notebook app used by browser regressions |
 
 The [studio design system](studio-design-system.md) describes UI ownership and interaction rules in detail.
+
+## Native macOS studio
+
+Run `bun run dev` and your app, then `bun run mac`. The Mac studio needs the helper on port 5175, and it keeps its own saved workspaces. It runs without the SDK's live reload (`--no-live`), whose server takes the port after the studio's, 5174, where Ember runs. Quit the app and run the command again to see your changes.
+
+`studio/modules/apple/Studio.swift` does with AppKit and WebKit what `studio/modules/web/` does with the DOM. When you change a web module's behavior, change it there too. AppKit ignores CSS translation and scale when it gives a web view its events, so on the Mac the view places each frame with `left` and `top`, and the iframe carries the zoom. Menus, popovers and dialogs use Exact's native controls and need no code there.
+
+Previews on the Mac sit inside an insecure wrapper page, so WebKit gives them no Web Locks and keeps their storage in memory. `tools/web-locks-client.js` supplies the locks that Exact's file storage needs. Changes to an app's data last until the Mac studio quits.
+
+`bun tools/run.mjs test macos --size 1440x900` uses the fixed ports. A native `reload` starts the app again without its address, so Contract tests that reload a setup link or an open dialog fail on the Mac. `agent macos screenshot` draws previews at full size and cropped, because it ignores an iframe's scale. The window itself draws them correctly.
 
 ## Projects and saved data
 
