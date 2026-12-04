@@ -9,6 +9,8 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {visibleSvgShape,visibleColor} from '../tools/plan-geometry.js';
 
+const previewCrypto={getRandomValues:(bytes:Uint8Array)=>bytes.fill(1)};
+
 for(const type of ['keydown','pointerdown'])test(`plan regions ignore disconnected frames on ${type}`,()=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window'),handlers=new Map<string,Function>(),sent:any[]=[];
   const target={closest:(selector:string)=>selector==='#canvas-stage'?target:null};
@@ -293,6 +295,24 @@ test('preview proxy injects before bootstrap, forwards routes, and refuses token
     expect(paths.length).toBe(1);
   }finally{bridge.server.stop(true);app.stop(true);}
 });
+test('preview proxy admits the native wrapper only on scoped preview pages',async()=>{
+  const appPolicy="frame-ancestors 'self' http://127.0.0.1:4242";
+  const devPolicy="frame-ancestors 'self' http://127.0.0.1:5173";
+  const policy=`${appPolicy}, ${devPolicy}`;
+  const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>new Response('<head></head>',{
+    headers:{'content-type':'text/html','content-security-policy':policy},
+  })}),bridge=new ElementBridge(app.url.origin);
+  try{
+    const native={referer:'http://exact.invalid/'};
+    const frame=bridge.origin+'/?__ed_frame=view-1';
+    const nativePreview=await fetch(frame,{headers:native});
+    const browserPreview=await fetch(frame,{headers:{referer:'http://127.0.0.1:5173/'}});
+    const unscoped=await fetch(bridge.origin+'/',{headers:native});
+    expect(nativePreview.headers.get('content-security-policy')).toBe(`${policy} http://exact.invalid`);
+    expect(browserPreview.headers.get('content-security-policy')).toBe(policy);
+    expect(unscoped.headers.get('content-security-policy')).toBe(policy);
+  }finally{bridge.server.stop(true);app.stop(true);}
+});
 test('preview proxy adapts the frame sampler chunk and passes unknown chunks through',async()=>{
   const sampler='function w(e){e?.exactFlowCapture||(n=performance.now(),!h&&(h=requestAnimationFrame(S)))}export{t as createFrameSampler};';
   const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>{
@@ -355,7 +375,7 @@ test('hover follows element bounds, clears safely, and does not cancel an in-fli
   const element:any={isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
     closest:()=>null,checkVisibility:()=>true,getBoundingClientRect:()=>rect,getAttribute:()=>null,
     setAttribute(){},removeAttribute(){},scrollIntoView(){}};
-  const context:any={URL,crypto:{randomUUID:()=> 'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone'},exact:{plan:'plan-1'},innerWidth:400,innerHeight:800,
+  const context:any={URL,crypto:previewCrypto,window:{},location:{href:'http://localhost/?__ed_frame=phone'},exact:{plan:'plan-1'},innerWidth:400,innerHeight:800,
     requestAnimationFrame:(fn:Function)=>{animations.set(++next,fn);return next;},cancelAnimationFrame:(id:number)=>animations.delete(id),
     addEventListener(){},setInterval(){},fetch:()=>new Promise(()=>{}),EventSource:class{},PointerEvent:class{constructor(public type:string){}},
     getComputedStyle:()=>({display:'block'}),gate:(event:any)=>picked.push(event.type),
@@ -560,7 +580,7 @@ test('previews read their layer tree only after the page changes and send it onl
   let inspecting=false,reads=0,mutated!:Function,held:number|null=null,forget=false;const posts:any[]=[],picks:any[]=[];
   const element:any={nodeType:1,isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
     closest:(selector:string)=>selector==='[data-site]'?element:null,checkVisibility:()=>true,getBoundingClientRect:()=>{reads++;return {left:0,top:0,width:100,height:40};},getAttribute:()=>null};
-  const context:any={URL,crypto:{randomUUID:()=>'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{plan:'plan-1'},
+  const context:any={URL,crypto:previewCrypto,window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{plan:'plan-1'},
     requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},setInterval(){},
     // A helper that holds the last tree it was sent, and can forget it as a restart does.
     fetch:async(url:string,init:any)=>{
@@ -620,7 +640,7 @@ test('feedback for the app plan waits for a report that carries it',async()=>{
   const element:any={nodeType:1,isConnected:true,dataset:{site:'2'},tagName:'BUTTON',textContent:'Save',parentElement:null,
     closest:(selector:string)=>selector==='[data-site]'?element:null,checkVisibility:()=>true,getBoundingClientRect:()=>({left:0,top:0,width:100,height:40}),getAttribute:()=>null};
   // The app has not started when the preview script first reports, so that report has no plan.
-  const context:any={URL,crypto:{randomUUID:()=>'test-page'},window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{},
+  const context:any={URL,crypto:previewCrypto,window:{},location:{href:'http://localhost/?__ed_frame=phone',pathname:'/',search:'',hash:''},exact:{},
     requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},setInterval(){},
     // A helper that refuses feedback for a plan other than the frame's last report, as the bridge does.
     fetch:async(url:string,init:any)=>{
@@ -802,6 +822,23 @@ test('hover links matching instances on the same route and clears on leave or re
     await post('tablet','/notes?filter=all',[node('tablet-second',['two'])],'page','plan','/different');
     bridge.linkedHover('phone','phone-second');expect(hovered('tablet')).toBe('');
     expect(bridge.frames.get('tablet')?.url).toBe('/notes?filter=all');
+  }finally{bridge.server.stop(true);}
+});
+
+test('selection outlines stay on viewports of the selected screen',async()=>{
+  const bridge=new ElementBridge('http://127.0.0.1:1');
+  const post=(frame:string,routeUrl:string)=>fetch(bridge.origin+'/__exact_design/tree',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({frame,page:'page',plan:'plan',build:frame,inspecting:true,nodes:[],after:0,url:routeUrl,routeUrl,width:400,viewportHeight:800,contentHeight:800,fullHeight:false})});
+  const hidden=(frame:string)=>bridge.commands.get(frame)?.find(c=>c.op==='outlines')?.id==='hide';
+  try{
+    await post('phone','/?__ed_frame=phone');await post('tablet','/?__ed_frame=tablet');await post('welcome','/welcome');
+    expect(['phone','tablet','welcome'].map(hidden)).toEqual([false,false,false]);
+    bridge.linkedOutline('phone');expect(['phone','tablet','welcome'].map(hidden)).toEqual([false,false,true]);
+    // A screen that opens later, and one that navigates, follow the same selection.
+    await post('late','/plan');await post('tablet','/diary');
+    expect(['phone','tablet','welcome','late'].map(hidden)).toEqual([false,true,true,true]);
+    bridge.linkedOutline('welcome');expect(['phone','tablet','welcome','late'].map(hidden)).toEqual([true,true,false,true]);
+    // Escape clears the selection, so no screen keeps an outline.
+    bridge.deselect('welcome');expect(['phone','tablet','welcome','late'].map(hidden)).toEqual([true,true,true,true]);
   }finally{bridge.server.stop(true);}
 });
 

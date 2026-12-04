@@ -541,8 +541,12 @@ keyframes framePulse
 shape Time
   epochAtZero: number
 
+shape Host
+  platform: string
+
 component Studio
   resource time = exactTime() as shape Time
+  resource host = exactPage() as shape Host
   resource viewport = exactViewport() as shape Viewport
   // Each tab shows one project, named in its address (`/?project=<key>`), so tabs on different projects stay apart and
   // reload where they were. A tab without one opens the project this browser opened last.
@@ -816,6 +820,16 @@ component Studio
       finishEditing()
     else
       startEditing()
+  // Escape clears the selected element; with nothing selected it finishes editing.
+  action escapeEditing
+    match designChanged
+      case some(r)
+        if r.crumbs.filter(c => c.selected).length == 0
+          finishEditing()
+        else
+          clearSelection()
+      case none
+        finishEditing()
   action pollDesign
     if not pending(designChanged)
       send designChanged = design("poll", designSession, "", 0, "", "", time.epochAtZero + performanceNow())
@@ -1512,8 +1526,21 @@ component Studio
   state panStarted = 0
   state panFromZoom = 1
   state panProgress = 1
+  // AppKit delivers a web view's events through its views' own boxes and the scale of the iframe itself, not through a
+  // translated or scaled box around it. On the Mac, frames stand at their place, live frames are laid out at their drawn
+  // size, and the iframe carries the zoom.
+  derive onMac = host.platform == "macos"
+  derive scalesIframe = onMac and not appOffline and linkState != "mismatch"
   derive cameraX = panning ? panFromX + (px - panFromX) * panEase(panProgress) : px
   derive cameraY = panning ? panFromY + (py - panFromY) * panEase(panProgress) : py
+  derive canvasX = hand ? cameraX + dx * cameraZoom : cameraX
+  derive canvasY = hand ? cameraY + dy * cameraZoom : cameraY
+  // The frame a drag moves or resizes, or none.
+  derive movedFrame = not hand and doc.frameSelected and not doc.resizing ? doc.active : ""
+  derive resizedFrame = not hand and doc.frameSelected and doc.resizing ? doc.active : ""
+  // The Mac draws the frames' titles and the selection as elements (`FrameMarks`), and its canvas only the snap guides.
+  // So the canvas there is drawn again only while a guide shows, not at each camera step.
+  derive canvasDraws = not onMac or snapping
   derive cameraZoom = panning ? panFromZoom + (zoom - panFromZoom) * panEase(panProgress) : zoom
   derive canvasWidth = viewport.width - (leftOpen and viewport.width >= 1000 ? screensWidth() : 0) - (rightOpen and viewport.width >= 700 ? inspectorWidth() : 0)
   derive canvasCenterX = ((leftOpen and viewport.width < 1000 ? screensWidth() : 0) + canvasWidth - (rightOpen and viewport.width < 700 ? inspectorWidth() : 0)) / 2
@@ -1652,6 +1679,9 @@ component Studio
   action chooseTheme(group: string, value: string)
     if group == "Studio"
       studioTheme = value
+      // The browser module pins the page instead.
+      if onMac
+        setScheme(value)
     else
       screenTheme = value
   action zoomIn
@@ -1751,7 +1781,7 @@ component Studio
         else
           row flex-wrap="wrap" gap=6 max-height=196 overflow-y="auto" padding=2 testId="color-tokens"
             for token in themeColors key=token.name
-              button press=pickColor(token.name) popovertarget="color-picker" popovertargetaction="hide" width=24 height=24 padding=0 flex-shrink=0 box-sizing="border-box" border-radius=5 border-width=(colorValue == token.name ? 2 : 1) border-style="solid" border-color=(colorValue == token.name ? "accent" : "line.strong") background-color=token.light background-image=(token.light == token.dark ? "none" : `linear-gradient(135deg, transparent 50%, ${token.dark} 50%)`) aria-label=token.name aria-pressed=(colorValue == token.name) data-tip=(token.light == token.dark ? `${token.name} · ${token.light}` : `${token.name} · Light ${token.light} · Dark ${token.dark}`) testId=`color-token-${token.name}`
+              button press=pickColor(token.name) popovertarget="color-picker" popovertargetaction="hide" width=24 height=24 padding=0 flex-shrink=0 box-sizing="border-box" border-radius=5 border-width=(colorValue == token.name ? 2 : 1) border-style="solid" border-color=(colorValue == token.name ? "accent" : "line.strong") background-color=token.light background-image=(token.light == token.dark ? "none" : `linear-gradient(135deg, transparent 50%, ${token.dark} 50%)`) aria-label=token.name aria-pressed=(colorValue == token.name) hatch="control" data-tip=(token.light == token.dark ? `${token.name} · ${token.light}` : `${token.name} · Light ${token.light} · Dark ${token.dark}`) testId=`color-token-${token.name}`
         column gap=4
           text "Custom" font="type.caption" color="ink.secondary"
           row class=FieldShell
@@ -1839,40 +1869,40 @@ component Studio
                   if editing
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 12px 0 16px"
                       SectionHeading(label="Layers")
-                      text `${elementTree.length}` font="type.caption" color="ink.muted" font-variant-numeric="tabular-nums" data-tip="Rendered elements in this viewport"
+                      text `${elementTree.length}` font="type.caption" color="ink.muted" font-variant-numeric="tabular-nums" hatch="control" data-tip="Rendered elements in this viewport"
                     // The path stays mounted while the resolved group changes, so a fallback keeps keyboard focus on it.
                     if focusedLayerId != ""
                       nav aria-label="Focused layer path" testId="layer-focus" display="flex" flex-shrink=0 align-items="center" gap=2 height=28 box-sizing="border-box" padding="0 12px 4px 8px" min-width=0
-                        button press=focusLayerParent class=SmallTool id="layer-focus-back" aria-label=(match focusedLayerParent { case some(p) => `Back to ${p.label}`, case none => "Back to all layers" }) data-tip=(match focusedLayerParent { case some(p) => `Back to ${p.label} · Show the group that holds this one`, case none => "Back to all layers" }) testId="layer-focus-back"
+                        button press=focusLayerParent class=SmallTool id="layer-focus-back" aria-label=(match focusedLayerParent { case some(p) => `Back to ${p.label}`, case none => "Back to all layers" }) hatch="control" data-tip=(match focusedLayerParent { case some(p) => `Back to ${p.label} · Show the group that holds this one`, case none => "Back to all layers" }) testId="layer-focus-back"
                           Icon(name="arrow-left", size=14, angle=0)
-                        button press=leaveLayerGroup("") class=Crumb flex-shrink=0 aria-label="All layers" data-tip="All layers · Show the whole tree" testId="layer-focus-all"
+                        button press=leaveLayerGroup("") class=Crumb flex-shrink=0 aria-label="All layers" hatch="control" data-tip="All layers · Show the whole tree" testId="layer-focus-all"
                           Icon(name="layers", size=14, angle=0)
                         if focusedLayerPath.length > 1
                           column color="ink.muted" flex-shrink=0 aria-hidden=true
                             Icon(name="chevron-right", size=10, angle=0)
                           for hidden in sortBy(focusedLayerPath, a => a.depth, "desc").slice(1, 2) key="grandparent"
-                            button press=leaveLayerGroup(hidden.id) hover=hoverElement(hidden.id) class=Crumb flex-shrink=0 aria-label=`Back to ${hidden.label}` data-tip=`Back to ${hidden.label}${focusedLayerPath.length > 2 ? ` · ${focusedLayerPath.length - 2} more above it` : ""}` testId="layer-focus-more"
+                            button press=leaveLayerGroup(hidden.id) hover=hoverElement(hidden.id) class=Crumb flex-shrink=0 aria-label=`Back to ${hidden.label}` hatch="control" data-tip=`Back to ${hidden.label}${focusedLayerPath.length > 2 ? ` · ${focusedLayerPath.length - 2} more above it` : ""}` testId="layer-focus-more"
                               Icon(name="ellipsis", size=14, angle=0)
                         for parent in sortBy(focusedLayerPath, a => a.depth, "desc").slice(0, 1) key="parent"
                           column color="ink.muted" flex-shrink=0 aria-hidden=true
                             Icon(name="chevron-right", size=10, angle=0)
-                          button press=leaveLayerGroup(parent.id) hover=hoverElement(parent.id) class=Crumb flex-shrink=3 aria-label=`Back to ${parent.label}` data-tip=`Back to ${parent.label}` testId="layer-focus-parent"
+                          button press=leaveLayerGroup(parent.id) hover=hoverElement(parent.id) class=Crumb flex-shrink=3 aria-label=`Back to ${parent.label}` hatch="control" data-tip=`Back to ${parent.label}` testId="layer-focus-parent"
                             text parent.label min-width=0 overflow="hidden" text-overflow="ellipsis"
                         column color="ink.muted" flex-shrink=0 aria-hidden=true
                           Icon(name="chevron-right", size=10, angle=0)
                         for group in elementTree.filter(e => e.id == focusedLayerId) key="current"
-                          text group.label aria-current="location" hover=hoverElement(group.id) data-tip=group.label font="type.body" font-weight=500 color="ink.primary" padding="0 4px" min-width=0 flex-shrink=1 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="layer-focus-current"
+                          text group.label aria-current="location" hover=hoverElement(group.id) hatch="control" data-tip=group.label font="type.body" font-weight=500 color="ink.primary" padding="0 4px" min-width=0 flex-shrink=1 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="layer-focus-current"
                     scroll flex=1 min-height=0 testId="element-tree"
                       column padding="0 8px 12px" gap=1
                         for element, i in elementTree key=element.id
                           if (focusedLayerId == "" or element.id == focusedLayerId or element.ancestors.includes(focusedLayerId)) and element.ancestors.filter(id => collapsedElements.includes(id) and not focusedLayerAncestors.includes(id)).length == 0
                             row class=(element.selected ? TreeRowSelected : TreeRow) contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth - focusedLayerDepth, 8) * 12) padding-right=2
                               if element.hasChildren
-                                button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(not collapsedElements.includes(element.id)) data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`
+                                button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(not collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`
                                   Icon(name="chevron-right", size=12, angle=(collapsedElements.includes(element.id) ? 0 : 90))
                               else
                                 column width=16 flex-shrink=0
-                              button press=selectElement(element.id) id=`layer-select-${element.id}` testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary")
+                              button press=selectElement(element.id) id=`layer-select-${element.id}` testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) hatch="control" data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary")
                                 :active
                                   background-color=(element.selected ? "surface.selected-pressed" : "surface.field")
                                 :hover
@@ -1886,7 +1916,7 @@ component Studio
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=4 padding="0 12px 0 16px"
                       SectionHeading(label="Screens")
                       SmallButton(icon=(collage ? "layout-grid" : "rows-2"), label="Tidy up", hint=(scene.filter != "" ? `Tidy up · Line up the ${kindName(scene.filter)} sizes left to right, in list order · Choose All to use the ${collage ? "collage" : "single column"}` : collage ? "Tidy up · Pack screens into columns as a collage · Each screen's viewports stay side by side" : "Tidy up · Arrange one row per screen in a single column"), selected=false, disabled=false, testId="tidy-up", press=tidyUp)
-                      button popovertarget="layout-menu" class=SmallTool width=24 padding=0 margin-left=-4 aria-label="Tidy up layout" aria-haspopup="menu" data-tip=`Tidy up layout · ${layoutName}` testId="layout-options" color="ink.secondary" background-color="transparent"
+                      button popovertarget="layout-menu" class=SmallTool width=24 padding=0 margin-left=-4 aria-label="Tidy up layout" aria-haspopup="menu" hatch="control" data-tip=`Tidy up layout · ${layoutName}` testId="layout-options" color="ink.secondary" background-color="transparent"
                         Icon(name="chevron-down", size=12, angle=0)
                       SmallButton(icon="monitor-smartphone", label="Devices", hint="Devices · Resize every viewport of a device at once, or add a device to every screen", selected=false, disabled=(doc.workspaceDevices.length == 0), testId="manage-devices", press=manageDevices)
                       SmallButton(icon="plus", label="Add screen", hint="Add screen · Choose a route from your project or start a blank screen", selected=false, disabled=false, testId="add-screen", press=addScreen)
@@ -1894,12 +1924,12 @@ component Studio
                     if scene.filter != "" or scene.filters.filter(f => f.kind != "" and f.count > 0).length > 1
                       row class=Segmented role="group" aria-label="Sizes shown" flex-shrink=0 margin="0 12px 8px 16px" testId="size-filter"
                         for f in scene.filters key=f.kind
-                          button press=chooseSize(f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
+                          button press=chooseSize(f.kind) class=(scene.filter == f.kind ? SegmentOn : Segment) aria-pressed=(scene.filter == f.kind) disabled=(f.count == 0) flex="1 1 auto" aria-label=(f.kind == "" ? "All sizes" : `Only ${kindName(f.kind)} sizes`) hatch="control" data-tip=(f.kind == "" ? `All sizes · ${viewportCount(f.count)}` : f.count == 0 ? `No ${kindName(f.kind)} sizes · Add one with + beside Viewport` : `Only ${kindName(f.kind)} sizes · ${viewportCount(f.count)} · ${kindRange(f.kind)}`) testId=`filter-${f.kind == "" ? "all" : f.kind}`
                             text (f.kind == "" ? "All" : f.kind == "phone" ? "Phone" : f.kind == "tablet" ? "Tablet" : "Desktop")
                     if missingRoutes.length > 0
                       row margin="0 8px 8px" padding="6px 6px 6px 10px" gap=8 align-items="center" border-radius="radius.control" background-color="surface.notice" testId="missing-routes"
                         text `${missingRoutes.length} ${missingRoutes.length == 1 ? "screen isn’t" : "screens aren’t"} in ${doc.projectName}’s routes` font="type.caption" color="ink.primary" flex=1 min-width=0
-                        button press=removeMissing disabled=(pending(libraryChanged) or missingRoutes.length >= scene.groups.length) class=SecondaryButton height=24 padding="0 8px" flex-shrink=0 data-tip="Remove missing screens · One undo step" testId="remove-missing"
+                        button press=removeMissing disabled=(pending(libraryChanged) or missingRoutes.length >= scene.groups.length) class=SecondaryButton height=24 padding="0 8px" flex-shrink=0 hatch="control" data-tip="Remove missing screens · One undo step" testId="remove-missing"
                           text "Remove"
                     scroll flex=1 min-height=0
                       column padding="0 8px 12px" gap=1
@@ -1910,9 +1940,9 @@ component Studio
                             if group.filtered
                               column width=16 flex-shrink=0
                             else
-                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
+                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(not collapsed.includes(group.id)) hatch="control" data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports")
                                 Icon(name="chevron-right", size=12, angle=(collapsed.includes(group.id) ? 0 : 90))
-                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary")
+                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) hatch="control" data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary")
                               :active
                                 background-color="surface.field"
                               :hover
@@ -1941,12 +1971,23 @@ component Studio
                                   ElementIcon(kind=n.kind)
                                 text n.name font="type.body" flex=1 min-width=0 text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
 
-              column id="canvas-stage" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas"
+              column id="canvas-stage" hatch="canvas" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas"
+                // Keys the browser modules handle on the web. The Mac module presses these too, for keys a preview receives.
+                if onMac
+                  column position="absolute" width=1 height=1 overflow="hidden" opacity=0 pointer-events="none" aria-hidden=true
+                    button id="mac-fit" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 press=resetView
+                    button id="mac-fit-selection" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 press=fitSelection
+                    button id="mac-plan" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 press=togglePlanView
+                    button id="mac-plan-boxes" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 aria-keyshortcuts="Shift+b" disabled=(not planView) press=togglePlanBoxes
+                    button id="mac-plan-text" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 aria-keyshortcuts="Shift+t" disabled=(not planView) press=togglePlanText
+                    button id="mac-select" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 data-tool=(hand ? "pan" : "select") press=selectTool
+                    button id="mac-pan" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 press=handTool
+                    button id="mac-escape" hatch="command" aria-hidden=true tabindex=-1 width=1 height=1 padding=0 border-width=0 disabled=(not editing or designWriting) press=escapeEditing
                 // A parked frame stays in place, not drawn and not taking input, so its preview keeps running.
                 for v in scene.views.filter(v => not v.hidden or v.parked) key=v.id
                   // A live app paints its own page; paper behind it would show at its edges. Each frame sits on whole pixels: a
                   // preview from another origin is composited apart and snapped on its own, so a fractional corner leaves a seam.
-                  column position="absolute" left=0 top=0 translate=`${round((hand ? cameraX + dx * cameraZoom : cameraX) + (v.x + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragX : 0)) * cameraZoom)}px ${round((hand ? cameraY + dy * cameraZoom : cameraY) + (v.y + (not hand and doc.frameSelected and doc.active == v.id and not doc.resizing ? dragY : 0)) * cameraZoom)}px` width=max(100, v.width + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragX : 0)) height=max(100, v.height + (not hand and doc.frameSelected and doc.active == v.id and doc.resizing ? dragY : 0)) scale=cameraZoom transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
+                  column position="absolute" left=(onMac ? round(canvasX + (v.x + (v.id == movedFrame ? dragX : 0)) * cameraZoom) : 0) top=(onMac ? round(canvasY + (v.y + (v.id == movedFrame ? dragY : 0)) * cameraZoom) : 0) translate=(onMac ? "0px 0px" : `${round(canvasX + (v.x + (v.id == movedFrame ? dragX : 0)) * cameraZoom)}px ${round(canvasY + (v.y + (v.id == movedFrame ? dragY : 0)) * cameraZoom)}px`) width=(max(100, v.width + (v.id == resizedFrame ? dragX : 0)) * ((scalesIframe and v.previewSource != "" and not missingRoutes.includes(v.route)) ? cameraZoom : 1)) height=(max(100, v.height + (v.id == resizedFrame ? dragY : 0)) * ((scalesIframe and v.previewSource != "" and not missingRoutes.includes(v.route)) ? cameraZoom : 1)) scale=((scalesIframe and v.previewSource != "" and not missingRoutes.includes(v.route)) ? 1 : cameraZoom) transform-origin="top left" pointer-events=(editing and not hand and not v.parked and v.source.startsWith(designOrigin + "/") ? "auto" : "none") inert=(not editing or hand or v.parked or not v.source.startsWith(designOrigin + "/")) visibility=(v.parked ? "hidden" : "visible") data-parked=(v.parked ? "on" : "off") background-color=(v.previewSource == "" ? "paper" : "transparent") border="none" box-shadow="none" testId=`frame-${v.id}`
                     // A route the app no longer serves, or a project whose address another app answers, shows why instead of
                     // that app's not-found page.
                     // While the app's server is down, frames stay empty: the connection notice says so once for all of them.
@@ -1958,8 +1999,17 @@ component Studio
                         text (linkState == "mismatch" ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${v.route} route`) font-size="1.25rem" font-weight=600 color="ink.primary"
                         text (linkState == "mismatch" ? "Another app answers at this address. This screen will load when its own app is back." : "Remove this screen from the Screens panel, or add the route back to your app.") font-size="0.9375rem" max-width="26.25rem"
                     else
-                      ScreenView(source=v.previewSource, layers=v.layers, prefix=v.id, selected=(doc.screenId == v.screenId and not doc.frameSelected ? doc.selected : ""), dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing, activate=previewClick)
-                canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design(scene.drawing, doc.selected, cameraZoom, (hand ? cameraX + dx * cameraZoom : cameraX), (hand ? cameraY + dy * cameraZoom : cameraY), (hand ? 0 : dragX), (hand ? 0 : dragY), doc.resizing, snapping) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
+                      ScreenView(zoom=((scalesIframe and v.previewSource != "" and not missingRoutes.includes(v.route)) ? cameraZoom : 0), width=max(100, v.width + (v.id == resizedFrame ? dragX : 0)), height=max(100, v.height + (v.id == resizedFrame ? dragY : 0)), source=v.previewSource, layers=v.layers, prefix=v.id, selected=(doc.screenId == v.screenId and not doc.frameSelected ? doc.selected : ""), dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing, activate=previewClick)
+                canvas pointer-events=(editing and not hand ? "none" : "auto") surface=design((canvasDraws ? scene.drawing : ""), doc.selected, (canvasDraws ? cameraZoom : 1), (canvasDraws ? canvasX : 0), (canvasDraws ? canvasY : 0), (canvasDraws and not hand ? dragX : 0), (canvasDraws and not hand ? dragY : 0), doc.resizing, snapping, onMac) position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas"
+                // AppKit shows a canvas drawn off the main thread a step after the frames have moved, so marks drawn there
+                // trail the previews through a pan or a zoom. On the Mac they are elements, placed with the frames.
+                if onMac
+                  column position="absolute" inset=0 pointer-events="none" aria-hidden=true testId="frame-marks"
+                    for v in scene.views.filter(v => not v.hidden) key=v.id
+                      FrameMarks(x=round(canvasX + (v.x + (v.id == movedFrame ? dragX : 0)) * cameraZoom), y=round(canvasY + (v.y + (v.id == movedFrame ? dragY : 0)) * cameraZoom), width=max(100, v.width + (v.id == resizedFrame ? dragX : 0)), height=max(100, v.height + (v.id == resizedFrame ? dragY : 0)), zoom=cameraZoom, name=v.screenName, variant=v.name, selected=(v.id == doc.active and doc.frameSelected))
+                      if v.id == doc.active and not doc.frameSelected
+                        for n in v.layers.filter(n => n.id == doc.selected) key=n.id
+                          LayerMarks(n=n, x=round(canvasX + v.x * cameraZoom), y=round(canvasY + v.y * cameraZoom), room=max(100, v.width), zoom=cameraZoom, dx=(hand ? 0 : dragX), dy=(hand ? 0 : dragY), resizing=doc.resizing)
                 if booting
                   column position="absolute" inset=0 z-index=1 display="flex" flex-direction="column" align-items="center" justify-content="center" background-color="surface.canvas" role="status" aria-label="Loading screens" pointerdown=finishBoot testId="canvas-loading" -exact-exit-animation=(still or previews.total == 0 ? "none" : "veilOut 280ms ease-in both")
                     if previews.total > 0
@@ -1997,15 +2047,15 @@ component Studio
                                             for tip in [linked > 1 ? `${spacingName(box.property)} · Linked across ${linked} gaps` : spacingName(box.property)] key=box.key
                                               for targets in [result.spacingInputs.filter(p => p.property == box.property)] key=box.property
                                                 if targets.length == 0
-                                                  text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" font-size="0.625rem" font-weight=500 color=spacingInk(box.property) background-color="surface.panel" padding=3 border-radius=4 pointer-events="auto" hover=hoverSpacing(box.property) data-tip=`${tip} · Computed` testId=`spacing-readonly-${box.property}`
+                                                  text box.value position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" font-size="0.625rem" font-weight=500 color=spacingInk(box.property) background-color="surface.panel" padding=3 border-radius=4 pointer-events="auto" hover=hoverSpacing(box.property) hatch="control" data-tip=`${tip} · Computed` testId=`spacing-readonly-${box.property}`
                                                 else
                                                   for target in targets key=target.property
                                                     if spacingProperty == target.property and host == box.key
-                                                      input id="spacing-value" value=spacingValue input=editSpacing key=spacingKey blur=cancelSpacing data-nudge="live" data-nudge-min=nudgeMin(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" width=72 height=26 padding=4 box-sizing="border-box" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=5 background-color="surface.panel" color="ink.primary" font="type.caption" text-align="center" pointer-events="auto" aria-label=spacingName(box.property) data-tip=(linked > 1 ? `Updates all ${linked} gaps · Enter to apply · Escape to cancel` : "Enter to apply · Escape to cancel") testId="spacing-value"
+                                                      input id="spacing-value" value=spacingValue input=editSpacing key=spacingKey blur=cancelSpacing data-nudge="live" data-nudge-min=nudgeMin(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" width=72 height=26 padding=4 box-sizing="border-box" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=5 background-color="surface.panel" color="ink.primary" font="type.caption" text-align="center" pointer-events="auto" aria-label=spacingName(box.property) hatch="control" data-tip=(linked > 1 ? `Updates all ${linked} gaps · Enter to apply · Escape to cancel` : "Enter to apply · Escape to cancel") testId="spacing-value"
                                                     else if spacingProperty == target.property
                                                       text (spacingValue == "" ? box.value : spacingValue) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 aria-hidden=true testId=`spacing-mirror-${box.property}`
                                                     else
-                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=true testId=`spacing-${box.property}`
+                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` hatch="control" data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=box.value testId=`spacing-${box.property}`
                                                         text box.value
                         case none
                           column display="none"
@@ -2033,7 +2083,7 @@ component Studio
                         row class=FieldShell flex=1 min-width=0
                           row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" pointer-events="none" aria-hidden=true
                             Icon(name=(nativeSize.kind == "tablet" ? "tablet" : "smartphone"), size=14, angle=0)
-                          select value=nativeDevice change=chooseNativeDevice class=Field flex=1 min-width=0 background-color="transparent" padding-left=0 aria-label="Simulator device" testId="native-device"
+                          select hatch="control" value=nativeDevice change=chooseNativeDevice class=Field flex=1 min-width=0 background-color="transparent" padding-left=0 aria-label="Simulator device" testId="native-device"
                             for device in doc.nativeDevices key=device.slug
                               option device.name value=device.slug
                         row class=Segmented width=104 flex-shrink=0 role="group" aria-label="Appearance"
@@ -2058,10 +2108,10 @@ component Studio
                             Icon(name="info", size=14, angle=0)
                           text `${nativeDrafts} unapplied ${nativeDrafts == 1 ? "change isn't" : "changes aren't"} in the native build. Apply to code, then refresh.` font="type.caption" color="ink.primary" flex=1 min-width=0
                       row gap=8
-                        button press=refreshNativeFrame(doc.screenId) disabled=(nativeBusy or doc.route == "") class=PrimaryButton flex=1 aria-label="Refresh native preview" data-tip="Refresh · Build if the app changed, then capture this screen in the iOS Simulator" testId="native-refresh"
+                        button press=refreshNativeFrame(doc.screenId) disabled=(nativeBusy or doc.route == "") class=PrimaryButton flex=1 aria-label="Refresh native preview" hatch="control" data-tip="Refresh · Build if the app changed, then capture this screen in the iOS Simulator" testId="native-refresh"
                           Icon(name="refresh-cw", size=14, angle=0)
                           text (nativeShot.shot == "" ? "Capture" : "Refresh")
-                        button press=refreshNative disabled=nativeBusy class=SecondaryButton flex=1 aria-label="Refresh all native screens" data-tip="Refresh all screens · Capture every connected screen whose preview is missing or stale" testId="native-refresh-all"
+                        button press=refreshNative disabled=nativeBusy class=SecondaryButton flex=1 aria-label="Refresh all native screens" hatch="control" data-tip="Refresh all screens · Capture every connected screen whose preview is missing or stale" testId="native-refresh-all"
                           text "Refresh all"
                       if nativeFrameError != ""
                         row gap=6 align-items="flex-start" color="ink.danger"
@@ -2077,17 +2127,17 @@ component Studio
                           ExpoMark(size=12)
                         text "Expo Simulators" font="type.body" font-weight=600 flex=1 min-width=0
                         if expo.configured
-                          text expo.account font="type.caption" color="ink.muted" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=`Expo account · ${expo.account}` testId="expo-account"
+                          text expo.account font="type.caption" color="ink.muted" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=`Expo account · ${expo.account}` testId="expo-account"
                           SmallButton(icon="pencil", label="Expo settings", hint="Expo settings · Change the access token or disconnect", selected=false, disabled=expoWorking, testId="expo-edit", press=openExpo)
                       if not expo.configured and expo.state != "unavailable"
                         row gap=12 align-items="center"
                           text "Try your latest saved code on a cloud iPhone, right in your browser." font="type.caption" color="ink.secondary" flex=1 min-width=0
-                          button press=openExpo class=SecondaryButton aria-label="Set up Expo Simulators" data-tip="Set up Expo Simulators · Connect your Expo account once for this project" testId="expo-setup"
+                          button press=openExpo class=SecondaryButton aria-label="Set up Expo Simulators" hatch="control" data-tip="Set up Expo Simulators · Connect your Expo account once for this project" testId="expo-setup"
                             text "Set up"
                       else if expoWorking
                         ExpoProgress(status=expo, still=still)
                       else if expo.running
-                        link href=`${expo.open}&device=${encodeURIComponent(nativeDevice)}&route=${encodeURIComponent(doc.route)}` class=SecondaryButton text-decoration="none" aria-label="Open in Simulator" data-tip=(expo.stale ? `Open in Simulator · Upload your latest saved code, then show ${doc.route == "" ? "the app" : doc.route} on the cloud ${expoDeviceName}` : `Open in Simulator · Show ${doc.route == "" ? "the app" : doc.route} on the cloud ${expoDeviceName}, in its tab`) testId="expo-open"
+                        link href=`${expo.open}&device=${encodeURIComponent(nativeDevice)}&route=${encodeURIComponent(doc.route)}` class=SecondaryButton text-decoration="none" aria-label="Open in Simulator" hatch="control" data-tip=(expo.stale ? `Open in Simulator · Upload your latest saved code, then show ${doc.route == "" ? "the app" : doc.route} on the cloud ${expoDeviceName}` : `Open in Simulator · Show ${doc.route == "" ? "the app" : doc.route} on the cloud ${expoDeviceName}, in its tab`) testId="expo-open"
                           Icon(name="play", size=14, angle=0)
                           text "Open in Simulator"
                           column color="ink.muted"
@@ -2096,11 +2146,11 @@ component Studio
                           column width=6 height=6 flex-shrink=0 margin-top=5 border-radius=3 background-color=(expo.stale ? "ink.muted" : "ink.diff-add") aria-hidden=true
                           column flex=1 min-width=0 gap=0
                             text (expo.stale ? "Your code changed since the last upload" : `Running on a cloud ${expoDeviceName}`) font="type.caption" color="ink.primary" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" testId="expo-running"
-                            text `Ends after ${minutes(expo.idleMinutes)} of inactivity` font="type.caption" color="ink.muted" data-tip=`Expo ends the session after ${minutes(expo.idleMinutes)} without activity, or ${minutes(expo.maxMinutes)} in all` testId="expo-idle"
-                          button press=stopRemote class=RowButton width="auto" height=24 padding="0 6px" color="ink.secondary" font="type.caption" aria-label="Stop the cloud simulator" data-tip="Stop · End the session now so it stops using your Expo plan" testId="expo-stop"
+                            text `Ends after ${minutes(expo.idleMinutes)} of inactivity` font="type.caption" color="ink.muted" hatch="control" data-tip=`Expo ends the session after ${minutes(expo.idleMinutes)} without activity, or ${minutes(expo.maxMinutes)} in all` testId="expo-idle"
+                          button press=stopRemote class=RowButton width="auto" height=24 padding="0 6px" color="ink.secondary" font="type.caption" aria-label="Stop the cloud simulator" hatch="control" data-tip="Stop · End the session now so it stops using your Expo plan" testId="expo-stop"
                             text "Stop"
                       else if expo.configured
-                        button press=testRemotely disabled=(doc.route == "") class=SecondaryButton aria-label="Test remotely on Expo Simulators" data-tip=`Test remotely · Build your latest saved code and open ${doc.route == "" ? "this screen" : doc.route} on a cloud ${nativeSize.name}` testId="expo-test"
+                        button press=testRemotely disabled=(doc.route == "") class=SecondaryButton aria-label="Test remotely on Expo Simulators" hatch="control" data-tip=`Test remotely · Build your latest saved code and open ${doc.route == "" ? "this screen" : doc.route} on a cloud ${nativeSize.name}` testId="expo-test"
                           Icon(name="play", size=14, angle=0)
                           text "Test remotely"
                       if expo.error != "" and not expoWorking
@@ -2135,7 +2185,7 @@ component Studio
                     button press=decide("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 testId="choice-new"
                       text "New workspace"
                     if choiceOptions.includes("adopt")
-                      button press=decide("adopt") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 data-tip=`Use ${projectEntryName(doc.projects, choiceKey)} · Its screens, drafts and timeline belong to this app from now on` testId="choice-adopt"
+                      button press=decide("adopt") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip=`Use ${projectEntryName(doc.projects, choiceKey)} · Its screens, drafts and timeline belong to this app from now on` testId="choice-adopt"
                         text "Use saved"
                     SmallButton(icon="x", label="Cancel", hint="Cancel · Keep everything as it is", selected=false, disabled=false, testId="choice-dismiss", press=dismissChoice)
                 // The app at this project's address is another one, cannot be confirmed, or is not running: its screens stay
@@ -2146,12 +2196,12 @@ component Studio
                       Icon(name=(linkState == "mismatch" or appOffline ? "circle-alert" : "info"), size=14, angle=0)
                     text (appOffline ? `${doc.projectName}’s app server isn’t running at ${hostOf(doc.projectUrl)}. Start it, and its screens load here.` : linkState == "mismatch" ? `A different app${doc.liveName == "" ? "" : ` (${doc.liveName})`} is running at ${hostOf(doc.projectUrl)}. ${doc.projectName}’s screens are paused.` : linkState == "confirm" ? `Is ${doc.liveName == "" ? "the app" : doc.liveName} at ${hostOf(doc.projectUrl)} the app for ${doc.projectName}? Confirm before editing.` : `Can’t confirm that ${doc.projectName} is running at ${hostOf(doc.projectUrl)}. Editing is paused.`) font="type.body" color="ink.primary" flex=1 min-width=0 testId="connection-message"
                     if linkState == "mismatch"
-                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 data-tip="Open the running app in its own workspace · This project stays as it is" testId="open-live-app"
+                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in its own workspace · This project stays as it is" testId="open-live-app"
                         text (doc.liveName == "" ? "Open that app" : `Open ${doc.liveName}`)
                     if linkState == "confirm"
-                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 data-tip="Open the running app in a new workspace · This project stays as it is" testId="open-live-app"
+                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in a new workspace · This project stays as it is" testId="open-live-app"
                         text "Open separately"
-                      button press=confirmApp disabled=pending(libraryChanged) class=PrimaryButton height=26 padding="0 10px" flex-shrink=0 data-tip="Use this app · Its screens, drafts and timeline belong to it from now on" testId="confirm-app"
+                      button press=confirmApp disabled=pending(libraryChanged) class=PrimaryButton height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Use this app · Its screens, drafts and timeline belong to it from now on" testId="confirm-app"
                         text "Confirm"
                     IconButton(icon="refresh-cw", label="Check again", hint=(appOffline ? "Check again · See whether the app’s server is running" : "Check again · Ask the app which one it is"), shortcut="", selected=false, disabled=pending(linked), testId="recheck-connection", press=recheckConnection)
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" bottom=16 left="50%" translate="-50% 0" z-index=2
@@ -2165,18 +2215,18 @@ component Studio
                     ToolbarButton(icon="rectangle-horizontal", label="Button", hint="Button · Add a button to this screen", shortcut="", selected=false, disabled=(doc.source != ""), testId="add-button", press=command("add", "button"))
                   Divider()
                   ToolbarButton(icon="drafting-compass", label="Plan view", hint=(planView ? "Hide plan view (⇧P) · Show the screens with their styling again" : "Show plan view (⇧P) · Draw the screens as line plans to check layout and spacing · Shift-drag on a screen to measure a region · Alt+A measures the whole screen"), shortcut="Shift+p", selected=planView, disabled=false, testId="toggle-plan", press=togglePlanView)
-                  button popovertarget="plan-menu" class=Tool width=16 padding=0 margin-left=-2 aria-label="Plan view options" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent"
+                  button popovertarget="plan-menu" class=Tool width=16 padding=0 margin-left=-2 aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent"
                     Icon(name="chevron-down", size=12, angle=0)
                   ToolbarButton(icon="history", label="Timeline", hint="Design timeline · Browse the history of design edits", shortcut="", selected=timelineOpen, disabled=false, testId="toggle-timeline", press=toggleTimeline)
                   ToolbarButton(icon="smartphone", label="Native preview", hint=(doc.projectUrl == "" ? "Native preview · Connect a project to see its screens in the iOS Simulator" : nativeOpen ? "Hide native preview" : "Native preview · See the selected screen in the app's native iOS build"), shortcut="", selected=nativeOpen, disabled=(doc.projectUrl == ""), testId="toggle-native", press=toggleNative)
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2
-                  button popovertarget="appearance-menu" class=SmallTool aria-label="Appearance" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent"
+                  button popovertarget="appearance-menu" class=SmallTool aria-label="Appearance" hatch="control" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent"
                     Icon(name="sun-moon", size=14, angle=0)
-                  button popovertarget="effects-menu" class=(previewBlur and previewAnimations ? SmallTool : SmallToolSelected) aria-haspopup="dialog" aria-label="Preview effects" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects"
+                  button popovertarget="effects-menu" class=(previewBlur and previewAnimations ? SmallTool : SmallToolSelected) aria-haspopup="dialog" aria-label="Preview effects" hatch="control" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects"
                     Icon(name="zap", size=14, angle=0)
                   Divider()
                   SmallButton(icon="minus", label="Zoom out", hint="", selected=false, disabled=false, testId="zoom-out", press=zoomOut)
-                  button press=resetView class=SmallTool width=48 aria-label="Fit all screens" data-tip="Fit all screens (⇧1) · Zoom to show every screen" testId="zoom" color="ink.primary"
+                  button press=resetView class=SmallTool width=48 aria-label="Fit all screens" hatch="control" data-tip="Fit all screens (⇧1) · Zoom to show every screen" testId="zoom" color="ink.primary"
                     text `${round(zoom * 100)}%` font="type.caption" font-variant-numeric="tabular-nums"
                   SmallButton(icon="plus", label="Zoom in", hint="", selected=false, disabled=false, testId="zoom-in", press=zoomIn)
               if rightOpen
@@ -2187,11 +2237,11 @@ component Studio
                       text "Design" font="type.body" font-weight=600 flex=1
                       if doc.source != "" or editing
                         if editing
-                          button press=toggleEditing disabled=designWriting class=PrimaryButton height=24 padding="0 8px" aria-label="Finish editing app" data-tip="Finish editing (Esc)" testId="edit-app"
+                          button press=toggleEditing disabled=designWriting class=PrimaryButton height=24 padding="0 8px" aria-label="Finish editing app" hatch="control" data-tip="Finish editing (Esc)" testId="edit-app"
                             Icon(name="check", size=14, angle=0)
                             text "Done" font="type.caption" font-weight=500
                         else
-                          button press=toggleEditing disabled=(designWriting or editBlocked) class=SecondaryButton height=24 padding="0 8px" aria-label="Edit app design" data-tip=(editBlocked ? (appOffline ? "Edit app design · Paused until this project’s app server is running" : "Edit app design · Paused until this project’s app is confirmed at its address") : "Edit app design · Select and edit elements in this app") testId="edit-app"
+                          button press=toggleEditing disabled=(designWriting or editBlocked) class=SecondaryButton height=24 padding="0 8px" aria-label="Edit app design" hatch="control" data-tip=(editBlocked ? (appOffline ? "Edit app design · Paused until this project’s app server is running" : "Edit app design · Paused until this project’s app is confirmed at its address") : "Edit app design · Select and edit elements in this app") testId="edit-app"
                             Icon(name="mouse-pointer-2", size=14, angle=0)
                             text "Edit app" font="type.caption" font-weight=500
                     if designError != ""
@@ -2214,10 +2264,10 @@ component Studio
                                     SmallButton(icon="undo-2", label="Undo draft change", hint="Undo draft change · Step back one unapplied edit", selected=false, disabled=designWriting, testId="undo-app-design", press=undoDesign)
                                   SmallButton(icon="trash-2", label="Discard all changes", hint="Discard all changes · Drop every unapplied edit without writing code", selected=false, disabled=designWriting, testId="discard-design", press=discardDesign)
                                 row gap=8
-                                  button press=toggleReview class=SecondaryButton flex=1 background-color="surface.panel" aria-label="Review changes" data-tip="Review every change before writing code" testId="review-design"
+                                  button press=toggleReview class=SecondaryButton flex=1 background-color="surface.panel" aria-label="Review changes" hatch="control" data-tip="Review every change before writing code" testId="review-design"
                                     Icon(name="git-compare", size=14, angle=0)
                                     text "Review"
-                                  button press=applyDesign class=PrimaryButton flex=1 disabled=(not result.canApply or designWriting) aria-label="Apply to code" data-tip="Validate and write these changes to source" testId="apply-design"
+                                  button press=applyDesign class=PrimaryButton flex=1 disabled=(not result.canApply or designWriting) aria-label="Apply to code" hatch="control" data-tip="Validate and write these changes to source" testId="apply-design"
                                     Icon(name="code-2", size=14, angle=0)
                                     text "Apply"
                                 if result.draftError != ""
@@ -2227,22 +2277,22 @@ component Studio
                             for selected in result.crumbs.filter(c => c.selected) key=selected.id
                               column class=PanelSection gap=8
                                 for parent in result.crumbs.filter(c => c.depth == selected.depth - 1) key=parent.id
-                                  button press=selectElement(parent.id) class=RowButton height=24 padding="0 4px" margin-left=-4 width="calc(100% + 4px)" gap=6 color="ink.secondary" aria-label=`Select parent: ${parent.label}` data-tip=`Select parent: ${parent.label}` testId="element-parent"
+                                  button press=selectElement(parent.id) class=RowButton height=24 padding="0 4px" margin-left=-4 width="calc(100% + 4px)" gap=6 color="ink.secondary" aria-label=`Select parent: ${parent.label}` hatch="control" data-tip=`Select parent: ${parent.label}` testId="element-parent"
                                     Icon(name="corner-up-left", size=12, angle=0)
                                     text parent.label font="type.caption" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                 row align-items="center" gap=10
                                   row width=32 height=32 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary"
                                     ElementIcon(kind=selected.kind)
                                   column flex=1 min-width=0 gap=0
-                                    text selected.label font="type.heading" font-weight=600 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=selected.label testId="selected-element-name"
+                                    text selected.label font="type.heading" font-weight=600 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=selected.label testId="selected-element-name"
                                     text layerKind(selected.kind) font="type.caption" color="ink.secondary" testId=(selected.label != layerKind(selected.kind) ? "selected-element-kind" : "selected-element-type")
                                   SmallButton(icon="x", label="Clear selection", hint="Clear selection (Esc)", selected=false, disabled=false, testId="clear-selection", press=clearSelection)
                                 if result.source != ""
-                                  row gap=6 align-items="center" color="ink.muted" min-width=0 data-tip=result.source
+                                  row gap=6 align-items="center" color="ink.muted" min-width=0 hatch="control" data-tip=result.source
                                     Icon(name="file-code", size=12, angle=0)
                                     text result.source font="type.mono" color="ink.muted" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" min-width=0 testId="design-source"
                                 if result.instances > 1
-                                  row gap=6 align-items="center" align-self="flex-start" padding="2px 8px" border-radius=10 background-color="surface.notice" color="ink.selected" data-tip="These elements share one source template. Editing it updates every instance."
+                                  row gap=6 align-items="center" align-self="flex-start" padding="2px 8px" border-radius=10 background-color="surface.notice" color="ink.selected" hatch="control" data-tip="These elements share one source template. Editing it updates every instance."
                                     Icon(name="component", size=12, angle=0)
                                     text `Shared template · ${result.instances} instances` font="type.caption"
                             if result.source != ""
@@ -2280,24 +2330,24 @@ component Studio
                                       if not (propertyPrefix(property.property) != "" and not property.readonly and property.fields.length == 0 and property.options.length == 0)
                                         row align-items="center" gap=2 height=20
                                           if isSpacing(property.property)
-                                            column width=8 height=8 flex-shrink=0 margin-right=4 border-radius=2 background-color=spacingInk(property.property) aria-hidden=true data-tip=`Shown in ${spacingKind(property.property) == "padding" ? "green" : spacingKind(property.property) == "margin" ? "orange" : "magenta"} on the canvas` testId=`spacing-dot-${spacingKind(property.property)}`
-                                          text property.name font="type.caption" color="ink.secondary" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=`${property.property} · ${property.added ? "Editing adds a local property" : property.binding}`
+                                            column width=8 height=8 flex-shrink=0 margin-right=4 border-radius=2 background-color=spacingInk(property.property) aria-hidden=true hatch="control" data-tip=`Shown in ${spacingKind(property.property) == "padding" ? "green" : spacingKind(property.property) == "margin" ? "orange" : "magenta"} on the canvas` testId=`spacing-dot-${spacingKind(property.property)}`
+                                          text property.name font="type.caption" color="ink.secondary" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=`${property.property} · ${property.added ? "Editing adds a local property" : property.binding}`
                                           if property.shared
-                                            column color="ink.selected" width=20 height=20 align-items="center" justify-content="center" data-tip=`Shared style · ${property.binding} · updates every use` aria-label="Shared source style"
+                                            column color="ink.selected" width=20 height=20 align-items="center" justify-content="center" hatch="control" data-tip=`Shared style · ${property.binding} · updates every use` aria-label="Shared source style"
                                               Icon(name="component", size=12, angle=0)
                                           if property.fields.length > 0 and not property.readonly
-                                            button press=toggleFieldLink(property.id, property.binding, firstField(property.fields), not property.linked or independentFields.includes(property.binding)) class=SmallTool width=20 height=20 padding=3 aria-label=`${property.linked and not independentFields.includes(property.binding) ? "Unlink" : "Link"} ${property.name}` aria-pressed=(property.linked and not independentFields.includes(property.binding)) data-tip=(property.linked and not independentFields.includes(property.binding) ? "Linked · one value changes all" : "Independent values · link using the first value") color=(property.linked and not independentFields.includes(property.binding) ? "ink.selected" : "ink.muted") disabled=designWriting
+                                            button press=toggleFieldLink(property.id, property.binding, firstField(property.fields), not property.linked or independentFields.includes(property.binding)) class=SmallTool width=20 height=20 padding=3 aria-label=`${property.linked and not independentFields.includes(property.binding) ? "Unlink" : "Link"} ${property.name}` aria-pressed=(property.linked and not independentFields.includes(property.binding)) hatch="control" data-tip=(property.linked and not independentFields.includes(property.binding) ? "Linked · one value changes all" : "Independent values · link using the first value") color=(property.linked and not independentFields.includes(property.binding) ? "ink.selected" : "ink.muted") disabled=designWriting
                                               Icon(name=(property.linked and not independentFields.includes(property.binding) ? "link-2" : "link-2-off"), size=14, angle=0)
                                       if property.readonly
                                         column gap=4
                                           row class=FieldShell
                                             row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" pointer-events="none" aria-hidden=true
                                               Icon(name="lock", size=12, angle=0)
-                                            input value=property.value readonly=true class=Field flex=1 background-color="transparent" padding-left=0 aria-label=property.name data-tip=property.reason color="ink.muted"
+                                            input value=property.value readonly=true class=Field flex=1 background-color="transparent" padding-left=0 aria-label=property.name hatch="control" data-tip=property.reason color="ink.muted"
                                           row align-items="center" gap=4 min-height=20
                                             text property.reason font="type.caption" color="ink.muted" flex=1 min-width=0
                                             if property.canOverride
-                                              button press=overrideProperty(property.id) class=SmallTool width="auto" height=20 padding="0 6px" gap=4 aria-label=`Override ${property.name}` data-tip="Replace the source expression with a static value when you edit this field" color="ink.selected"
+                                              button press=overrideProperty(property.id) class=SmallTool width="auto" height=20 padding="0 6px" gap=4 aria-label=`Override ${property.name}` hatch="control" data-tip="Replace the source expression with a static value when you edit this field" color="ink.selected"
                                                 Icon(name="pencil", size=12, angle=0)
                                                 text "Override" font="type.caption"
                                       else if property.fields.length > 0
@@ -2317,54 +2367,54 @@ component Studio
                                               row gap=2
                                                 for c in [0, 1, 2] key=`${c}`
                                                   for on in [alignOn(selectionFlow, designRows, r, c)] key=`${c}`
-                                                    button press=alignDesign(r, c) class=(on ? SegmentOn : Segment) flex="none" width=26 height=20 padding=0 aria-label=`Align ${alignName(r, c).toLowerCase()}` aria-pressed=on data-tip=`${alignName(r, c)} · Sets alignment on both axes` disabled=designWriting testId=`align-${r}-${c}`
+                                                    button press=alignDesign(r, c) class=(on ? SegmentOn : Segment) flex="none" width=26 height=20 padding=0 aria-label=`Align ${alignName(r, c).toLowerCase()}` aria-pressed=on hatch="control" data-tip=`${alignName(r, c)} · Sets alignment on both axes` disabled=designWriting testId=`align-${r}-${c}`
                                                       column width=(on ? 8 : 3) height=(on ? 8 : 3) border-radius=(on ? 2 : 2) background-color=(on ? "accent" : "ink.muted") aria-hidden=true
                                           // Stretch and baseline have no cell: they stay one press away beside the grid.
                                           column gap=2 padding=2 border-radius="radius.control" background-color="surface.field" role="group" aria-label="Cross-axis alignment"
                                             for choice in ["stretch", "baseline"] key=choice
-                                              button press=editDesign(property.id, choice) class=(property.value == choice ? SegmentOn : Segment) flex="none" height=20 padding="0 8px" aria-label=`Align items: ${choice == "stretch" ? "Stretch" : "Baseline"}` aria-pressed=(property.value == choice) data-tip=(choice == "stretch" ? "Stretch · Children fill the cross axis" : "Baseline · Children line up on their text baseline") disabled=designWriting testId=`align-${choice}`
+                                              button press=editDesign(property.id, choice) class=(property.value == choice ? SegmentOn : Segment) flex="none" height=20 padding="0 8px" aria-label=`Align items: ${choice == "stretch" ? "Stretch" : "Baseline"}` aria-pressed=(property.value == choice) hatch="control" data-tip=(choice == "stretch" ? "Stretch · Children fill the cross axis" : "Baseline · Children line up on their text baseline") disabled=designWriting testId=`align-${choice}`
                                                 text (choice == "stretch" ? "Stretch" : "Baseline") font="type.caption"
                                       else if property.property == "flex-direction" or property.property == "align-items" or property.property == "justify-content"
                                         row class=Segmented
                                           for choice in property.options key=choice.value
-                                            button press=editDesign(property.id, choice.value) class=(property.value == choice.value ? SegmentOn : Segment) aria-label=`${property.name}: ${choice.label}` data-tip=choice.label aria-pressed=(property.value == choice.value) disabled=designWriting
+                                            button press=editDesign(property.id, choice.value) class=(property.value == choice.value ? SegmentOn : Segment) aria-label=`${property.name}: ${choice.label}` hatch="control" data-tip=choice.label aria-pressed=(property.value == choice.value) disabled=designWriting
                                               Icon(name=propertyIcon(property.property, choice.value), size=14, angle=(choice.value.includes("reverse") ? 180 : 0))
                                       else if property.options.length > 0
-                                        select value=property.value change=editDesign(property.id) class=Field aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting
+                                        select hatch="control" value=property.value change=editDesign(property.id) class=Field aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting
                                           for choice in property.options key=choice.value
                                             option choice.label value=choice.value
                                       else if (property.property == "width" or property.property == "height") and not property.readonly
                                         row class=FieldShell
-                                          row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true data-scrub=true
+                                          row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true hatch="control" data-scrub=true
                                             text propertyPrefix(property.property) font="type.caption"
-                                          input value=property.value change=editDesign(property.id) class=Field flex=1 min-width=0 background-color="transparent" padding="0 2px 0 0" aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting data-tip=property.binding data-nudge="commit" data-nudge-min=nudgeMin(property.property)
-                                          select value=sizeMode(property.value) change=sizeDesign(property.id, property.property) class=Field width=56 flex-shrink=0 padding="0 4px" background-color="transparent" color="ink.secondary" font="type.caption" aria-label=`${property.name} sizing` data-tip="Sizing · Hug fits the content · Fill takes the parent's size · Fixed sets a size" disabled=designWriting testId=`design-size-${property.property}`
+                                          input value=property.value change=editDesign(property.id) class=Field flex=1 min-width=0 background-color="transparent" padding="0 2px 0 0" aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting hatch="control" data-tip=property.binding data-nudge="commit" data-nudge-min=nudgeMin(property.property)
+                                          select value=sizeMode(property.value) change=sizeDesign(property.id, property.property) class=Field width=56 flex-shrink=0 padding="0 4px" background-color="transparent" color="ink.secondary" font="type.caption" aria-label=`${property.name} sizing` hatch="control" data-tip="Sizing · Hug fits the content · Fill takes the parent's size · Fixed sets a size" disabled=designWriting testId=`design-size-${property.property}`
                                             option "Fixed" value="fixed" disabled=(sizeMode(property.value) != "fixed" and not selectionMeasured)
                                             option "Hug" value="hug"
                                             option "Fill" value="fill"
                                       else if isColor(property.property) and not property.readonly
                                         row class=FieldShell
-                                          button popovertarget="color-picker" press=openColor(property.id, property.value) display="flex" align-items="center" justify-content="center" width=27 align-self="stretch" flex-shrink=0 padding=0 border-width=0 background-color="transparent" aria-label=`Choose ${property.name.toLowerCase()}` data-tip=`Choose ${property.name.toLowerCase()} · Theme colors first` disabled=designWriting testId=`color-swatch-${property.property}`
+                                          button popovertarget="color-picker" press=openColor(property.id, property.value) display="flex" align-items="center" justify-content="center" width=27 align-self="stretch" flex-shrink=0 padding=0 border-width=0 background-color="transparent" aria-label=`Choose ${property.name.toLowerCase()}` hatch="control" data-tip=`Choose ${property.name.toLowerCase()} · Theme colors first` disabled=designWriting testId=`color-swatch-${property.property}`
                                             if property.swatch != ""
                                               column width=14 height=14 box-sizing="border-box" border-radius=3 border="1px solid line.strong" background-color=property.swatch aria-hidden=true
                                             else
                                               column color="ink.muted" aria-hidden=true
                                                 Icon(name="paint-bucket", size=14, angle=0)
-                                          input value=property.value change=editDesign(property.id) class=Field flex=1 background-color="transparent" padding-left=0 aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting data-tip=(property.token ? `Theme color · ${property.binding}` : property.binding)
+                                          input value=property.value change=editDesign(property.id) class=Field flex=1 background-color="transparent" padding-left=0 aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting hatch="control" data-tip=(property.token ? `Theme color · ${property.binding}` : property.binding)
                                           if property.offTheme
-                                            column width=24 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" data-tip="Not a theme color · Choose a theme color so it follows light and dark mode" aria-label="Not a theme color" testId=`off-theme-${property.property}`
+                                            column width=24 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" hatch="control" data-tip="Not a theme color · Choose a theme color so it follows light and dark mode" aria-label="Not a theme color" testId=`off-theme-${property.property}`
                                               Icon(name="circle-alert", size=12, angle=0)
                                       else
                                         row class=FieldShell
                                           if swatchable(property.property, property.value)
                                             column width=14 height=14 flex-shrink=0 margin="0 6px 0 7px" box-sizing="border-box" border-radius=3 border="1px solid line.strong" background-color=property.value pointer-events="none" aria-hidden=true
                                           else if propertyPrefix(property.property) != "" or propertyGlyph(property.property) != ""
-                                            row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true data-scrub=true
+                                            row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true hatch="control" data-scrub=true
                                               if propertyGlyph(property.property) != ""
                                                 Icon(name=propertyGlyph(property.property), size=14, angle=0)
                                               else
                                                 text propertyPrefix(property.property) font="type.caption"
-                                          input value=property.value change=editDesign(property.id) class=Field flex=1 background-color="transparent" padding-left=(swatchable(property.property, property.value) or propertyPrefix(property.property) != "" or propertyGlyph(property.property) != "" ? 0 : 8)  aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting data-tip=property.binding data-nudge=nudgeKind(property.property) data-nudge-min=nudgeMin(property.property)
+                                          input value=property.value change=editDesign(property.id) class=Field flex=1 background-color="transparent" padding-left=(swatchable(property.property, property.value) or propertyPrefix(property.property) != "" or propertyGlyph(property.property) != "" ? 0 : 8)  aria-label=property.name testId=`design-property-${property.id}` disabled=designWriting hatch="control" data-tip=property.binding data-nudge=nudgeKind(property.property) data-nudge-min=nudgeMin(property.property)
                         match designChanged
                           case some(result)
                             if result.source != "" and result.availableProperties.length > 0
@@ -2372,7 +2422,7 @@ component Studio
                                 row class=FieldShell
                                   row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.secondary" pointer-events="none" aria-hidden=true
                                     Icon(name="plus", size=14, angle=0)
-                                  select value="" change=addDesignProperty class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Add property" disabled=designWriting
+                                  select hatch="control" value="" change=addDesignProperty class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Add property" disabled=designWriting
                                     option "Add property…" value=""
                                     for property in result.availableProperties key=property.value
                                       option property.label value=property.value
@@ -2408,7 +2458,7 @@ component Studio
                               FieldLabel(label=(doc.route != "" ? "Route" : "Preview URL"))
                               if doc.route != ""
                                 InlineField(minimum="", prefix="", icon="route", value=doc.route, accessibleLabel="Screen route", hint="Route in the connected project", testId="screen-route", disabled=false, change=prop("route"))
-                                button press=toggleNative class=RowButton height=26 color=(nativeOpen ? "ink.selected" : "ink.secondary") aria-pressed=nativeOpen data-tip=(nativeOpen ? "Hide native preview" : "Show native preview · See this screen in the app's native iOS build") testId="screen-native"
+                                button press=toggleNative class=RowButton height=26 color=(nativeOpen ? "ink.selected" : "ink.secondary") aria-pressed=nativeOpen hatch="control" data-tip=(nativeOpen ? "Hide native preview" : "Show native preview · See this screen in the app's native iOS build") testId="screen-native"
                                   Icon(name="smartphone", size=14, angle=0)
                                   text (nativeOpen ? "Hide native preview" : "Preview on iOS")
                               else
@@ -2424,7 +2474,7 @@ component Studio
                             if addingViewport
                               column gap=1 padding=4 border-radius="radius.control" background-color="surface.field"
                                 for set in doc.deviceSets key=set.slug
-                                  button press=addViewportSet(set.name) class=RowButton height=26 aria-label=`Add ${set.name} set` data-tip=`Add each size in ${set.name} that this screen does not show yet` testId=`variant-set-${set.slug}`
+                                  button press=addViewportSet(set.name) class=RowButton height=26 aria-label=`Add ${set.name} set` hatch="control" data-tip=`Add each size in ${set.name} that this screen does not show yet` testId=`variant-set-${set.slug}`
                                     column color="ink.selected"
                                       Icon(name="monitor-smartphone", size=14, angle=0)
                                     text set.label flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
@@ -2440,7 +2490,7 @@ component Studio
                             row class=FieldShell
                               row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" pointer-events="none" aria-hidden=true
                                 Icon(name=deviceIcon(v.name), size=14, angle=0)
-                              select value=v.name change=prop("preset") class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Viewport preset" testId="viewport-preset"
+                              select hatch="control" value=v.name change=prop("preset") class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Viewport preset" testId="viewport-preset"
                                 if v.name == "Custom"
                                   option "Custom" value="Custom" disabled=true
                                 for device in doc.devices key=device.slug
@@ -2449,11 +2499,11 @@ component Studio
                               PropertyField(label="W", accessibleLabel="Viewport width", value=`${v.width}`, change=prop("width"), testId="frame-width")
                               PropertyField(label="H", accessibleLabel="Viewport height", value=`${v.height}`, change=prop("height"), testId="frame-height")
                               if v.canAutoHeight
-                                button press=prop("heightMode", "content") class=(v.autoHeight ? SmallToolSelected : SmallTool) width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height"
+                                button press=prop("heightMode", "content") class=(v.autoHeight ? SmallToolSelected : SmallTool) width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight hatch="control" data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height"
                                   Icon(name="fold-vertical", size=14, angle=0)
                             if v.canAutoHeight
                               FieldLabel(label="List preview")
-                              select value=v.listRows change=prop("listRows") class=Field aria-label="List preview rows" testId="list-rows"
+                              select hatch="control" value=v.listRows change=prop("listRows") class=Field aria-label="List preview rows" testId="list-rows"
                                 option "First 5 rows" value="5"
                                 option "First 10 rows" value="10"
                                 option "First 20 rows" value="20"
@@ -2480,10 +2530,10 @@ component Studio
                             PropertyField(label="W", accessibleLabel="Width", value=`${n.width}`, change=prop("width"), testId="width")
                             PropertyField(label="H", accessibleLabel="Height", value=`${n.height}`, change=prop("height"), testId="height")
                           row class=Segmented
-                            button press=prop("widthMode", "fixed") class=(n.widthMode == "fixed" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fixed") aria-label="Fixed width" data-tip="Keep this width in every viewport" testId="width-fixed"
+                            button press=prop("widthMode", "fixed") class=(n.widthMode == "fixed" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fixed") aria-label="Fixed width" hatch="control" data-tip="Keep this width in every viewport" testId="width-fixed"
                               Icon(name="move-horizontal", size=14, angle=0)
                               text "Fixed"
-                            button press=prop("widthMode", "fill") class=(n.widthMode == "fill" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fill") aria-label="Fill width" data-tip="Stretch with the viewport" testId="width-fill"
+                            button press=prop("widthMode", "fill") class=(n.widthMode == "fill" ? SegmentOn : Segment) aria-pressed=(n.widthMode == "fill") aria-label="Fill width" hatch="control" data-tip="Stretch with the viewport" testId="width-fill"
                               Icon(name="stretch-horizontal", size=14, angle=0)
                               text "Fill"
                         column class=PanelSection
@@ -2527,7 +2577,7 @@ component Studio
                 else
                   row overflow-x="auto" height=56 flex-shrink=0 align-items="center" padding="0 16px" gap=0 aria-label="Design history"
                     for point in history.entries key=point.id
-                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}` aria-pressed=(historySelected == point.id) data-tip=`${point.label} · ${point.target} · ${point.timeLabel}`
+                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}` aria-pressed=(historySelected == point.id) hatch="control" data-tip=`${point.label} · ${point.target} · ${point.timeLabel}`
                         Icon(name=point.icon, size=14, angle=0)
                         text `${point.number}` font="type.caption" font-variant-numeric="tabular-nums"
                       if point.number < history.entries.length
@@ -2539,15 +2589,15 @@ component Studio
                           Icon(name=point.icon, size=14, angle=0)
                         text point.label font-weight=600
                         text point.target color="ink.secondary"
-                        text `${point.actor == "ai" ? "AI" : "You"} · ${point.timeLabel}` data-tip=point.time color="ink.muted" font="type.caption"
+                        text `${point.actor == "ai" ? "AI" : "You"} · ${point.timeLabel}` hatch="control" data-tip=point.time color="ink.muted" font="type.caption"
                       for change in point.changes key=change.id
                         row gap=8 align-items="center" flex-wrap="wrap" min-height=24
-                          text change.property width=120 font="type.caption" color="ink.secondary" data-tip=change.target overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
+                          text change.property width=120 font="type.caption" color="ink.secondary" hatch="control" data-tip=change.target overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                           text change.before max-width=320 overflow-x="auto" white-space="pre-wrap" font="type.mono" padding="1px 6px" border-radius=4 background-color="surface.diff-remove" color="ink.diff-remove"
                           column color="ink.muted"
                             Icon(name="arrow-right", size=12, angle=0)
                           text change.after max-width=320 overflow-x="auto" white-space="pre-wrap" font="type.mono" padding="1px 6px" border-radius=4 background-color="surface.diff-add" color="ink.diff-add"
-                          text change.target max-width=280 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=change.target font="type.mono" color="ink.muted"
+                          text change.target max-width=280 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=change.target font="type.mono" color="ink.muted"
             if codeOpen
               column position="absolute" inset=0 z-index=10 background-color="surface.scrim" align-items="center" justify-content="center" padding=24 box-sizing="border-box"
                 column class=Dialog width=680 height=540 max-height="85%"
@@ -2574,7 +2624,7 @@ component Studio
                               row height=36 box-sizing="border-box" padding="0 12px" gap=8 align-items="center" background-color="surface.field"
                                 column color="ink.secondary"
                                   Icon(name="file-code", size=14, angle=0)
-                                text file.file font="type.mono" color="ink.primary" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=file.file
+                                text file.file font="type.mono" color="ink.primary" flex=1 min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=file.file
                                 text `${file.changes.length} ${file.changes.length == 1 ? "change" : "changes"}` font="type.caption" color="ink.muted"
                               for change, c in file.changes key=change.key
                                 row padding="12px 8px 12px 12px" gap=12 align-items="flex-start" border-top="1px solid line.subtle" testId=`review-change-${f}-${c}`
@@ -2586,13 +2636,13 @@ component Studio
                                       if change.element != ""
                                         text `on ${change.element}` font="type.body" color="ink.secondary" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                       if change.added
-                                        text "New" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.diff-add" color="ink.diff-add" data-tip="Adds a property that was not set in source"
+                                        text "New" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.diff-add" color="ink.diff-add" hatch="control" data-tip="Adds a property that was not set in source"
                                       if change.replaced
-                                        text "Replaces expression" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.notice" color="ink.selected" data-tip="Replaces a responsive or data-driven expression with a static value"
+                                        text "Replaces expression" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.notice" color="ink.selected" hatch="control" data-tip="Replaces a responsive or data-driven expression with a static value"
                                       if change.shared
-                                        text "Shared style" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.notice" color="ink.selected" data-tip="Updates every element that uses this style"
+                                        text "Shared style" font="type.caption" padding="0 6px" border-radius=8 background-color="surface.notice" color="ink.selected" hatch="control" data-tip="Updates every element that uses this style"
                                       row flex=1
-                                      text `L${change.line}` font="type.mono" color="ink.muted" data-tip=change.location
+                                      text `L${change.line}` font="type.mono" color="ink.muted" hatch="control" data-tip=change.location
                                     column border="1px solid line.subtle" border-radius=6 overflow="hidden"
                                       if not change.added
                                         row gap=8 padding="4px 8px" align-items="center" background-color="surface.diff-remove" color="ink.diff-remove"
@@ -2638,7 +2688,7 @@ component Studio
                         Icon(name="circle-alert", size=28, angle=0)
                         text (linkState == "mismatch" or appOffline ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem" font-weight=600 color="ink.primary"
                     else
-                      ScreenView(source=doc.previewSource, layers=doc.layers, prefix="preview", selected="", dx=0, dy=0, resizing=false, activate=previewClick)
+                      ScreenView(zoom=0, width=0, height=0, source=doc.previewSource, layers=doc.layers, prefix="preview", selected="", dx=0, dy=0, resizing=false, activate=previewClick)
         if entry.name == "project" or entry.name == "addScreen"
           column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box"
             column class=Dialog width=420
@@ -2650,7 +2700,7 @@ component Studio
                   text (entry.name == "project" ? (projectMode == "new" ? "Opens in its own workspace" : "Connect a running Exact app") : (screenKind == "add" ? "Choose a route from your project" : "Start from an editable blank screen")) font="type.caption" color="ink.secondary"
                 if entry.name == "addScreen" and screenKind == "add"
                   IconButton(icon="refresh-cw", label="Refresh screens", hint="Refresh screens · Reload the route list from your project", shortcut="", selected=false, disabled=pending(discovered), testId="refresh-discovery", press=refreshDiscovery)
-                button id="closeLibrary" press=closeLibrary class=Tool aria-label="Close" data-tip="Close" testId="close-library"
+                button id="closeLibrary" press=closeLibrary class=Tool aria-label="Close" hatch="control" data-tip="Close" testId="close-library"
                   Icon(name="x", size=16, angle=0)
               column padding=16 gap=16 overflow-y="auto" min-height=0
                 if entry.name == "project"
@@ -2718,14 +2768,14 @@ component Studio
                                       Icon(name=(screen.added ? "check" : "route"), size=14, angle=0)
                                     column flex=1 min-width=0 gap=0 align-items="flex-start"
                                       text screen.name font="type.body" font-weight=500
-                                      text screen.path font="type.mono" color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.secondary") text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=screen.path
+                                      text screen.path font="type.mono" color=(screenPath == screen.route and screenName == screen.name ? "ink.selected" : "ink.secondary") text-align="left" width="100%" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=screen.path
                                     if screen.added
                                       text "Added" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field"
                                     else
                                       if screen.dynamic
                                         text "Set path" font="type.caption" color="ink.selected" padding="1px 6px" border-radius=8 background-color="surface.notice"
                                       if screen.state != ""
-                                        text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s fixture data instead of its server"
+                                        text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" hatch="control" data-tip="Fixtures · Opens with the app’s fixture data instead of its server"
                   column gap=4
                     FieldLabel(label="Screen name")
                     input value=screenName input=screenNameInput class=Field placeholder="Settings" aria-label="Screen name" testId="new-screen-name"
@@ -2741,7 +2791,7 @@ component Studio
                     row class=FieldShell
                       row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" aria-hidden=true
                         Icon(name=(doc.deviceSets.filter(s => s.name == screenPreset).length > 0 ? "monitor-smartphone" : deviceIcon(screenPreset)), size=14, angle=0)
-                      select value=screenPreset change=choosePreset class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Viewports" testId="new-screen-viewports"
+                      select hatch="control" value=screenPreset change=choosePreset class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Viewports" testId="new-screen-viewports"
                         for set in doc.deviceSets key=set.slug
                           option set.label value=set.name
                         for device in doc.devices key=device.slug
@@ -2761,7 +2811,7 @@ component Studio
                     text (doc.projectUrl == "" or projectMode == "new" ? "Connect" : "Save")
                 else
                   if screenKind == "add" and discovered.owner == doc.projectUrl and not pending(discovered) and addableScreens > 0 and not libraryBlocked
-                    button press=addAllScreens disabled=pending(libraryChanged) class=SecondaryButton data-tip="Add every listed screen that is not on the canvas yet, each with the chosen viewports" testId="add-all-screens"
+                    button press=addAllScreens disabled=pending(libraryChanged) class=SecondaryButton hatch="control" data-tip="Add every listed screen that is not on the canvas yet, each with the chosen viewports" testId="add-all-screens"
                       Icon(name="layout-grid", size=14, angle=0)
                       text `Add all ${addableScreens}`
                   row flex=1
@@ -2809,7 +2859,7 @@ component Studio
                             for screen, i in onboardRoutes key=screen.route
                               // One surface per row: the preview button fills it under the checkbox, so hover, press and focus cover the whole row.
                               row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px"
-                                button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(onboardPicks(screen, onboardReview, onboardToggled)) aria-label=`Add ${screen.name}` data-tip=(onboardPicks(screen, onboardReview, onboardToggled) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(onboardPicks(screen, onboardReview, onboardToggled) ? "ink.selected" : "ink.muted")
+                                button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(onboardPicks(screen, onboardReview, onboardToggled)) aria-label=`Add ${screen.name}` hatch="control" data-tip=(onboardPicks(screen, onboardReview, onboardToggled) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(onboardPicks(screen, onboardReview, onboardToggled) ? "ink.selected" : "ink.muted")
                                   Icon(name=(onboardPicks(screen, onboardReview, onboardToggled) ? "check" : "square"), size=14, angle=0)
                                 button press=focusOnboardScreen(screen.route) aria-label=`Preview ${screen.name}` testId=`onboarding-screen-${i}` position="absolute" inset=0 z-index=0 display="flex" align-items="center" gap=8 padding="0 8px 0 36px" border-width=0 border-radius="radius.control" background-color="transparent" color="ink.primary"
                                   :hover
@@ -2822,9 +2872,9 @@ component Studio
                                     text screen.name font="type.body" font-weight=500 width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                     text screen.path font="type.mono" color="ink.secondary" width="100%" text-align="left" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                   if screen.state != ""
-                                    text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Fixtures · Opens with the app’s test data instead of its server"
+                                    text "Fixtures" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" hatch="control" data-tip="Fixtures · Opens with the app’s test data instead of its server"
                                   if screen.covered
-                                    text "Live" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" data-tip="Live · Opens against the app’s server. A preview state shows this path with test data"
+                                    text "Live" font="type.caption" color="ink.secondary" padding="1px 6px" border-radius=8 background-color="surface.field" hatch="control" data-tip="Live · Opens against the app’s server. A preview state shows this path with test data"
                         if onboardPatterns > 0
                           text `${onboardPatterns} more routes need a concrete path, such as /notes/7. Add them later with Add screen.` font="type.caption" color="ink.muted"
                       column width=300 flex-shrink=0 gap=8 min-height=0
@@ -2868,13 +2918,13 @@ component Studio
                                 for state, i in onboardStates key=state.route
                                   row gap=12 align-items="flex-start" padding="6px 0" border-top=(i == 0 ? "0 solid line.subtle" : "1px solid line.subtle") role="listitem" testId=`onboarding-state-${i}`
                                     column width=(onboardNarrow ? 112 : 172) flex-shrink=0 gap=0
-                                      text state.name font="type.body" font-weight=500 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.name
-                                      text state.path font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" data-tip=state.path
+                                      text state.name font="type.body" font-weight=500 overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=state.name
+                                      text state.path font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis" hatch="control" data-tip=state.path
                                     column flex=1 min-width=0 gap=6 padding-top=1
                                       if state.changes.length == 0
                                         text (onboarding.shared.groups.length == 0 ? "No test data" : "Shared data only") font="type.caption" color="ink.secondary" testId=`onboarding-state-same-${i}`
                                       for change, j in state.changes key=change.id
-                                        row gap=6 align-items="flex-start" data-tip=change.tip
+                                        row gap=6 align-items="flex-start" hatch="control" data-tip=change.tip
                                           column color="ink.selected" flex-shrink=0 padding-top=1
                                             Icon(name=change.icon, size=14, angle=0)
                                           column flex=1 min-width=0 gap=0
@@ -2895,11 +2945,11 @@ component Studio
                                   column gap=4 testId=`onboarding-group-${g}`
                                     row gap=8 align-items="baseline"
                                       text group.title font="type.caption" font-weight=600 color="ink.secondary" flex=1 min-width=0 testId=`onboarding-group-title-${g}`
-                                      text group.source font="type.caption" color="ink.secondary" flex-shrink=0 data-tip=`From ${group.source} · Edit this file to change these, then click Refresh screens`
+                                      text group.source font="type.caption" color="ink.secondary" flex-shrink=0 hatch="control" data-tip=`From ${group.source} · Edit this file to change these, then click Refresh screens`
                                     if group.origin != ""
                                       text group.origin font="type.mono" color="ink.secondary" overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
                                     for line in group.lines key=line.id
-                                      row gap=8 align-items="center" data-tip=line.tip
+                                      row gap=8 align-items="center" hatch="control" data-tip=line.tip
                                         if line.icon != ""
                                           column color="ink.secondary" flex-shrink=0
                                             Icon(name=line.icon, size=14, angle=0)
@@ -2918,7 +2968,7 @@ component Studio
                         text "Choose the devices every screen starts with, and their sizes. Change them later with Devices in the Screens panel." font="type.caption" color="ink.secondary"
                         for device in onboardDevices key=device.slug
                           row gap=8 align-items="center" height=32 testId=`onboarding-device-${device.slug}`
-                            button press=toggleOnboardDevice(device.name) class=SmallTool role="checkbox" aria-checked=device.chosen aria-label=`Use ${device.name}` data-tip=(device.chosen ? `Leave out ${device.name}` : `Use ${device.name}`) testId=`onboarding-use-${device.slug}` color=(device.chosen ? "ink.selected" : "ink.muted")
+                            button press=toggleOnboardDevice(device.name) class=SmallTool role="checkbox" aria-checked=device.chosen aria-label=`Use ${device.name}` hatch="control" data-tip=(device.chosen ? `Leave out ${device.name}` : `Use ${device.name}`) testId=`onboarding-use-${device.slug}` color=(device.chosen ? "ink.selected" : "ink.muted")
                               Icon(name=(device.chosen ? "check" : "square"), size=14, angle=0)
                             column color="ink.muted" flex-shrink=0
                               Icon(name=kindIcon(device.kind), size=14, angle=0)
@@ -2938,9 +2988,9 @@ component Studio
                 else
                   text (onboardPicked.length == 0 ? "Choose at least one device." : `${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"} × ${onboardPicked.length} ${onboardPicked.length == 1 ? "device" : "devices"}`) font="type.caption" color="ink.secondary" flex=1 min-width=0 testId="onboarding-summary"
                 if not onboardReview
-                  button press=connectOnly disabled=pending(libraryChanged) class=SecondaryButton data-tip="Connect only · Connect the app without adding screens. Add them later with Add screen" testId="onboarding-connect-only"
+                  button press=connectOnly disabled=pending(libraryChanged) class=SecondaryButton hatch="control" data-tip="Connect only · Connect the app without adding screens. Add them later with Add screen" testId="onboarding-connect-only"
                     text "Connect only"
-                button press=finishOnboarding disabled=(not onboardReady or onboardChosen.length == 0 or onboardPicked.length == 0 or pending(libraryChanged)) class=PrimaryButton data-tip=(onboardReview ? "Apply · Add and remove screens and devices to match, in one undo step" : "") testId="onboarding-finish"
+                button press=finishOnboarding disabled=(not onboardReady or onboardChosen.length == 0 or onboardPicked.length == 0 or pending(libraryChanged)) class=PrimaryButton hatch="control" data-tip=(onboardReview ? "Apply · Add and remove screens and devices to match, in one undo step" : "") testId="onboarding-finish"
                   Icon(name=(onboardReview ? "check" : "plus"), size=14, angle=0)
                   text (onboardReview ? "Apply" : `Add ${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"}`)
         if entry.name == "devices"
@@ -2974,11 +3024,11 @@ component Studio
                     row class=FieldShell flex=1 min-width=0
                       row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" aria-hidden=true
                         Icon(name=(deviceToAdd == "" ? "monitor-smartphone" : deviceIcon(deviceToAdd)), size=14, angle=0)
-                      select value=deviceToAdd change=chooseDeviceToAdd class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Device to add" testId="device-add-choice"
+                      select hatch="control" value=deviceToAdd change=chooseDeviceToAdd class=Field flex=1 background-color="transparent" padding-left=0 aria-label="Device to add" testId="device-add-choice"
                         option "Choose a device" value=""
                         for device in addableDevices key=device.slug
                           option device.label value=device.name
-                    button press=addDeviceToAll disabled=(deviceToAdd == "" or pending(changed)) class=SecondaryButton data-tip="Add · Give every screen a viewport of this device, then tidy" testId="device-add"
+                    button press=addDeviceToAll disabled=(deviceToAdd == "" or pending(changed)) class=SecondaryButton hatch="control" data-tip="Add · Give every screen a viewport of this device, then tidy" testId="device-add"
                       Icon(name="plus", size=14, angle=0)
                       text "Add"
                 if doc.status != "" and doc.status != "Saved"
@@ -3009,7 +3059,7 @@ component Studio
                   column gap=10
                     ExpoSetupStep(number="1", text="Sign in to expo.dev and open Access tokens.")
                     row padding-left=28
-                      link href="https://expo.dev/settings/access-tokens" class=SecondaryButton text-decoration="none" data-tip="Access tokens · Opens expo.dev in a new tab" testId="expo-token-page"
+                      link href="https://expo.dev/settings/access-tokens" class=SecondaryButton text-decoration="none" hatch="control" data-tip="Access tokens · Opens expo.dev in a new tab" testId="expo-token-page"
                         text "Open Access tokens"
                         column color="ink.muted"
                           Icon(name="external-link", size=12, angle=0)
@@ -3029,7 +3079,7 @@ component Studio
                     text expoSetupError role="alert" color="ink.primary" font="type.caption" flex=1 testId="expo-setup-error"
               row padding="12px 16px" gap=8 align-items="center" border-top="1px solid line.subtle"
                 if expo.configured
-                  button press=removeExpo class=SecondaryButton color="ink.danger" disabled=pending(expoSaved) data-tip="Disconnect · Forget the token and stop the cloud iPhone" testId="expo-remove"
+                  button press=removeExpo class=SecondaryButton color="ink.danger" disabled=pending(expoSaved) hatch="control" data-tip="Disconnect · Forget the token and stop the cloud iPhone" testId="expo-remove"
                     Icon(name="unplug", size=14, angle=0)
                     text "Disconnect"
                 row flex=1
@@ -3049,7 +3099,7 @@ component FileHeader
     toggle: action
   view
     row height=(compact ? 40 : 48) flex-shrink=0 box-sizing="border-box" align-items="center" gap=2 padding=(compact ? "0 4px" : "0 8px") border-bottom=(compact ? "none" : "1px solid line.subtle")
-      button popovertarget="project-menu" disabled=disabled class=TreeRow display="flex" align-items="center" gap=8 flex=1 min-width=0 height=(compact ? 32 : 36) padding="0 6px" border-width=0 background-color="transparent" color="ink.primary" text-align="left" aria-label="Projects" aria-haspopup="menu" data-tip=(subtitle == "" ? "Projects · Switch projects or change this one" : `Projects · ${subtitle}`) testId="project-connection"
+      button popovertarget="project-menu" disabled=disabled class=TreeRow display="flex" align-items="center" gap=8 flex=1 min-width=0 height=(compact ? 32 : 36) padding="0 6px" border-width=0 background-color="transparent" color="ink.primary" text-align="left" aria-label="Projects" aria-haspopup="menu" hatch="control" data-tip=(subtitle == "" ? "Projects · Switch projects or change this one" : `Projects · ${subtitle}`) testId="project-connection"
         row width=22 height=22 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.action" color="ink.on-action" aria-hidden=true
           Icon(name="layers", size=13, angle=0)
         column flex=1 min-width=0 gap=0
@@ -3079,16 +3129,16 @@ component ActionBar
     toggle: action
   view
     row height=(compact ? 40 : 48) flex-shrink=0 box-sizing="border-box" align-items="center" gap=2 padding=(compact ? "0 4px" : "0 8px") border-bottom=(compact ? "none" : "1px solid line.subtle")
-      button press=undo aria-keyshortcuts="Meta+z Control+z" class=Tool display=(narrow ? "none" : "flex") disabled=not canUndo aria-label="Undo" data-tip="Undo (⌘Z)" testId="undo"
+      button press=undo aria-keyshortcuts="Meta+z Control+z" class=Tool display=(narrow ? "none" : "flex") disabled=not canUndo aria-label="Undo" hatch="control" data-tip="Undo (⌘Z)" testId="undo"
         Icon(name="undo-2", size=16, angle=0)
-      button press=redo aria-keyshortcuts="Meta+Shift+z Control+Shift+z" class=Tool display=(narrow ? "none" : "flex") disabled=not canRedo aria-label="Redo" data-tip="Redo (⇧⌘Z)" testId="redo"
+      button press=redo aria-keyshortcuts="Meta+Shift+z Control+Shift+z" class=Tool display=(narrow ? "none" : "flex") disabled=not canRedo aria-label="Redo" hatch="control" data-tip="Redo (⇧⌘Z)" testId="redo"
         Icon(name="redo-2", size=16, angle=0)
-      button press=save aria-keyshortcuts="Meta+s Control+s" class=Tool display=(narrow and compact ? "none" : "flex") aria-label="Save" data-tip="Save (⌘S)" testId="save"
+      button press=save aria-keyshortcuts="Meta+s Control+s" class=Tool display=(narrow and compact ? "none" : "flex") aria-label="Save" hatch="control" data-tip="Save (⌘S)" testId="save"
         Icon(name="save", size=16, angle=0)
       row flex=1 min-width=(compact ? 8 : 0) display=(minimal ? "none" : "flex")
-      button press=preview disabled=not canPreview class=Tool display=(minimal ? "none" : "flex") aria-label="Preview" data-tip="Preview · Open this screen full size to use it like the app" testId="preview"
+      button press=preview disabled=not canPreview class=Tool display=(minimal ? "none" : "flex") aria-label="Preview" hatch="control" data-tip="Preview · Open this screen full size to use it like the app" testId="preview"
         Icon(name="play", size=16, angle=0)
-      button press=exportCode disabled=not canExport class=PrimaryButton display=(minimal ? "none" : "flex") margin="0 2px" data-tip=(canExport ? "Export Contract source" : "Export is available for editable screens") testId="export"
+      button press=exportCode disabled=not canExport class=PrimaryButton display=(minimal ? "none" : "flex") margin="0 2px" hatch="control" data-tip=(canExport ? "Export Contract source" : "Export is available for editable screens") testId="export"
         text "Export"
       IconButton(icon="panel-right", label=(open ? "Hide inspector" : "Show inspector"), hint=(open ? "Hide inspector panel" : "Show inspector panel"), shortcut="", selected=false, disabled=false, testId="toggle-inspector", press=toggle)
 
@@ -3115,8 +3165,64 @@ component ElementIcon
   view
     Icon(name=(kind == "text" or kind == "span" ? "type" : kind == "button" ? "rectangle-horizontal" : kind == "row" ? "columns-2" : kind == "column" ? "rows-2" : kind == "grid" ? "grid-2x2" : kind == "image" or kind == "img" ? "image" : kind == "input" ? "text-cursor-input" : kind == "screen" or kind == "main" ? "frame" : "square"), size=14, angle=0)
 
+// A frame's title: the screen's name, then the viewport in a quieter tone, 11px with its baseline 8px above the frame.
+// A name too long for the frame ends in an ellipsis, and the viewport shows only where two of its letters fit: until
+// then it wraps to a second line, which the row's height hides. A selected frame adds the selection's marks.
+component FrameMarks
+  props
+    x: number
+    y: number
+    width: number
+    height: number
+    zoom: number
+    name: string
+    variant: string
+    selected: bool
+  view
+    row position="absolute" left=x top=(y - 19) width=(width * zoom) height=14 flex-wrap="wrap" column-gap=6 overflow="hidden" font="type.caption" line-height="14px" white-space="nowrap" color=(selected ? "accent" : "canvas.title")
+      text name flex="0 1 auto" min-width=0 max-width="100%" font-weight=500 overflow="hidden" text-overflow="ellipsis"
+      text variant flex="1 1 22px" min-width=0 opacity=0.7 overflow="hidden" text-overflow="ellipsis"
+    if selected
+      SelectionBox(x=x, y=y, width=(width * zoom), height=(height * zoom))
+      // The frame's size, centred 8px under it. The canvas sets it at 10px divided by the zoom and scales it down, which
+      // below 50% zoom gives the system font's tighter display cut; `type.frame-size`, 9.5px, is that size here.
+      row position="absolute" left=(x + width * zoom / 2) top=(y + height * zoom + 8) translate="-50% 0px" height=16 padding="0 5px" align-items="center" border-radius=3 background-color="accent" color="ink.on-action" font="type.frame-size" font-weight=500 line-height="16px" white-space="nowrap"
+        text `${round(width)} × ${round(height)}`
+
+// The selected layer of a blank screen, where the canvas renderer's `resolveLayer` puts it.
+component LayerMarks
+  props
+    n: Layer
+    x: number
+    y: number
+    room: number
+    zoom: number
+    dx: number
+    dy: number
+    resizing: bool
+  derive left = n.x + (resizing ? 0 : dx)
+  derive top = n.y + (resizing ? 0 : dy)
+  derive width = n.widthMode == "fill" ? max(1, room - left - n.right + (resizing ? dx : 0)) : max(1, n.width + (resizing ? dx : 0))
+  derive height = max(1, n.height + (resizing ? dy : 0))
+  view
+    SelectionBox(x=(x + left * zoom), y=(y + top * zoom), width=(width * zoom), height=(height * zoom))
+
+// The selection's 1px outline, centred on the box's edge, and the resize handle on its bottom right corner.
+component SelectionBox
+  props
+    x: number
+    y: number
+    width: number
+    height: number
+  view
+    column position="absolute" left=(x - 0.5) top=(y - 0.5) width=(width + 1) height=(height + 1) box-sizing="border-box" border="1px solid accent"
+    column position="absolute" left=(x + width - 3.5) top=(y + height - 3.5) width=7 height=7 box-sizing="border-box" border="1px solid accent" background-color="canvas.handle"
+
 component ScreenView
   props
+    zoom: number
+    width: number
+    height: number
     source: string
     layers: Layer[]
     prefix: string
@@ -3134,7 +3240,10 @@ component ScreenView
         for url in [source] key=url
           // Nothing is painted behind a live app: it is composited apart and scaled, so any colour there would show at its
           // edges. The preview proxy gives a page without a background the browser's default canvas colour instead.
-          iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
+          if zoom == 0
+            iframe id=prefix src=url width="100%" height="100%" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
+          else
+            iframe id=prefix src=url hatch="preview" data-camera-zoom=`${zoom}` width=`${width}px` height=`${height}px` scale=zoom transform-origin="top left" border="none" outline="none" box-shadow="none" flex-shrink=0 title="Live app preview" sandbox="allow-scripts allow-same-origin allow-forms" testId=`${prefix}-app`
       else
         for n in layers key=n.id
           ScreenLayer(n=n, prefix=prefix, selected=(selected == n.id), dx=dx, dy=dy, resizing=resizing, activate=activate)

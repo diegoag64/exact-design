@@ -319,6 +319,7 @@ const sources: Sources = {
   discover: async ([owner,existing,revision]) => {
     if(!owner) return {owner,routes:[],missing:[],error:'',notice:'',shared:noShared()};
     try {
+      const previewOrigin=projectUrl(owner);
       const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
       // Screens whose route the app no longer lists are flagged instead of loading its not-found page.
       const missing=result.error?[]:[...new Set(existing)].filter(route=>route&&!result.routes.some(r=>routeServed(route,r.route)));
@@ -326,7 +327,7 @@ const sources: Sources = {
         // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
         // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one. Onboarding
         // previews belong to no project's canvas, so they take a key of their own.
-        previewSource:route.dynamic?'':framePreview('p-onboarding',owner+route.route,`onboarding-${i}`,844,false,false),
+        previewSource:route.dynamic?'':framePreview('p-onboarding',previewOrigin+route.route,`onboarding-${i}`,844,false,false),
         changes:result.data.changes.get(route.route)??[]})),missing,error:result.error,notice:result.notice,shared:result.data.shared};
     } catch(e) {
       if((e as {code?:string}).code==='bake') throw e;
@@ -479,5 +480,5 @@ const sources: Sources = {
   },
 };
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native);
-export const surfaces = { design: 9 };
+export const surfaces = { design: 10 };
 export function draw(_surface: string, args: unknown[], ctx: Ctx2D, frame: Frame): boolean { render(args, ctx, frame); return false; }

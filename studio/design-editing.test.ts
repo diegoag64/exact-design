@@ -215,3 +215,46 @@ test('draft padding and gap changes refresh every outline when applied and remov
     bridge.server.stop(true);app.stop(true);
   }
 },15000);
+
+test('selection outlines skip covered screens and other routes',async()=>{
+  const inspector=await readFile(resolve(import.meta.dir,'../.exact-sdk/host/web-js/inspect-dev.js'),'utf8');
+  // Exact keeps a covered navigation entry mounted and inert beneath the screen that covers it.
+  const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>{
+    const path=new URL(req.url).pathname;
+    if(path==='/__dev/inspect.js')return new Response(inspector,{headers:{'content-type':'text/javascript'}});
+    return new Response(`<html><head></head><body><div id="exact-root"><div ${path==='/'?'':'inert'}><div data-site="2" style="height:40px">Today</div></div>${path==='/'?'':'<div data-site="2" style="height:20px">Plan</div>'}</div></body></html>`,{headers:{'content-type':'text/html'}});
+  }}),bridge=new ElementBridge(app.url.origin);
+  let suite:any,context:any;
+  try{
+    suite=await suiteBrowser();const first=await suite.newPage();context=first.context();
+    const pages:Record<string,any>={phone:first,tablet:await context.newPage(),plan:await context.newPage()};
+    const outline=(page:any)=>page.evaluate(async()=>(await import('/__dev/inspect.js')).frame({kind:'outline',plan:'plan',sites:[2]}));
+    const heights=(page:any)=>page.evaluate(()=>[...document.querySelectorAll('[data-exact-outline]')].map(mark=>mark.getBoundingClientRect().height));
+    const shows=(page:any,expected:number[])=>page.waitForFunction(expected=>JSON.stringify([...document.querySelectorAll('[data-exact-outline]')].map(mark=>mark.getBoundingClientRect().height))===expected,JSON.stringify(expected),{polling:50,timeout:5000});
+    for(const [name,page]of Object.entries(pages)){
+      await page.goto(bridge.origin+(name==='plan'?'/plan':'/')+'?__ed_frame='+name);
+      await page.evaluate(async()=>{
+        globalThis.exact={plan:'plan'};
+        const inspector=await import('/__dev/inspect.js');
+        inspector.install({report:()=>{},facts:()=>({plan:'plan'})});
+        await inspector.frame({on:true,seq:1});
+      });
+    }
+    const end=Date.now()+5000;
+    while(!Object.keys(pages).every(name=>bridge.frames.has(name))){if(Date.now()>end)throw new Error('Previews did not register');await new Promise(r=>setTimeout(r,50));}
+    // The covered Today element never gets an outline, even without a selection to scope by.
+    await outline(pages.plan);expect(await heights(pages.plan)).toEqual([20]);
+    bridge.linkedOutline('phone');await shows(pages.plan,[]);
+    for(const page of Object.values(pages))await outline(page);
+    expect(await Promise.all(Object.values(pages).map(heights))).toEqual([[40],[40],[]]);
+    // Selecting the other screen moves the outlines there.
+    bridge.linkedOutline('plan');await shows(pages.plan,[20]);await shows(pages.phone,[]);await shows(pages.tablet,[]);
+    // Clearing the selection removes the outline, and selecting again shows only the new one.
+    bridge.deselect('plan');await shows(pages.plan,[]);
+    bridge.linkedOutline('plan');await pages.plan.waitForTimeout(200);expect(await heights(pages.plan)).toEqual([]);
+    await outline(pages.plan);await shows(pages.plan,[20]);
+  }finally{
+    await context?.close();await suite?.browser.close();
+    bridge.server.stop(true);app.stop(true);
+  }
+},20000);

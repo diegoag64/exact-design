@@ -5,13 +5,14 @@ import type {Ctx2D, Frame} from './app.contract.d.ts';
 
 function context() {
   const labels: string[] = [];
-  let measures = 0;
+  let measures = 0, strokes = 0;
   const c = new Proxy({font: ''}, {get(target, key) {
     if (key === 'measureText') return (text: string) => { measures++; return {width: text.length * 6}; };
     if (key === 'fillText') return (text: string) => labels.push(text);
+    if (key === 'stroke' || key === 'strokeRect') return () => { strokes++; };
     return key in target ? target[key as keyof typeof target] : () => {};
   }}) as unknown as Ctx2D;
-  return {c, labels, measures: () => measures};
+  return {c, labels, measures: () => measures, strokes: () => strokes};
 }
 const frame = {width: 1280, height: 800} as Frame;
 
@@ -54,4 +55,21 @@ test('a font load remeasures labels and an empty truncation draws no text', () =
   ctx.labels.length = 0;
   draw(0.01);
   expect(ctx.labels).toEqual([]);
+});
+
+test('guides only leaves titles and the selection to the view and still draws snap guides', () => {
+  const ctx = context(), workspace = createWorkspace();
+  const first = workspace.views[0];
+  workspace.views.push({...first, id: 'aligned', y: first.y + first.height + 200});
+  const draw = (snapping: boolean, guidesOnly: boolean) => render([JSON.stringify({...workspace, active: first.id}), first.id, 1, 0, 0, 0, 0, false, snapping, guidesOnly], ctx.c, frame);
+  draw(false, true);
+  expect(ctx.labels).toEqual([]);
+  expect(ctx.strokes()).toBe(0);
+  draw(true, true);
+  expect(ctx.labels.some(label => label.includes('×'))).toBe(false);
+  const guides = ctx.strokes();
+  expect(guides).toBeGreaterThan(0);
+  draw(true, false);
+  expect(ctx.labels.some(label => label.includes('×'))).toBe(true);
+  expect(ctx.strokes()).toBeGreaterThan(guides * 2);
 });

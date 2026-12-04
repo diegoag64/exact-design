@@ -12,7 +12,22 @@ export function liveFrames(frames:Map<string,ElementFrame>){const now=Date.now()
 export type ElementFrame={frame:string;page?:string;build:string;plan:string;generation?:string;inspecting:boolean;nodes:ElementNode[];tree?:number;seen:number;contentHeight?:number;viewportHeight?:number;fullHeight?:boolean;width?:number;url?:string;routeUrl?:string};
 const generationPath=/^\/\.exact\/gen\/[a-f0-9]{32}\/$/;
 const entryPath=/\/app(?:-[\w-]+)?\.js$/;
+const devFramePolicy=/^frame-ancestors 'self' http:\/\/127\.0\.0\.1:\d+$/;
+const appleFrameOrigin='http://exact.invalid';
 const script=readFileSync(new URL('./element-bridge-client.js',import.meta.url),'utf8');
+// Exact outlines every copy of a selection's source, including copies on a navigation entry that another
+// screen covers. Leave those out, and hold a selection's outlines while the helper keeps them off this frame.
+const outlineMatch='wanted.has(el.dataset.site)';
+const outlineScope=`
+let studioOutlines=true,studioOutline=null;
+const exactOutlineSites=outlineSites;
+outlineSites=frame=>{studioOutline=frame.clear?null:frame;if(frame.clear||studioOutlines)exactOutlineSites(frame);};
+export function showStudioOutlines(shown){
+  if(shown===studioOutlines)return;
+  studioOutlines=shown;
+  if(!shown){studioOutline=null;unmark(true);}else if(studioOutline)exactOutlineSites(studioOutline);
+}
+`;
 const bridges=new Map<string,ElementBridge>();
 export function stopElementBridges(){for(const bridge of bridges.values())bridge.server.stop(true);bridges.clear();}
 export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){const port=20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;bridge=new ElementBridge(origin,port);bridges.set(origin,bridge);
@@ -22,6 +37,7 @@ export class ElementBridge {
   frames=new Map<string,ElementFrame>();seq=0;
   private hoverTime=0;
   private activeHover:{owner:string;frame:string;page?:string;plan:string;route:string;site:number;instance:string}|null=null;
+  private activeOutline:{frame:string;route:string}|null=null;
   connections=new Set<unknown>();
   commands=new Map<string,({seq:number;op:string;id:string;plan:string}&Record<string,any>)[]>();
   listeners=new Map<string,Set<ReadableStreamDefaultController<Uint8Array>>>();
@@ -85,7 +101,7 @@ export class ElementBridge {
   select(frame:string,id:string){
     this.send(frame,'select',id);
   }
-  deselect(frame:string){this.send(frame,'deselect','');}
+  deselect(frame:string){this.send(frame,'deselect','');this.linkedOutline('');}
   hover(frame:string,id:string){this.send(frame,'hover',id);}
   private route(frame:ElementFrame){
     const route=frame.routeUrl??frame.url;if(!route)return '';
@@ -111,6 +127,19 @@ export class ElementBridge {
       const previous=this.commands.get(frame.frame)?.find(c=>c.op==='hover');
       if((previous?.id===id&&previous.plan===frame.plan&&previous.page===frame.page)||(!previous&&!id))continue;
       this.send(frame.frame,'hover',id,{page:frame.page});
+    }
+  }
+  /** Exact outlines a selection's source in every page it inspects. Keep those outlines to the selected screen,
+   *  or hide them all when nothing is selected. */
+  linkedOutline(frame:string){this.activeOutline={frame,route:''};this.syncOutlines();}
+  private syncOutlines(){
+    const active=this.activeOutline;if(!active)return;
+    // A source frame that closed leaves the route it last showed.
+    const source=this.frames.get(active.frame);if(source)active.route=this.route(source);
+    for(const frame of liveFrames(this.frames)){
+      const id=frame.frame===active.frame||active.route&&this.route(frame)===active.route?'':'hide';
+      const previous=this.commands.get(frame.frame)?.find(c=>c.op==='outlines');
+      if((previous?.id??'')!==id)this.send(frame.frame,'outlines',id);
     }
   }
   measure(frame:string,id:string){
@@ -176,12 +205,13 @@ export class ElementBridge {
           if(!chunk.ok)throw new Error('Runtime chunk unavailable');
           return chunk.text();
         }))return new Response(null,{status:204});
+        // WebKit resolves a dynamic import in an inline module against the page, not its <base>.
         const safe=base.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-        return new Response(`<!doctype html><html><head><base href="${safe}"><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script></head><body><script type="module">window.__exactDesignEngineReady={};try{await import(${JSON.stringify(entry)});}catch(error){if(error!==window.__exactDesignEngineReady)throw error;}</script></body></html>`,{headers:{'content-type':'text/html','cache-control':'no-store'}});
+        return new Response(`<!doctype html><html><head><base href="${safe}"><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script></head><body><script type="module">window.__exactDesignEngineReady={};try{await import(${JSON.stringify(bundleUrl.pathname+bundleUrl.search)});}catch(error){if(error!==window.__exactDesignEngineReady)throw error;}</script></body></html>`,{headers:{'content-type':'text/html','cache-control':'no-store'}});
       }catch{return this.engineRetry();}
     }
     if(url.pathname==='/__exact_design/client.js')return new Response(script,{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
-    for(const name of ['spacing-client.js','spacing-geometry.js','design-preview-client.js','full-page-client.js','event-stream-client.js','project-hub.js','project-state-hub.js','shared-state-client.js','canvas-input-client.js','plan-client.js','plan-geometry.js'])if(url.pathname==='/__exact_design/'+name)return new Response(readFileSync(new URL('./'+name,import.meta.url),'utf8'),{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
+    for(const name of ['spacing-client.js','spacing-geometry.js','design-preview-client.js','full-page-client.js','event-stream-client.js','project-hub.js','project-state-hub.js','shared-state-client.js','web-locks-client.js','canvas-input-client.js','plan-client.js','plan-geometry.js'])if(url.pathname==='/__exact_design/'+name)return new Response(readFileSync(new URL('./'+name,import.meta.url),'utf8'),{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
     if(url.pathname==='/__exact_design/feedback'&&req.method==='POST'){
       const packet=await req.json(),frame=this.frames.get(packet.frame);
       if(!frame||packet.page!==frame.page||packet.plan!==frame.plan)return new Response(null,{status:409});
@@ -225,7 +255,7 @@ export class ElementBridge {
       const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,generation:typeof body.generation==='string'&&generationPath.test(body.generation)?body.generation:undefined,inspecting:body.inspecting===true,nodes,tree:body.tree,seen:Date.now()};
       this.frames.set(body.frame,frame);
       this.size(frame,{...body,height:body.contentHeight});
-      this.syncHover();
+      this.syncHover();this.syncOutlines();
       if(previous?.page!==frame.page||previous?.plan!==frame.plan||previous?.inspecting!==frame.inspecting)for(const listener of this.feedback)listener(frame,{kind:'ready'});
       return Response.json({commands:(this.commands.get(body.frame)||[]).filter(c=>c.seq>Number(body.after)),tree:frame.tree??null});
     }
@@ -252,6 +282,14 @@ export class ElementBridge {
       const out=new Headers(response.headers);for(const name of ['content-length','content-encoding','transfer-encoding','connection'])out.delete(name);
       const redirect=out.get('location');if(redirect?.startsWith(this.target))out.set('location',this.origin+redirect.slice(this.target.length));
       if(response.headers.get('content-type')?.includes('text/html') && req.method!=='HEAD'){
+        // Exact's Apple web view keeps sandboxed previews inside its own wrapper at this synthetic origin.
+        // Admit that wrapper on preview requests through the loopback proxy, keeping any app-authored policies.
+        const policy=out.get('content-security-policy');
+        if(policy&&url.searchParams.get('__ed_frame')&&req.headers.get('referer')===appleFrameOrigin+'/'){
+          // The dev server appends its framing policy after the app's own policies.
+          const generated=policy.slice(policy.lastIndexOf(',')+1).trim();
+          if(devFramePolicy.test(generated))out.set('content-security-policy',`${policy} ${appleFrameOrigin}`);
+        }
         let html=scopePreviewIdentity(await response.text(),url.searchParams.get('__ed_frame')??'');
         out.delete('etag');out.set('cache-control','no-store');
         // A page with no background of its own gets the browser's default canvas colour, as in a tab of its own. The studio
@@ -259,7 +297,7 @@ export class ElementBridge {
         // at its edges.
         // Observe only the public build ID in Exact's registration. The captured
         // fetch otherwise receives exactly the original request and arguments.
-        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script><script type="module" src="/__exact_design/client.js"></script>`;
+        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script><script type="module" src="/__exact_design/client.js"></script>`;
         html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,head=>head+inject):inject+html;
         return new Response(html,{status:response.status,headers:out});
       }
@@ -273,7 +311,7 @@ export class ElementBridge {
         // The SDK checkout and the application's source stay unchanged.
         if(source.includes('async function inspectTable()')){
           out.delete('etag');out.set('cache-control','no-store');
-          return new Response(source+'\nexport async function prepareStudioInstances(){await inspectTable();}\nexport function refreshStudioOutlines(){place();}\nexport function clearStudioSelection(){inspecting.selected=null;try{sessionStorage.removeItem(key+".selected");}catch{}if(inspecting.outline)inspecting.outline.style.display="none";}\n',{status:response.status,headers:out});
+          return new Response(source.replace(outlineMatch,outlineMatch+' && !el.closest("[inert], [hidden]")')+'\nexport async function prepareStudioInstances(){await inspectTable();}\nexport function refreshStudioOutlines(){place();}\nexport function clearStudioSelection(){inspecting.selected=null;try{sessionStorage.removeItem(key+".selected");}catch{}if(inspecting.outline)inspecting.outline.style.display="none";}\n'+outlineScope,{status:response.status,headers:out});
         }
         return new Response(source,{status:response.status,headers:out});
       }
