@@ -149,7 +149,27 @@ export class AppPreviews {
   steps:Step[]=[];estimate=0;private stepAt=0;private ticker?:ReturnType<typeof setInterval>;
   private constructor(readonly service:NativePreviews,readonly appDir:string){this.key=hash(appDir).slice(0,16);this.dir=join(service.cache,this.key);}
   static async open(service:NativePreviews,dir:string){const a=new AppPreviews(service,dir);await mkdir(join(a.dir,'shots'),{recursive:true});try{a.disk=JSON.parse(await readFile(join(a.dir,'state.json'),'utf8'));}catch{}return a;}
-  async inputs(){const entries:string[]=[];const walk=async(dir:string,rel='')=>{for(const e of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){if(e.isSymbolicLink())continue;const path=join(dir,e.name),name=rel+e.name;if(e.isDirectory()){if(!e.name.startsWith('.')&&!['target','node_modules','dist'].includes(e.name))await walk(path,name+'/');}else if(e.isFile()){const s=await stat(path),prev=this.hashes.get(name);const digest=prev&&prev.mtime===s.mtimeMs&&prev.size===s.size?prev.hash:hash(await readFile(path));this.hashes.set(name,{mtime:s.mtimeMs,size:s.size,hash:digest});entries.push(JSON.stringify([name,digest]));}}};await walk(this.appDir);return hash(entries.join('\n')+await this.service.versions());}
+  async inputs(){
+    const entries:string[]=[];
+    const walk=async(dir:string,rel='')=>{
+      for(const entry of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
+        if(entry.isSymbolicLink())continue;
+        const path=join(dir,entry.name),name=rel+entry.name;
+        if(entry.isDirectory()){
+          if(!entry.name.startsWith('.')&&!['target','node_modules','dist'].includes(entry.name))await walk(path,name+'/');
+        }else if(entry.isFile()){
+          // The build can generate the root declarations after we calculate the signature.
+          if(name==='app.contract.d.ts')continue;
+          const s=await stat(path),prev=this.hashes.get(name);
+          const digest=prev&&prev.mtime===s.mtimeMs&&prev.size===s.size?prev.hash:hash(await readFile(path));
+          this.hashes.set(name,{mtime:s.mtimeMs,size:s.size,hash:digest});
+          entries.push(JSON.stringify([name,digest]));
+        }
+      }
+    };
+    await walk(this.appDir);
+    return hash(entries.join('\n')+await this.service.versions());
+  }
   async refresh(){const signature=await this.inputs();this.signature=signature;this.publish();return signature;}
   subscribe(fn:()=>void){this.listeners.add(fn);return ()=>this.listeners.delete(fn);}
   private publish(){for(const fn of this.listeners)fn();}

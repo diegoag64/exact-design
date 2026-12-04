@@ -6,7 +6,7 @@ import { requireSupportedHost } from './platform.mjs';
 requireSupportedHost();
 const root = resolve(import.meta.dir, '..');
 const sdk = resolve(root, '.exact-sdk');
-const revision = '14b9d39e2139394e56fd6294c7ab0781d23f4145';
+const revision = '755b5e386d98b8e42b489900d126d6d553534c09';
 const env = {...process.env, PATH: `${resolve(homedir(), '.cargo/bin')}:${process.env.PATH}`, EXACT_FEEDBACK: '0'};
 function run(command, args, cwd=root) {
   const result=spawnSync(command,args,{cwd,env,stdio:'inherit'});

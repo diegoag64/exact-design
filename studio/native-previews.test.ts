@@ -197,6 +197,24 @@ test('refresh all skips current frames, a source change captures again, and capt
   const more=[...frames,{id:'three',device:'native-iphone-17',route:'/activity'}];await f.app.start('e',more);expect(shots(f.calls)).toHaveLength(6);expect(f.app.total).toBe(1);
 });
 function deferred(){let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r;});return {promise,resolve};}
+test('declarations generated during the first build leave captures current',async()=>{
+  const f=await fixture();
+  const declarations=join(f.appDir,'app.contract.d.ts');
+  const run:Runner=async(args,env,onOutput)=>{
+    const result=await f.runner(args,env,onOutput);
+    if(args.some(arg=>arg.endsWith('native-build.mjs')))await writeFile(declarations,'export type Answer = string;');
+    return result;
+  };
+  const service=new NativePreviews({...f.serviceOptions,run});
+  const app=await service.app(f.appDir);
+  await app.start('first',frames);
+  expect(app.snapshot(frames).frames.map(frame=>frame.state)).toEqual(['ready','ready']);
+
+  await app.start('again',frames);
+  expect(app.snapshot(frames)).toMatchObject({message:'Native previews are up to date.',done:0,total:0});
+  expect(builds(f.calls)).toHaveLength(1);
+  expect(shots(f.calls)).toHaveLength(2);
+});
 test('source changes during a build stay stale even when the status poll observes them',async()=>{
   const f=await fixture();let first=true;let app:Awaited<ReturnType<NativePreviews['app']>>;
   const run:Runner=async(args,env)=>{
