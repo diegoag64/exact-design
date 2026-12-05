@@ -273,6 +273,7 @@ Use these shortcuts when a text field is not focused:
 - **Shift+P** shows or hides plan view. While it is on, **Shift+B** shows or hides layout boxes and **Shift+T** switches between bars and readable text.
 - **Shift** with drag measures a region of a screen, and **Alt+A** (Option+A) measures the whole screen.
 - **Space** with drag temporarily pans, including during app editing.
+- **C** opens or closes the chat. While it shows the latest answer's changes, **B** switches between Before and After.
 - **Command or Control+S** saves.
 - **Command or Control+Z** undoes.
 - **Command or Control+Shift+Z** redoes.

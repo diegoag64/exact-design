@@ -46,9 +46,9 @@ type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:t
 export class AgentChat{
   private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null}>();private compared={id:'',shown:false};
   private state:ChatSnapshot['state']='idle';private started=0;private activity='';
-  private queue:{text:string;context:string;model:string;identity:string}[]=[];private records:ChatRecord[]=[];
-  private line:AgentLine|null=null;private lineModel='';private primed=false;private asides:string[]=[];
-  private turn:{files:SourceChange[];summaries:string[];swatches:Map<string,ThemeSwatch>;id:number;build?:HeldBuild|null}|null=null;
+  private queue:{text:string;context:string;model:string;identity:string}[]=[];private records:(ChatRecord&{seq:number})[]=[];private lent=new Map<number,number>();private seq=0;private swapping=false;
+  private line:AgentLine|null=null;private lineModel='';private owner:object|null=null;private primed=false;private asides:string[]=[];
+  private turn:{files:SourceChange[];summaries:string[];swatches:Map<string,ThemeSwatch>;id:number;build?:Promise<HeldBuild|null>;calls:Set<Promise<unknown>>}|null=null;
   private listeners=new Set<()=>void>();private timer:ReturnType<typeof setTimeout>|undefined;private clock:ReturnType<typeof setInterval>|undefined;
   // Tokens of this conversation: programs that have ended, and the one answering now.
   private spent=unused;private spending=unused;
@@ -63,7 +63,7 @@ export class AgentChat{
     return {tokens:`${count(total)} tokens`,tokenDetail:`This chat · ${count(u.fresh)} read and ${count(u.written)} written${cached}${price}`};
   }
   snapshot():Omit<ChatSnapshot,'providers'|'models'|'checked'|'error'>{
-    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.length,...this.usage(),before:this.compared.shown?this.compared.id:'',latest:this.entries.findLast(e=>e.compare&&e.state==='applied')?.id??''};
+    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.filter(r=>!this.lent.has(r.seq)).length,...this.usage(),before:this.compared.shown?this.compared.id:'',latest:this.entries.findLast(e=>e.compare&&e.state==='applied')?.id??''};
   }
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   get watched(){return this.listeners.size>0;}
@@ -73,21 +73,22 @@ export class AgentChat{
   private get last(){return this.entries.at(-1);}
 
   async send(text:string,context:string,model:string,identity:string){
-    if(this.state!=='idle'){this.queue.push({text,context,model,identity});this.touch();return;}
+    if(this.state!=='idle'||this.swapping){this.queue.push({text,context,model,identity});this.touch();return;}
     this.compare('',false);this.state='working';this.started=Date.now();this.activity='Thinking';
     this.add({kind:'user',text,detail:context.split('\n')[0]??''});
-    const id=++this.turns;this.turn={files:[],summaries:[],swatches:new Map(),id};
+    const id=++this.turns;this.turn={files:[],summaries:[],swatches:new Map(),id,calls:new Set()};
     this.clock=setInterval(()=>this.touch(),1000);this.clock.unref?.();
     try{
       this.app=await this.deps.open(this.url);
       if(identity&&await folderIdentity(this.app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
-      if(this.line&&this.lineModel!==model){this.line.stop();this.line=null;}
+      if(this.line&&this.lineModel!==model)this.endLine();
       if(!this.line){
         const [provider,...rest]=model.split('/'),chosen=this.deps.providers.find(p=>p.id===provider);
         if(!chosen)throw new Error('Choose a model first.');
-        let line:AgentLine|undefined;
-        line=await chosen.open({model:rest.join('/'),instructions:await instructions(),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.line===line||!this.line)this.event(event);}});
-        if(this.turn?.id!==id){line.stop();return;}
+        // Only the program this conversation is using now is heard; one that was stopped stays quiet.
+        const owner={};this.owner=owner;
+        const line=await chosen.open({model:rest.join('/'),instructions:await instructions(),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
+        if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
         this.spent=addUsage(this.spent,this.spending);this.spending=unused;
         this.line=line;this.lineModel=model;this.primed=false;
       }
@@ -126,9 +127,18 @@ export class AgentChat{
     this.touch();
   }
   private closeText(){const last=this.last;if(last?.kind==='text'&&last.state==='writing'){last.state='';last.text=last.text.trimEnd();}}
-  private async call(name:string,input:any){
-    const turn=this.turn,app=this.app;
-    if(!turn||!app||this.state!=='working')return {text:'Stopped by the person.',error:true};
+  private endLine(){this.line?.stop();this.line=null;this.owner=null;}
+  /** Tool calls run until they end, even after Stop, so an answer finishes only once its saves have landed. */
+  private call(name:string,input:any){
+    const turn=this.turn;
+    if(!turn)return Promise.resolve({text:'Stopped by the person.',error:true});
+    const run=this.run(turn,name,input),done=()=>{turn.calls.delete(run);};
+    turn.calls.add(run);run.then(done,done);
+    return run;
+  }
+  private async run(turn:NonNullable<AgentChat['turn']>,name:string,input:any){
+    const app=this.app,stopped=()=>this.state!=='working'||this.turn!==turn;
+    if(!app||stopped())return {text:'Stopped by the person.',error:true};
     this.closeText();
     const activity=agentTools.find(t=>t.name===name)?.activity(input??{})??{kind:'read' as const,label:'Working'};
     // Looking around is one quiet row however many files it takes; each save has a row of its own.
@@ -136,9 +146,10 @@ export class AgentChat{
     row.text=activity.label;row.state='active';this.activity='';this.touch();
     const result=await runTool({dir:app.dir,plan:app.plan,write:async changes=>{
       if(this.deps.drafting(app.dir))throw new Error('The person has design changes that aren’t applied yet, so nothing was saved. Ask them to apply or discard those first, then stop.');
-      if(this.state!=='working'||this.turn!==turn)throw new Error('Stopped by the person.');
-      // The build before this answer's first save is what Before shows.
-      if(turn.build===undefined)turn.build=await this.deps.hold(this.url,app.dir).catch(()=>null);
+      if(stopped())throw new Error('Stopped by the person.');
+      // The build before this answer's first save is what Before shows. Saves made at the same time wait for it too.
+      await (turn.build??=this.deps.hold(this.url,app.dir).catch(()=>null));
+      if(stopped())throw new Error('Stopped by the person.');
       return this.deps.write(app.dir,changes);
     }},name,input);
     if(result.changes?.length){
@@ -155,19 +166,22 @@ export class AgentChat{
   }
   private async finish(error=''){
     const turn=this.turn;if(!turn)return;this.turn=null;
-    clearInterval(this.clock);this.closeText();
+    clearInterval(this.clock);
+    await Promise.allSettled([...turn.calls]);
+    const build=await turn.build??null;
+    this.closeText();
     for(const e of this.entries)if(e.kind==='step'&&e.state==='active')e.state='done';
     const stopped=this.state==='stopping';
     if(turn.files.length){
       const files=await Promise.all(turn.files.map(async c=>({file:c.file,...await diffLines(c)})));
       const summary=turn.summaries[0]+(turn.summaries.length>1?` and ${plural(turn.summaries.length-1,'more change')}`:'');
-      const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()],compare:!!turn.build});
-      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build:turn.build??null});
+      const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()],compare:!!build});
+      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build});
       for(const [id]of [...this.changes].filter(([,c])=>c.build).slice(0,-HELD))this.release(id);
       this.record('ai',entry);
     }
-    else turn.build?.release();
-    if(error&&!stopped){this.add({kind:'error',text:error});this.line?.stop();this.line=null;}
+    else build?.release();
+    if(error&&!stopped){this.add({kind:'error',text:error});this.endLine();}
     else if(stopped&&!turn.files.length)this.add({kind:'step',text:'Stopped',state:'stopped',detail:'stop'});
     this.state='idle';this.started=0;this.activity='';this.touch();
     // Stopping makes way for the message that is waiting. After a failure it waits for the person.
@@ -179,7 +193,7 @@ export class AgentChat{
     this.state='stopping';this.activity='Stopping';this.line?.interrupt();this.touch();
     const turn=this.turn;
     // A program that does not answer the interrupt is ended; the next message starts a new one.
-    setTimeout(()=>{if(this.turn===turn&&turn){this.line?.stop();this.line=null;void this.finish();}},4000).unref?.();
+    setTimeout(()=>{if(this.turn===turn&&turn){this.endLine();void this.finish();}},4000).unref?.();
   }
   /** Shows the app as it was before an answer, in every preview, without touching its source. With `shown` false the
    *  earlier build stays loaded, so the next switch is immediate. An empty id unloads it. */
@@ -195,32 +209,55 @@ export class AgentChat{
     change?.build?.release();if(change)change.build=null;if(entry)entry.compare=false;
   }
   unqueue(){const text=this.queue.map(q=>q.text).join('\n\n');this.queue=[];this.touch();return text;}
-  async swap(id:string,redo:boolean){
+  async swap(id:string,redo:boolean,identity:string){
     const entry=this.entries.find(e=>e.id===id),change=this.changes.get(id);
-    if(!entry||!change||this.state!=='idle')throw new Error('Wait for the answer to finish.');
+    if(!entry||!change||this.state!=='idle'||this.swapping)throw new Error('Wait for the answer to finish.');
     if(entry.state===(redo?'applied':'undone'))return;
-    const app=this.app=await this.deps.open(this.url);
-    if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
-    this.compare('',false);
-    await this.deps.swap(app.dir,change.files,redo);
-    entry.state=redo?'applied':'undone';
-    this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
-    this.record(redo?'ai-redo':'ai-undo',entry);this.touch();
+    // A message sent meanwhile waits, so it never reads the source halfway through.
+    this.swapping=true;
+    try{
+      const app=this.app=await this.deps.open(this.url);
+      if(identity&&await folderIdentity(app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
+      if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
+      this.compare('',false);
+      await this.deps.swap(app.dir,change.files,redo);
+      entry.state=redo?'applied':'undone';
+      this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
+      this.record(redo?'ai-redo':'ai-undo',entry);this.touch();
+    }finally{
+      this.swapping=false;
+      const queued=this.queue.shift();
+      if(queued)void this.send(queued.text,queued.context,queued.model,queued.identity);
+    }
   }
   private record(kind:ChatRecord['kind'],entry:ChatEntry){
     const back=kind==='ai-undo';
-    this.records.push({time:new Date().toISOString(),kind,label:kind==='ai'?entry.text:`${back?'Undo':'Redo'} ${entry.text}`,target:entry.files.map(f=>f.file).join(', '),changes:[
+    this.records.push({seq:++this.seq,time:new Date().toISOString(),kind,label:kind==='ai'?entry.text:`${back?'Undo':'Redo'} ${entry.text}`,target:entry.files.map(f=>f.file).join(', '),changes:[
       ...entry.swatches.map(s=>({target:'Theme',property:s.name,before:back?s.after:s.before,after:back?s.before:s.after})),
       ...entry.files.map(f=>({target:f.file,property:'source',before:`${plural(back?f.added:f.removed,'line')}`,after:`${plural(back?f.removed:f.added,'line')}`}))]});
   }
-  takeRecords(){const taken=this.records;this.records=[];if(taken.length)this.touch();return taken;}
-  clear(){
-    this.line?.stop();this.line=null;this.turn?.build?.release();this.turn=null;clearInterval(this.clock);
+  /** Lends the records the timeline hasn't saved. They stay until `recorded` says they were saved, and are lent again
+   *  after 30 seconds, so a failed save loses nothing and two tabs don't save them twice. */
+  takeRecords(){
+    const now=Date.now(),taken=this.records.filter(r=>!this.lent.has(r.seq));
+    for(const r of taken)this.lent.set(r.seq,now);
+    if(taken.length){this.touch();setTimeout(()=>{for(const r of taken)if(this.lent.get(r.seq)===now)this.lent.delete(r.seq);this.touch();},30000).unref?.();}
+    return taken;
+  }
+  recorded(seqs:number[]){
+    const saved=new Set(seqs);this.records=this.records.filter(r=>!saved.has(r.seq));
+    for(const s of seqs)this.lent.delete(s);this.touch();
+  }
+  /** Starts a new conversation. An answer still running ends first, so its saves reach the timeline. */
+  async clear(){
+    this.queue=[];
+    if(this.turn){this.state='stopping';this.endLine();await this.finish();}
+    this.endLine();clearInterval(this.clock);
     for(const id of this.changes.keys())this.release(id);
     this.spent=this.spending=unused;
     this.entries=[];this.changes.clear();this.queue=[];this.asides=[];this.state='idle';this.started=0;this.activity='';this.touch();
   }
-  close(){for(const id of this.changes.keys())this.release(id);this.line?.stop();this.line=null;clearInterval(this.clock);clearTimeout(this.timer);}
+  close(){for(const id of this.changes.keys())this.release(id);this.endLine();clearInterval(this.clock);clearTimeout(this.timer);}
 }
 
 export class AgentService{
@@ -263,11 +300,12 @@ export class AgentService{
           void chat.send(text,String(body.context??''),String(body.model??''),String(body.identity??''));return done();
         case 'stop':chat.stop();return done();
         case 'unqueue':return done({text:chat.unqueue()});
-        case 'undo':case 'redo':await chat.swap(String(body.id??''),body.op==='redo');return done();
+        case 'undo':case 'redo':await chat.swap(String(body.id??''),body.op==='redo',String(body.identity??''));return done();
         case 'before':case 'after':chat.compare(String(body.id??''),body.op==='before');return done();
-        case 'clear':chat.clear();return done();
+        case 'clear':await chat.clear();return done();
         case 'check':await this.check();return done();
         case 'records':return done({records:chat.takeRecords()});
+        case 'recorded':chat.recorded((Array.isArray(body.seqs)?body.seqs:[]).map(Number));return done();
       }
       throw new Error('Unknown chat action.');
     }catch(e){return {ok:false,error:e instanceof Error?e.message:'That did not work.',text:'',records:[]};}

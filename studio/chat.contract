@@ -313,7 +313,7 @@ component ChatDrawer
                             else
                               text l.text font="type.mono" white-space="pre-wrap" overflow-wrap="break-word" padding="1px 12px" background-color=(l.kind == "add" ? "surface.diff-add" : "surface.diff-remove") color=(l.kind == "add" ? "ink.diff-add" : "ink.diff-remove")
                           if f.added + f.removed > f.lines.length
-                            text "More changes in this file" font="type.caption" color="ink.muted" padding="4px 12px 8px"
+                            text "The rest of this file’s changes are too long to show" font="type.caption" color="ink.muted" padding="4px 12px 8px"
               if e.kind == "error"
                 row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.danger"
                   Icon(name="circle-alert", size=14, angle=0)

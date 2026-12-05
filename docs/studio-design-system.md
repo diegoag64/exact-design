@@ -134,6 +134,8 @@ Live previews come from another origin, so the browser composites each one apart
 | Shift+2 | Fit the active screen, or selected local layer |
 | Shift+P | Show or hide plan view |
 | Shift+B / Shift+T | While plan view is on: layout boxes / readable text |
+| C | Open or close the chat |
+| B | While the chat shows its latest answer's changes: switch between Before and After |
 | Shift-drag over a screen | Measure a region; the pointer is a crosshair while Shift is held |
 | Alt+A | Measure the whole screen under the pointer, or the one being edited; again to clear |
 | Escape / click outside a region | Clear the region |
@@ -254,7 +256,7 @@ Pending drafts appear in a highlighted card at the top of the inspector with a c
 
 The clock button in the floating toolbar opens a horizontal sequence of edits. Each point uses an icon for its operation or edited property. Selecting it shows the action, element, author, time, source address, and before/after values. `studio/history-icons.ts` derives icons from event metadata, so older saved entries gain the same treatment. Opening history does not rewind the live design. Closing it restores the full canvas area.
 
-`studio/design-history.ts` persists an append-only journal in `app:/data/design-history.json`. Entries have an ID, parent ID, timestamp, project, actor (`user` or `ai`), operation kind, target, structured changes, and before/after state. The current manual editor records `user`; the actor field supports a later AI command adapter. There is no AI editing endpoint yet.
+`studio/design-history.ts` persists an append-only journal in `app:/data/design-history.json`. Entries have an ID, parent ID, timestamp, project, actor (`user` or `ai`), operation kind, target, structured changes, and before/after state. The manual editor records `user`. The chat records `ai` for each finished answer and its undo or redo, through the helper's `/agent/action`: the studio takes the records with `records`, saves them, then confirms them with `recorded`, so a failed save keeps them for the next try.
 
 Source events include draft edits, undo, discard, and Apply to code. Workspace events include screen-library changes, geometry, local layer properties, creation, deletion, undo, and redo. Pointer movement is committed as one geometry edit. Selection, hovering, camera movement, and no-op writes create no entries. History is scoped by the connected project origin, like saved drafts, and survives editor and helper restarts in the same browser storage.
 

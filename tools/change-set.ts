@@ -49,10 +49,13 @@ export async function writeChanges(app:string,changes:SourceChange[],check:Check
   }
   if(!batch.length)return [];
   for(const change of batch)if(change.file.endsWith('.ts')&&change.after!==null)new Bun.Transpiler({loader:'ts'}).transformSync(change.after);
-  const compiled=batch.filter(c=>!c.file.endsWith('.ts')&&c.after!==null),root=await realpath(app);
-  if(batch.some(c=>!c.file.endsWith('.ts'))){
-    const entry=compiled.find(c=>c.file==='app.contract')?.after??await readFile(resolve(root,'app.contract'),'utf8');
-    await check(root,'app.contract',entry,Object.fromEntries(compiled.map(c=>[c.file,c.after!])));
+  // Files the batch removes are compiled as gone, so nothing left behind can still need them.
+  const compiled=batch.filter(c=>!c.file.endsWith('.ts')),root=await realpath(app);
+  if(compiled.length){
+    const main=compiled.find(c=>c.file==='app.contract');
+    if(main&&main.after===null)throw new Error('app.contract can’t be removed.');
+    const entry=main?.after??await readFile(resolve(root,'app.contract'),'utf8');
+    await check(root,'app.contract',entry,Object.fromEntries(compiled.map(c=>[c.file,c.after])));
   }
   const put=async(path:string,from:string|null,to:string|null)=>{
     if(await readSource(path)!==from)throw new Error('The source changed while it was being checked. Read it again.');
@@ -100,7 +103,7 @@ async function merge(now:string,from:string,to:string,file:string,redo:boolean){
 
 export type DiffLine={id:number;kind:'add'|'remove'|'gap';text:string};
 /** The changed lines of a file, for the chat's change card. */
-export async function diffLines(change:SourceChange,limit=80):Promise<{added:number;removed:number;lines:DiffLine[]}>{
+export async function diffLines(change:SourceChange,limit=3000):Promise<{added:number;removed:number;lines:DiffLine[]}>{
   const dir=await mkdtemp(resolve(tmpdir(),'exact-design-diff-'));
   try{
     await Promise.all([writeFile(resolve(dir,'a'),change.before??''),writeFile(resolve(dir,'b'),change.after??'')]);
@@ -121,6 +124,6 @@ export async function diffLines(change:SourceChange,limit=80):Promise<{added:num
       else if(line.startsWith('-'))out.push(line.slice(1).trim());
     }
     flush();
-    return {added,removed,lines:lines.slice(0,limit).map((l,id)=>({id,...l,text:l.text.slice(0,240)}))};
+    return {added,removed,lines:lines.slice(0,limit).map((l,id)=>({id,...l,text:l.text.slice(0,4000)}))};
   }finally{await rm(dir,{recursive:true,force:true});}
 }

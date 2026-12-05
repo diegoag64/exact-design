@@ -59,6 +59,8 @@ export const agentTools:Tool[]=[
     activity:i=>({kind:'read',label:/^[\w .-]{2,40}$/.test(text(i.query))?`Searching for “${i.query}”`:'Searching the app'}),
     async run(app,i){
       const query=text(i.query,300);if(!query)throw new Error('Give some text to search for.');
+      // A pattern that repeats a repetition, or refers back to a group, can take forever on one line, so it is refused.
+      if(i.regex===true&&(/\\[1-9k]|\([^)]*[+*}][^)]*\)[+*{?]/.test(query)||query.length>120))throw new Error('That pattern is too complex to search with. Use a simpler one, or plain text.');
       const pattern=i.regex===true?new RegExp(query):null,hits:string[]=[];let total=0;
       for(const file of await sourceFiles(app.dir)){
         const source=await readSource((await appFile(app.dir,file)).path)??'';

@@ -269,7 +269,10 @@ const sources: Sources = {
     try{
       const ws=await project(storage,key);await ws.history.load(storage.fs);
       const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'records'}),exactTimeout:8000})).json();
-      for(const item of r.records??[])await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:item.kind,project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:''});
+      const records=r.records??[];
+      for(const item of records)await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:item.kind,project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:''});
+      // The helper keeps each record until the timeline has it.
+      if(records.length)await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'recorded',seqs:records.map((item:{seq:number})=>item.seq)}),exactTimeout:8000});
       return none;
     }catch(e){if((e as {code?:string}).code==='bake')throw e;return {...none,ok:false,error:'Could not save the timeline.'};}
   },

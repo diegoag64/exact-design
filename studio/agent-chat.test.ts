@@ -28,6 +28,10 @@ test('a batch is checked as a whole before any of it is written',async()=>{
   expect(await a.read('app.contract')).toStartWith('one');expect(existsSync(join(a.dir,'new.contract'))).toBe(false);
   await writeChanges(a.dir,changes,pass);expect(await a.read('new.contract')).toBe('made\n');
   await expect(writeChanges(a.dir,changes,pass)).rejects.toThrow('changed since');
+  // Undoing compiles the app without the file it removes, before removing it.
+  let others:any;
+  await expect(swapChanges(a.dir,changes,false,async(_d,_f,_t,o)=>{others=o;throw new Error('needs new.contract');})).rejects.toThrow('needs');
+  expect(others).toMatchObject({'new.contract':null});expect(await a.read('new.contract')).toBe('made\n');
   await swapChanges(a.dir,changes,false,pass);
   expect(await a.read('app.contract')).toStartWith('one');expect(existsSync(join(a.dir,'new.contract'))).toBe(false);
 });
@@ -67,6 +71,7 @@ test('the tools read, search, restyle and edit, and explain a refusal',async()=>
   expect(toolSpecs().map(t=>t.name)).toEqual(['read_source','search_source','set_theme','edit_source','lookup']);
   expect((await runTool(tool,'read_source',{file:'app.contract',from:2,to:3})).text).toContain('2\ttwo\n3\tthree');
   expect((await runTool(tool,'search_source',{query:'^t',regex:true})).text).toContain('3 matching lines');
+  for(const query of ['(a+)+$','(\\w*)*x','(a)\\1'])expect((await runTool(tool,'search_source',{query,regex:true})).text).toContain('too complex');
   const theme=await runTool(tool,'set_theme',{summary:'Darker',tokens:[{name:'page',value:'#000'}]});
   expect(theme.swatches).toEqual([{name:'page',before:'#fff',after:'#000'}]);
   const edit=(edits:object[])=>runTool(tool,'edit_source',{summary:'x',edits});
@@ -148,7 +153,11 @@ test('an answer saves, records itself, and can be undone and redone',async()=>{
   expect(await source()).toContain('#2f6df6');
   expect((await act('undo',{id:card.id})).ok).toBe(true);expect(await source()).not.toContain('#2f6df6');
   expect((await act('redo',{id:card.id})).ok).toBe(true);expect(await source()).toContain('#2f6df6');
-  expect((await act('records')).records.map(r=>r.kind)).toEqual(['ai','ai-undo','ai-redo']);expect((await act('records')).records).toEqual([]);
+  expect((await act('undo',{id:card.id,identity:'another app'})).error).toContain('different app');expect(await source()).toContain('#2f6df6');
+  // Records stay until the timeline confirms it saved them.
+  const taken=(await act('records')).records;
+  expect(taken.map(r=>r.kind)).toEqual(['ai','ai-undo','ai-redo']);expect((await act('records')).records).toEqual([]);expect(chat.snapshot().records).toBe(0);
+  await act('recorded',{seqs:taken.slice(0,2).map((r:any)=>r.seq)});
   await act('clear');expect(chat.snapshot()).toMatchObject({entries:[],tokens:''});service.stop();
 });
 test('comparing shows the build from before an answer until something changes',async()=>{
@@ -175,6 +184,16 @@ test('a message sent while working waits its turn, and stopping makes way for it
   const done=await idle(chat);expect(done.entries.map(e=>e.kind)).toEqual(['user','step','user','text']);expect(done.entries[1].text).toBe('Stopped');
   void chat.send('fail','','codex/fixture','');await Bun.sleep(20);
   expect((await idle(chat)).entries.at(-1)).toMatchObject({kind:'error',text:'The model could not answer.'});service.stop();
+});
+test('a save waiting for the earlier build is dropped when the person stops',async()=>{
+  const service=fixtureService();let release=0,held=()=>{};
+  Object.assign(service.deps,{hold:()=>new Promise(done=>{held=()=>done({id:'b'.repeat(32),release(){release++;}});})});
+  const chat=service.chat('http://127.0.0.1:5995');void chat.send('make it blue','','codex/fixture','');
+  for(let i=0;i<200&&chat.snapshot().activity!=='Writing changes'&&!chat.snapshot().entries.some(e=>e.detail==='write');i++)await Bun.sleep(10);
+  await Bun.sleep(30);chat.stop();held();
+  const done=await idle(chat);
+  expect(done.entries.some(e=>e.kind==='changes')).toBe(false);expect(release).toBe(1);
+  expect(await readFile(join(chat.app!.dir,'app.forma'),'utf8')).not.toContain('#2f6df6');service.stop();
 });
 test('unapplied design changes hold back the chat’s saves',async()=>{
   const service=fixtureService();(service.deps as any).drafting=()=>true;
