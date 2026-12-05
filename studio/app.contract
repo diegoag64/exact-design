@@ -1,5 +1,5 @@
 use Icon from "./icons.contract"
-use ChatDrawer from "./chat.contract"
+use ChatDrawer, ChatReply from "./chat.contract"
 use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuChoice from "./ui.contract"
 
 routes nav
@@ -373,6 +373,10 @@ shape HistoryEntry
   time: string
   timeLabel: string
   changes: HistoryChange[]
+  // A chat answer says whether its change is in the code now: "applied" or "reverted". Empty for other entries.
+  state: string
+  // Whether the entry kept the change's code, so it can be reverted and reapplied from here.
+  revertable: bool
 
 shape History
   entries: HistoryEntry[]
@@ -571,7 +575,7 @@ component Studio
   // device controls, actions, the Expo Simulators section and padding (about 302px, plus room for a status or error line).
   derive nativeFit = min(288 / nativeSize.width, max(120, viewport.height - (rightOpen ? 12 : 64) - (viewport.width >= 1000 ? 64 : 120) - 302 - (expoWorking ? 128 : expo.running ? 44 : 0) - (nativeFrameError != "" or native.state == "working" or nativeDone ? 36 : 0) - (nativeDrafts > 0 ? 52 : 0)) / nativeSize.height)
   // Read again when editing ends, since finishing saves the session's drafts without applying them.
-  resource savedDrafts = savedDrafts(((nativeOpen or chatOpen) and not editing ? doc.projectKey : "")) as shape SavedDrafts else empty()
+  resource savedDrafts = savedDrafts(((nativeOpen or chatOpen or timelineOpen) and not editing ? doc.projectKey : "")) as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
   derive nativeBusy = native.state == "working" or native.state == "unavailable"
   action toggleNative
@@ -673,6 +677,18 @@ component Studio
     timelineOpen = not timelineOpen
   action inspectHistory(id: string)
     historySelected = historySelected == id ? "" : id
+    reverting = ""
+  // A chat answer's entry takes its change out of the code, or puts it back, without the conversation that made it.
+  // The entry keeps its place and shows the new state; `reverting` names the entry the reply belongs to.
+  state reverting = ""
+  mutation reverted as shape ChatReply queue refreshes history then afterRevert
+  derive revertError = match reverted { case some(r) => r.error, case none => "" }
+  action revertChange(id: string, state: string)
+    reverting = id
+    send reverted = chatAct(doc.projectKey, doc.projectUrl, (state == "reverted" ? "reapply" : "revert"), "", "", "", id)
+  // The change may have added or removed routes.
+  action afterRevert
+    discoveryRevision = discoveryRevision + 1
   mutation changed as shape Reply queue refreshes doc, history then afterEdit
   mutation libraryChanged as shape Reply queue refreshes doc, history then afterLibrary
   mutation designChanged as shape DesignReply queue then afterDesign
@@ -2608,19 +2624,32 @@ component Studio
                 else
                   row overflow-x="auto" height=56 flex-shrink=0 align-items="center" padding="0 16px" gap=0 aria-label="Design history"
                     for point in history.entries key=point.id
-                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}` aria-pressed=(historySelected == point.id) hatch="control" data-tip=`${point.label} · ${point.target} · ${point.timeLabel}`
-                        Icon(name=point.icon, size=14, angle=0)
-                        text `${point.number}` font="type.caption" font-variant-numeric="tabular-nums"
+                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}${point.state == "reverted" ? ", reverted" : ""}` aria-pressed=(historySelected == point.id) hatch="control" data-tip=`${point.label}${point.state == "reverted" ? " · Reverted" : ""} · ${point.target} · ${point.timeLabel}` testId=`timeline-point-${point.number}`
+                        column display="flex" opacity=(point.state == "reverted" ? 0.45 : 1)
+                          Icon(name=point.icon, size=14, angle=0)
+                        text `${point.number}` font="type.caption" font-variant-numeric="tabular-nums" text-decoration=(point.state == "reverted" ? "line-through" : "none")
                       if point.number < history.entries.length
                         column width=12 height=1 background-color="line.strong" flex-shrink=0
                   for point in history.entries.filter(p => p.id == historySelected) key=point.id
                     column flex=1 min-height=0 overflow-y="auto" padding="10px 16px 12px" gap=8 border-top="1px solid line.subtle" testId="timeline-detail"
-                      row gap=8 align-items="center" flex-wrap="wrap"
+                      row gap=8 align-items="center" flex-wrap="wrap" min-height=24
                         column color="ink.secondary"
                           Icon(name=point.icon, size=14, angle=0)
                         text point.label font-weight=600
                         text point.target color="ink.secondary"
                         text `${point.actor == "ai" ? "AI" : "You"} · ${point.timeLabel}` hatch="control" data-tip=point.time color="ink.muted" font="type.caption"
+                        if point.state != ""
+                          text (point.state == "reverted" ? "Reverted" : "Applied") font="type.caption" color="ink.secondary" padding="1px 8px" border-radius=10 background-color="surface.field" testId="timeline-state"
+                          if point.revertable
+                            button press=revertChange(point.id, point.state) disabled=(pending(reverted) or nativeDrafts > 0) class=SecondaryButton height=24 padding="0 8px" gap=4 hatch="control" data-tip=(nativeDrafts > 0 ? `${point.state == "reverted" ? "Reapply" : "Revert"} · Apply or discard your design changes first` : point.state == "reverted" ? "Reapply · Puts this change back into your code" : "Revert · Takes this change out of your code and keeps later edits to other lines") testId="timeline-revert"
+                              Icon(name=(point.state == "reverted" ? "redo-2" : "undo-2"), size=12, angle=0)
+                              text (point.state == "reverted" ? "Reapply" : "Revert") font="type.caption" font-weight=500
+                          else
+                            text "Saved without its code, so it can’t be reverted here" font="type.caption" color="ink.muted" testId="timeline-unkept"
+                      if reverting == point.id and revertError != "" and not pending(reverted)
+                        row gap=8 align-items="center" color="ink.danger"
+                          Icon(name="circle-alert", size=14, angle=0)
+                          text revertError role="alert" font="type.caption" color="ink.primary" flex=1 min-width=0 testId="timeline-revert-error"
                       for change in point.changes key=change.id
                         row gap=8 align-items="center" flex-wrap="wrap" min-height=24
                           text change.property width=120 font="type.caption" color="ink.secondary" hatch="control" data-tip=change.target overflow="hidden" white-space="nowrap" text-overflow="ellipsis"

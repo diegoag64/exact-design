@@ -2135,6 +2135,26 @@ test "the chat changes the app, undoes it and keeps a timeline"
   clock data
   clock +1000 real
   expect tree has "chat-empty"
+  // The answer is one timeline entry, however often it was undone. With the conversation gone, the entry still
+  // takes its change out of the code and puts it back.
+  tap "toggle-timeline"
+  clock data
+  expect state history.entries.length == 2
+  expect state history.entries.1.state == "applied"
+  tap "timeline-point-2"
+  expect text "timeline-state" == "Applied"
+  tap "timeline-revert"
+  clock data
+  clock +1000 real
+  expect text "timeline-state" == "Reverted"
+  expect text "timeline-revert" == "Reapply"
+  expect tree missing "timeline-revert-error"
+  tap "timeline-revert"
+  clock data
+  clock +1000 real
+  expect text "timeline-state" == "Applied"
+  expect state history.entries.length == 2
+  tap "toggle-timeline"
   tap "toggle-native"
   clock data
   expect state chatOpen == false

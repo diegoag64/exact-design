@@ -192,9 +192,11 @@ Each save compiles before it is written, then the previews update. When an answe
 
 While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
 
+Every answer that changed the app is also one entry in the [timeline](#inspect-the-timeline). The entry outlasts the conversation: after **New chat**, or after `bun run dev` restarts, select it there and click **Revert** to take the change back.
+
 The number beside the send button is the tokens this conversation has used. Point at it for the breakdown. Text the model rereads from its cache costs much less and is listed apart. With Claude, the breakdown also estimates what the chat would cost at API prices. Codex doesn't report a price.
 
-Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops.
+Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops; its changes stay in the timeline.
 
 ## Review and apply edits
 
@@ -250,7 +252,13 @@ Labels keep the same size at every zoom. When labels would overlap, some wait un
 
 ## Inspect the timeline
 
-Click the clock button in the bottom toolbar to inspect saved design changes. Select an entry to see its target and before-and-after values. Timeline selection does not restore an earlier design or undo applied code.
+Click the clock button in the bottom toolbar to inspect saved design changes. Select an entry to see its target and before-and-after values. Selecting an entry changes nothing, and entries for your own design edits are a record only.
+
+A chat answer is one entry, marked **Applied** or **Reverted**. Select it and click **Revert** to take that answer out of your code, or **Reapply** to put it back. This works without the conversation that made the change, so you can go back to before an answer after starting a new chat, restarting `bun run dev`, or reloading the studio. The entry keeps its place and only its state changes, so switching back and forth, here or with the chat's **Undo** and **Redo**, never adds entries. A reverted entry shows its number struck through.
+
+Reverting follows the same rules as the chat's **Undo**. Edits made since to other lines stay. If the same lines changed since, nothing is written and the entry says why. Apply or discard your own design changes first. A change is only reverted in the app it was made in.
+
+The timeline is saved in this browser, with the project. Answers recorded before this feature show their state but have no **Revert**, because their code wasn't kept.
 
 ## Create a blank screen
 

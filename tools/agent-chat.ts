@@ -4,7 +4,7 @@ import {projectUrl} from '../studio/project';
 import {agentTools,instructions,runTool,toolSpecs,type AgentApp,type ThemeSwatch} from './agent-tools';
 import type {AgentEvent,AgentUsage,AgentLine,AgentModel,AgentProvider} from './agent-provider';
 import {buildWith,holdBuild,type HeldBuild} from './app-builds';
-import {diffLines,mergeChanges,sourceFiles,swapChanges,swappedChanges,writeChanges,type DiffLine,type SourceChange} from './change-set';
+import {diffLines,mergeChanges,packChange,sourceFiles,swapChanges,swappedChanges,unpackChange,writeChanges,type DiffLine,type SourceChange} from './change-set';
 import {followSource,unappliedDraft} from './design-session';
 import {bridgeFor} from './element-bridge';
 import {folderIdentity} from './project-identity';
@@ -12,7 +12,10 @@ import {folderIdentity} from './project-identity';
 export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
 /** One row of the transcript. `kind`: user, text, step (what the model is doing), changes (what an answer changed), error. */
 export type ChatEntry={id:string;kind:'user'|'text'|'step'|'changes'|'error';text:string;state:string;detail:string;files:ChatFile[];swatches:ThemeSwatch[];compare:boolean};
-export type ChatRecord={time:string;kind:'ai'|'ai-undo'|'ai-redo';label:string;target:string;changes:{target:string;property:string;before:string;after:string}[]};
+/** What the timeline saves for a change. `ref` names the change, so its undo and redo update the entry it already has.
+ *  `kept` (on `ai` only) is the change itself, packed: the timeline hands it back to revert the change once this
+ *  conversation is gone. */
+export type ChatRecord={time:string;kind:'ai'|'ai-undo'|'ai-redo';ref:string;kept:string;label:string;target:string;changes:{target:string;property:string;before:string;after:string}[]};
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
 export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;preparing:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
@@ -42,7 +45,7 @@ const plural=(n:number,word:string)=>`${n} ${word}${n===1?'':'s'}`;
 type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:typeof writeChanges;swap:typeof swapChanges;drafting(dir:string):boolean;hold:typeof holdBuild;without(url:string,dir:string,changes:SourceChange[]):Promise<HeldBuild>;compare(url:string,build:string,shown:boolean):void};
 
 export class AgentChat{
-  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null;exact:boolean}>();
+  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null;exact:boolean;ref:string}>();
   // What Before shows: a kept build, and the one made for it when the answer isn't the latest. `comparing` counts
   // requests, so one overtaken while its build was made is dropped.
   private compared:{id:string;shown:boolean;build:string;own:HeldBuild|null}={id:'',shown:false,build:'',own:null};private comparing=0;private preparing='';
@@ -178,10 +181,12 @@ export class AgentChat{
       const files=await Promise.all(turn.files.map(async c=>({file:c.file,...await diffLines(c)})));
       const summary=turn.summaries[0]+(turn.summaries.length>1?` and ${plural(turn.summaries.length-1,'more change')}`:'');
       const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()],compare:!!build});
-      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build,exact:true});
+      const ref=crypto.randomUUID();
+      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build,exact:true,ref});
       // Only the newest answer's kept build can be shown as is; earlier answers are built when asked for.
       for(const [id]of [...this.changes].filter(([,c])=>c.build).slice(0,-1))this.release(id);
-      this.record('ai',entry);
+      // The timeline keeps the change with the folder it was made in, so it is only ever taken back from that app.
+      this.record('ai',entry,ref,this.app?packChange({id:ref,identity:await folderIdentity(this.app.dir),files:turn.files}):'');
     }
     else build?.release();
     if(error&&!stopped){this.add({kind:'error',text:error});this.endLine();}
@@ -242,31 +247,57 @@ export class AgentChat{
     change?.build?.release();if(change)change.build=null;
   }
   unqueue(){const text=this.queue.map(q=>q.text).join('\n\n');this.queue=[];this.touch();return text;}
-  async swap(id:string,redo:boolean,identity:string){
-    const entry=this.entries.find(e=>e.id===id),change=this.changes.get(id);
-    if(!entry||!change||this.state!=='idle'||this.swapping)throw new Error('Wait for the answer to finish.');
-    if(entry.state===(redo?'applied':'undone'))return;
+  /** Takes a change out of the source, or puts it back with `redo`: the one path for a card's Undo and for a timeline
+   *  entry whose conversation is gone. `made` is the folder the change was made in, when the timeline kept it. */
+  private async flip(files:SourceChange[],redo:boolean,identity:string,made:string,done:()=>void){
+    if(this.state!=='idle'||this.swapping)throw new Error('Wait for the answer to finish.');
     // A message sent meanwhile waits, so it never reads the source halfway through.
     this.swapping=true;
     try{
-      const app=this.app=await this.deps.open(this.url);
-      if(identity&&await folderIdentity(app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
+      const app=this.app=await this.deps.open(this.url),folder=identity||made?await folderIdentity(app.dir):'';
+      if(identity&&folder!==identity)throw new Error('A different app is running at this project’s address.');
+      if(made&&folder!==made)throw new Error('This change was made in a different app, so it can’t be reverted here.');
       if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
       this.unload();
-      await this.deps.swap(app.dir,change.files,redo);
-      for(const [other,c]of this.changes)if(other!==id)c.exact=false;
-      entry.state=redo?'applied':'undone';
-      this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
-      this.record(redo?'ai-redo':'ai-undo',entry);this.touch();
+      await this.deps.swap(app.dir,files,redo);
+      done();this.touch();
     }finally{
       this.swapping=false;
       const queued=this.queue.shift();
       if(queued)void this.send(queued.text,queued.context,queued.model,queued.identity);
     }
   }
-  private record(kind:ChatRecord['kind'],entry:ChatEntry){
+  /** A card's Undo or Redo. `record` is false when the timeline asked, since it saves the new state itself. */
+  async swap(id:string,redo:boolean,identity:string,record=true,made=''){
+    const entry=this.entries.find(e=>e.id===id),change=this.changes.get(id);
+    if(!entry||!change)throw new Error('Wait for the answer to finish.');
+    if(entry.state===(redo?'applied':'undone')&&this.state==='idle'&&!this.swapping)return;
+    await this.flip(change.files,redo,identity,made,()=>{
+      for(const [other,c]of this.changes)if(other!==id)c.exact=false;
+      entry.state=redo?'applied':'undone';
+      this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
+      if(record)this.record(redo?'ai-redo':'ai-undo',entry,change.ref);
+    });
+  }
+  /** Reverts or reapplies a change from the timeline, with what its entry kept. While the change's card is still in the
+   *  conversation the card's own Undo runs, so both show the same state; after a restart or a new chat the kept text
+   *  is merged out of the source the same way. */
+  async revert(kept:string,redo:boolean,identity:string){
+    const change=unpackChange(kept),card=[...this.changes].find(([,c])=>c.ref===change.id)?.[0];
+    try{
+      if(card)return await this.swap(card,redo,identity,false,change.identity);
+      await this.flip(change.files,redo,identity,change.identity,()=>{
+        for(const c of this.changes.values())c.exact=false;
+        if(this.primed)this.asides.push(`The person ${redo?'put back':'took out'} an earlier change from the timeline. Read the source again before editing it.`);
+      });
+    }catch(e){
+      // The merge speaks of undoing; the timeline's buttons say Revert and Reapply.
+      throw e instanceof Error?new Error(e.message.replace('be undone on','be reverted on').replace('be redone on','be reapplied on')):e;
+    }
+  }
+  private record(kind:ChatRecord['kind'],entry:ChatEntry,ref:string,kept=''){
     const back=kind==='ai-undo';
-    this.records.push({seq:++this.seq,time:new Date().toISOString(),kind,label:kind==='ai'?entry.text:`${back?'Undo':'Redo'} ${entry.text}`,target:entry.files.map(f=>f.file).join(', '),changes:[
+    this.records.push({seq:++this.seq,time:new Date().toISOString(),kind,ref,kept,label:kind==='ai'?entry.text:`${back?'Undo':'Redo'} ${entry.text}`,target:entry.files.map(f=>f.file).join(', '),changes:[
       ...entry.swatches.map(s=>({target:'Theme',property:s.name,before:back?s.after:s.before,after:back?s.before:s.after})),
       ...entry.files.map(f=>({target:f.file,property:'source',before:`${plural(back?f.added:f.removed,'line')}`,after:`${plural(back?f.removed:f.added,'line')}`}))]});
   }
@@ -335,6 +366,7 @@ export class AgentService{
         case 'stop':chat.stop();return done();
         case 'unqueue':return done({text:chat.unqueue()});
         case 'undo':case 'redo':await chat.swap(String(body.id??''),body.op==='redo',String(body.identity??''));return done();
+        case 'revert':case 'reapply':await chat.revert(String(body.change??''),body.op==='reapply',String(body.identity??''));return done();
         case 'before':case 'after':await chat.compare(String(body.id??''),body.op==='before');return done();
         case 'clear':await chat.clear();return done();
         case 'check':await this.check();return done();

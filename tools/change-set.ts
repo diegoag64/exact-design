@@ -1,6 +1,7 @@
 import {mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,relative,resolve,sep} from 'node:path';
+import {brotliCompressSync,brotliDecompressSync,constants} from 'node:zlib';
 import {checkLayout,replaceSource} from './layout-source';
 
 /** One file's text before and after a change. `null` means the file does not exist on that side. */
@@ -103,6 +104,30 @@ async function merge(now:string,from:string,to:string,file:string,redo:boolean){
     if(code!==0)throw new Error(`The same lines of ${file} changed since, so this can’t be ${redo?'redone':'undone'} on its own.`);
     return text;
   }finally{await rm(dir,{recursive:true,force:true});}
+}
+
+/** An answer's change set as the timeline keeps it: the app's folder identity and each file's text before and after. */
+export type KeptChange={id:string;identity:string;files:SourceChange[]};
+const KEPT_LIMIT=256*1024,KEPT_TEXT=16*1024*1024;
+/** Packs a change set into text the timeline can save, so the change can be taken back after the helper restarts.
+ *  A file's two sides are nearly the same, so compressed together they cost about a fifth of one. Empty when the result
+ *  would not fit in a request to the helper. */
+export function packChange(change:KeptChange){
+  const text=JSON.stringify(change);
+  if(text.length>KEPT_TEXT)return '';
+  const packed='c1.'+brotliCompressSync(text,{params:{[constants.BROTLI_PARAM_QUALITY]:9,[constants.BROTLI_PARAM_LGWIN]:24,[constants.BROTLI_PARAM_SIZE_HINT]:text.length}}).toString('base64');
+  return packed.length>KEPT_LIMIT?'':packed;
+}
+/** Reads what `packChange` wrote. The text comes back from browser storage, so its shape is checked again. */
+export function unpackChange(packed:string):KeptChange{
+  try{
+    if(!packed.startsWith('c1.')||packed.length>KEPT_LIMIT)throw new Error('unknown');
+    const data=JSON.parse(brotliDecompressSync(Buffer.from(packed.slice(3),'base64'),{maxOutputLength:KEPT_TEXT*2}).toString('utf8'));
+    const side=(v:unknown)=>v===null||typeof v==='string';
+    if(typeof data?.id!=='string'||typeof data.identity!=='string'||!Array.isArray(data.files)||!data.files.length||data.files.length>400
+      ||data.files.some((f:any)=>typeof f?.file!=='string'||!side(f.before)||!side(f.after)))throw new Error('unknown');
+    return {id:data.id,identity:data.identity,files:data.files.map((f:SourceChange)=>({file:f.file,before:f.before,after:f.after}))};
+  }catch{throw new Error('The timeline didn’t keep this change’s code, so it can’t be reverted from here.');}
 }
 
 export type DiffLine={id:number;kind:'add'|'remove'|'gap';text:string};

@@ -3,7 +3,7 @@ import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {appFile,diffLines,mergeChanges,swapChanges,writeChanges} from '../tools/change-set';
+import {appFile,diffLines,mergeChanges,packChange,swapChanges,unpackChange,writeChanges} from '../tools/change-set';
 import {runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
 import {CodexLine,serversOff} from '../tools/agent-codex';
 import {ClaudeLine,toolServer} from '../tools/agent-claude';
@@ -172,6 +172,8 @@ test('comparing shows the build from before an answer until something changes',a
   expect(chat.snapshot()).toMatchObject({before:'',latest:''});
   expect(seen).toEqual([['b',true],['b',false],['b',true],['',false]]);
   expect((await act('before','nope')).ok).toBe(false);
+  // Comparing changes neither the source nor the timeline: the answer and its one undo are all there is to record.
+  expect((await act('records')).records.map((r:any)=>r.kind)).toEqual(['ai','ai-undo']);
   await act('clear');expect(released).toBe(1);service.stop();
 });
 test('Before on an earlier answer is built without just that answer',async()=>{
@@ -224,4 +226,89 @@ test('unapplied design changes hold back the chat’s saves',async()=>{
   const chat=service.chat('http://127.0.0.1:5997');void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);
   const done=await idle(chat);expect(done.entries.some(e=>e.kind==='changes')).toBe(false);
   expect(await readFile(join(chat.app!.dir,'app.forma'),'utf8')).not.toContain('#2f6df6');service.stop();
+});
+
+test('a kept change packs small and reads back, and anything else is refused',()=>{
+  const text=Array.from({length:2000},(_,i)=>`  row gap=${i} padding="${i%7}px" testId="row-${i}"`).join('\n'),change={id:'c',identity:'app-x',files:[{file:'app.contract',before:text,after:text.replace('gap=40 ','gap=41 ')},{file:'new.contract',before:null,after:'made\n'}]};
+  const packed=packChange(change);
+  expect(packed).toStartWith('c1.');expect(packed.length).toBeLessThan(text.length/2);expect(unpackChange(packed)).toEqual(change);
+  for(const bad of ['','nope','c1.AAAA',packChange({...change,files:[]}),packChange({...change,files:[{file:'a',before:1 as any,after:''}]})])expect(()=>unpackChange(bad)).toThrow('didn’t keep');
+  expect(packChange({...change,files:[{file:'big',before:null,after:Array.from({length:60000},()=>crypto.randomUUID()).join('')}]})).toBe('');
+});
+test('the timeline reverts a change after the helper restarts, with the same checks as Undo',async()=>{
+  const url='http://127.0.0.1:5993',first=fixtureService(),chat=first.chat(url);
+  void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);await idle(chat);
+  const [record]=(await first.action({project:url,op:'records'})).records as any[];
+  expect(record).toMatchObject({kind:'ai',label:'Cooler blue palette'});expect(record.ref).toBeTruthy();
+  const source=join(chat.app!.dir,'app.forma'),read=()=>readFile(source,'utf8'),edit=async(from:string,to:string)=>writeFile(source,(await read()).replace(from,to));
+  // While the card is there, the timeline and the card are one state, and the timeline's own request adds no record.
+  expect((await first.action({project:url,op:'revert',change:record.kept})).ok).toBe(true);
+  expect(chat.snapshot().entries.at(-1)!.state).toBe('undone');expect(await read()).not.toContain('#2f6df6');
+  expect((await first.action({project:url,op:'reapply',change:record.kept})).ok).toBe(true);
+  expect(chat.snapshot()).toMatchObject({records:0});expect(chat.snapshot().entries.at(-1)!.state).toBe('applied');
+  first.stop();
+  // A new helper knows nothing of the conversation: the change is what the timeline kept.
+  const second=fixtureService();Object.assign(second.deps,{open:first.deps.open});
+  const act=(op:string,more={})=>second.action({project:url,op,change:record.kept,...more});
+  expect(second.chat(url).snapshot().entries).toEqual([]);
+  await edit('forma fixture','forma fixture-two');
+  expect((await act('revert')).ok).toBe(true);expect(await read()).not.toContain('#2f6df6');expect(await read()).toStartWith('forma fixture-two');
+  expect((await act('revert')).ok).toBe(true);expect(await read()).not.toContain('#2f6df6');
+  expect((await act('reapply')).ok).toBe(true);expect(await read()).toContain('#2f6df6');expect(await read()).toStartWith('forma fixture-two');
+  expect((await second.action({project:url,op:'records'})).records).toEqual([]);
+  // Nothing is written when the same lines changed since, when another app answers, or while design changes wait.
+  await edit('#2f6df6','#00ff00');
+  const refused=await act('revert');
+  expect(refused).toMatchObject({ok:false,error:'The same lines of app.forma changed since, so this can’t be reverted on its own.'});expect(await read()).toContain('#00ff00');
+  await edit('#00ff00','#2f6df6');
+  expect((await act('revert',{identity:'another app'})).error).toContain('different app');
+  (second.deps as any).drafting=()=>true;expect((await act('revert')).error).toContain('Apply or discard');(second.deps as any).drafting=()=>false;
+  expect((await act('revert',{change:'c1.nope'})).error).toContain('didn’t keep');
+  expect(await read()).toContain('#2f6df6');
+  // Another app at the address, such as another checkout: the change stays with the folder it was made in.
+  const third=fixtureService();
+  expect((await third.action({project:url,op:'revert',change:record.kept})).error).toContain('made in a different app');
+  // An answer in progress is not interrupted.
+  void second.chat(url).send('slow','','codex/fixture','');await Bun.sleep(100);
+  expect((await act('revert')).error).toContain('Wait for the answer');second.chat(url).stop();await idle(second.chat(url));
+  expect((await act('revert')).ok).toBe(true);expect(await read()).not.toContain('#2f6df6');
+  second.stop();third.stop();
+});
+test('the timeline keeps one entry for an answer through undo, redo, a restart and a revert',async()=>{
+  const url='http://127.0.0.1:5992',files=new Map<string,string>();
+  const fs:any={readFile:async(p:string)=>{if(!files.has(p))throw {code:'ENOENT'};return new TextEncoder().encode(files.get(p));},atomicWriteFile:async(p:string,b:Uint8Array)=>{files.set(p,new TextDecoder().decode(b));},mkdir:async()=>{},
+    readdir:async(dir:string)=>[...new Set([...files.keys()].filter(p=>p.startsWith(dir+'/')).map(p=>p.slice(dir.length+1).split('/')[0]))].sort()};
+  let service=fixtureService();const open=service.deps.open,original=globalThis.fetch;
+  globalThis.fetch=(async(input:any,init:any)=>{
+    const path=new URL(String(input)).pathname,body=init?.body?JSON.parse(init.body):{};
+    if(path==='/agent/action')return Response.json(await service.action(body));
+    throw new Error(`Unexpected request ${path}`);
+  }) as typeof fetch;
+  try{
+    const page=await import('./app.ts?tab=chat-timeline'),call=(source:string,args:unknown[]):Promise<any>=>Promise.resolve(page.answer(source as any,args as any,{} as any,{fs} as any,{} as any));
+    const chat=service.chat(url),act=(op:string,id='')=>call('chatAct',['',url,op,'','','',id]);
+    void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);const card=(await idle(chat)).entries.at(-1)!;
+    const source=join(chat.app!.dir,'app.forma'),read=()=>readFile(source,'utf8'),timeline=async()=>(await call('history',[''])).entries.filter((e:any)=>e.actor==='ai');
+    expect((await call('chatRecord',['',url])).ok).toBe(true);
+    expect(await timeline()).toMatchObject([{kind:'ai',label:'Cooler blue palette',state:'applied',revertable:true}]);
+    // Flipping the card back and forth changes the entry's state, and adds nothing.
+    for(const [op,state]of [['undo','reverted'],['redo','applied'],['undo','reverted'],['redo','applied']]){
+      expect((await act(op,card.id)).ok).toBe(true);await call('chatRecord',['',url]);
+      expect((await timeline()).map((e:any)=>e.state)).toEqual([state]);
+    }
+    const [entry]=await timeline();
+    // The timeline's Revert reaches the card while it exists.
+    expect((await act('revert',entry.id)).ok).toBe(true);expect(chat.snapshot().entries.at(-1)!.state).toBe('undone');expect((await timeline())[0].state).toBe('reverted');
+    expect((await act('reapply',entry.id)).ok).toBe(true);expect(chat.snapshot().entries.at(-1)!.state).toBe('applied');
+    // The helper restarts, and the chat is gone. The entry still takes its change back, and puts it in again.
+    service.stop();service=fixtureService();Object.assign(service.deps,{open});
+    expect((await act('revert',entry.id)).ok).toBe(true);expect(await read()).not.toContain('#2f6df6');expect(await timeline()).toMatchObject([{id:entry.id,state:'reverted'}]);
+    expect((await act('reapply',entry.id)).ok).toBe(true);expect(await read()).toContain('#2f6df6');expect(await timeline()).toMatchObject([{id:entry.id,state:'applied'}]);
+    // A refusal says why, and the entry keeps its state.
+    await writeFile(source,(await read()).replace('#2f6df6','#00ff00'));
+    expect(await act('revert',entry.id)).toMatchObject({ok:false,error:'The same lines of app.forma changed since, so this can’t be reverted on its own.'});
+    expect((await timeline())[0].state).toBe('applied');
+    expect((await act('revert','no such entry')).error).toContain('didn’t keep');
+    expect((await call('history',[''])).entries.filter((e:any)=>e.kind.startsWith('ai'))).toHaveLength(1);
+  }finally{globalThis.fetch=original;service.stop();}
 });

@@ -258,19 +258,35 @@ const sources: Sources = {
   chatAct: async ([key,url,op,text,context,model,id],_store,storage) => {
     try{
       // Messages and undo reach only the app this project was set up with.
-      const identity=(await project(storage,key)).editor.document.project.identity??'';
-      const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op,text,context,model,id,identity}),exactTimeout:60000})).json();
+      const ws=await project(storage,key),identity=ws.editor.document.project.identity??'';
+      // `revert` and `reapply` come from the timeline, and `id` names its entry. The entry kept the change, so the
+      // helper needs no memory of the conversation that made it. The entry then says where the change is now.
+      const timeline=op==='revert'||op==='reapply';
+      let change='';
+      if(timeline){
+        await ws.history.load(storage.fs);
+        change=ws.history.entries.find(e=>e.id===id&&e.kind==='ai')?.kept??'';
+        if(!url||!change)return {op,ok:false,error:url?'The timeline didn’t keep this change’s code, so it can’t be reverted from here.':'Connect this project’s app first.',text:''};
+      }
+      const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity}),exactTimeout:60000})).json();
+      // The code has changed by now, so a timeline that can't be saved is reported as that.
+      if(timeline&&r.ok&&!await ws.history.mark(storage.fs,{id},op==='revert'?'reverted':'applied').then(()=>true,()=>false))return {op,ok:false,error:`The change was ${op==='revert'?'reverted':'reapplied'}, but the timeline couldn’t be saved.`,text:''};
       return {op,ok:!!r.ok,error:String(r.error??''),text:String(r.text??'')};
     }catch(e){if((e as {code?:string}).code==='bake')throw e;return {op,ok:false,error:'Could not reach the studio helper. Run bun run dev.',text:''};}
   },
-  // Takes the finished changes the timeline has not recorded yet and adds them to this project's.
+  // Takes the finished changes the timeline has not recorded yet and adds them to this project's. An answer is one
+  // entry: its undo and redo change that entry's state, and add nothing.
   chatRecord: async ([key,url],_store,storage) => {
     const none={op:'records',ok:true,error:'',text:''};
     try{
       const ws=await project(storage,key);await ws.history.load(storage.fs);
       const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'records'}),exactTimeout:8000})).json();
       const records=r.records??[];
-      for(const item of records)await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:item.kind,project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:''});
+      for(const item of records){
+        const ref=typeof item.ref==='string'?item.ref:'';
+        if(item.kind==='ai')await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref,kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
+        else if(ref)await ws.history.mark(storage.fs,{ref},item.kind==='ai-undo'?'reverted':'applied');
+      }
       // The helper keeps each record until the timeline has it.
       if(records.length)await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'recorded',seqs:records.map((item:{seq:number})=>item.seq)}),exactTimeout:8000});
       return none;
