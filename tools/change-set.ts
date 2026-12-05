@@ -78,6 +78,10 @@ export function mergeChanges(all:SourceChange[],next:SourceChange[]){
 
 /** Takes an answer's changes back, or puts them in again with `redo`, keeping edits made since to other lines. */
 export async function swapChanges(app:string,changes:SourceChange[],redo=false,check:Check=checkLayout){
+  return writeChanges(app,await swappedChanges(app,changes,redo),check);
+}
+/** What `swapChanges` would write, from the source as it is now, without writing it. */
+export async function swappedChanges(app:string,changes:SourceChange[],redo=false){
   const next:SourceChange[]=[];
   for(const change of changes){
     const from=redo?change.before:change.after,to=redo?change.after:change.before;
@@ -87,7 +91,7 @@ export async function swapChanges(app:string,changes:SourceChange[],redo=false,c
     if(now===null||from===null||to===null)throw new Error(`${rel} changed since, so this can’t be ${redo?'redone':'undone'} on its own.`);
     next.push({file:rel,before:now,after:await merge(now,from,to,rel,redo)});
   }
-  return writeChanges(app,next,check);
+  return next;
 }
 async function merge(now:string,from:string,to:string,file:string,redo:boolean){
   const dir=await mkdtemp(resolve(tmpdir(),'exact-design-merge-'));

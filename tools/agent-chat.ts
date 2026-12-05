@@ -3,8 +3,8 @@ import {isAbsolute,resolve} from 'node:path';
 import {projectUrl} from '../studio/project';
 import {agentTools,instructions,runTool,toolSpecs,type AgentApp,type ThemeSwatch} from './agent-tools';
 import type {AgentEvent,AgentUsage,AgentLine,AgentModel,AgentProvider} from './agent-provider';
-import {holdBuild,type HeldBuild} from './app-builds';
-import {diffLines,mergeChanges,sourceFiles,swapChanges,writeChanges,type DiffLine,type SourceChange} from './change-set';
+import {buildWith,holdBuild,type HeldBuild} from './app-builds';
+import {diffLines,mergeChanges,sourceFiles,swapChanges,swappedChanges,writeChanges,type DiffLine,type SourceChange} from './change-set';
 import {followSource,unappliedDraft} from './design-session';
 import {bridgeFor} from './element-bridge';
 import {folderIdentity} from './project-identity';
@@ -14,7 +14,7 @@ export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
 export type ChatEntry={id:string;kind:'user'|'text'|'step'|'changes'|'error';text:string;state:string;detail:string;files:ChatFile[];swatches:ThemeSwatch[];compare:boolean};
 export type ChatRecord={time:string;kind:'ai'|'ai-undo'|'ai-redo';label:string;target:string;changes:{target:string;property:string;before:string;after:string}[]};
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
-export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;latest:string;tokens:string;tokenDetail:string;error:string};
+export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;preparing:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
 /** The app at an address, through its design server. It names its folder only to programs on this computer. */
 export type OpenedApp={dir:string;plan:AgentApp['plan']};
@@ -38,13 +38,14 @@ const empty={detail:'',files:[],swatches:[],compare:false};
 const unused:AgentUsage={fresh:0,cached:0,written:0,dollars:0};
 const addUsage=(a:AgentUsage,b:AgentUsage):AgentUsage=>({fresh:a.fresh+b.fresh,cached:a.cached+b.cached,written:a.written+b.written,dollars:a.dollars===null||b.dollars===null?null:a.dollars+b.dollars});
 const count=(n:number)=>n<1000?`${n}`:n<9950?`${(n/1000).toFixed(1).replace('.0','')}k`:n<999500?`${Math.round(n/1000)}k`:`${(n/1e6).toFixed(1).replace('.0','')}M`;
-/** Answers whose earlier build stays available to compare with. */
-const HELD=8;
 const plural=(n:number,word:string)=>`${n} ${word}${n===1?'':'s'}`;
-type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:typeof writeChanges;swap:typeof swapChanges;drafting(dir:string):boolean;hold:typeof holdBuild;compare(url:string,build:string,shown:boolean):void};
+type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:typeof writeChanges;swap:typeof swapChanges;drafting(dir:string):boolean;hold:typeof holdBuild;without(url:string,dir:string,changes:SourceChange[]):Promise<HeldBuild>;compare(url:string,build:string,shown:boolean):void};
 
 export class AgentChat{
-  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null}>();private compared={id:'',shown:false};
+  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null;exact:boolean}>();
+  // What Before shows: a kept build, and the one made for it when the answer isn't the latest. `comparing` counts
+  // requests, so one overtaken while its build was made is dropped.
+  private compared:{id:string;shown:boolean;build:string;own:HeldBuild|null}={id:'',shown:false,build:'',own:null};private comparing=0;private preparing='';
   private state:ChatSnapshot['state']='idle';private started=0;private activity='';
   private queue:{text:string;context:string;model:string;identity:string}[]=[];private records:(ChatRecord&{seq:number})[]=[];private lent=new Map<number,number>();private seq=0;private swapping=false;
   private line:AgentLine|null=null;private lineModel='';private owner:object|null=null;private primed=false;private asides:string[]=[];
@@ -63,8 +64,9 @@ export class AgentChat{
     return {tokens:`${count(total)} tokens`,tokenDetail:`This chat · ${count(u.fresh)} read and ${count(u.written)} written${cached}${price}`};
   }
   snapshot():Omit<ChatSnapshot,'providers'|'models'|'checked'|'error'>{
-    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.filter(r=>!this.lent.has(r.seq)).length,...this.usage(),before:this.compared.shown?this.compared.id:'',latest:this.entries.findLast(e=>e.compare&&e.state==='applied')?.id??''};
+    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.filter(r=>!this.lent.has(r.seq)).length,...this.usage(),before:this.compared.shown?this.compared.id:'',preparing:this.preparing,latest:this.latest()?.id??''};
   }
+  private latest(){return this.entries.findLast(e=>e.compare&&e.state==='applied');}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   get watched(){return this.listeners.size>0;}
   /** Words arrive many times a second; the studio hears at most 25 updates in that time. */
@@ -74,7 +76,7 @@ export class AgentChat{
 
   async send(text:string,context:string,model:string,identity:string){
     if(this.state!=='idle'||this.swapping){this.queue.push({text,context,model,identity});this.touch();return;}
-    this.compare('',false);this.state='working';this.started=Date.now();this.activity='Thinking';
+    this.unload();this.state='working';this.started=Date.now();this.activity='Thinking';
     this.add({kind:'user',text,detail:context.split('\n')[0]??''});
     const id=++this.turns;this.turn={files:[],summaries:[],swatches:new Map(),id,calls:new Set()};
     this.clock=setInterval(()=>this.touch(),1000);this.clock.unref?.();
@@ -176,8 +178,9 @@ export class AgentChat{
       const files=await Promise.all(turn.files.map(async c=>({file:c.file,...await diffLines(c)})));
       const summary=turn.summaries[0]+(turn.summaries.length>1?` and ${plural(turn.summaries.length-1,'more change')}`:'');
       const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()],compare:!!build});
-      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build});
-      for(const [id]of [...this.changes].filter(([,c])=>c.build).slice(0,-HELD))this.release(id);
+      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build,exact:true});
+      // Only the newest answer's kept build can be shown as is; earlier answers are built when asked for.
+      for(const [id]of [...this.changes].filter(([,c])=>c.build).slice(0,-1))this.release(id);
       this.record('ai',entry);
     }
     else build?.release();
@@ -195,18 +198,48 @@ export class AgentChat{
     // A program that does not answer the interrupt is ended; the next message starts a new one.
     setTimeout(()=>{if(this.turn===turn&&turn){this.endLine();void this.finish();}},4000).unref?.();
   }
-  /** Shows the app as it was before an answer, in every preview, without touching its source. With `shown` false the
-   *  earlier build stays loaded, so the next switch is immediate. An empty id unloads it. */
-  compare(id:string,shown:boolean){
-    const build=id?this.changes.get(id)?.build:null;
-    if(id&&!build)throw new Error('The app from before this answer is no longer available.');
-    if(id===this.compared.id&&shown===this.compared.shown)return;
-    this.compared={id,shown};this.deps.compare(this.url,build?.id??'',shown);this.touch();
+  /** Shows every preview without one answer's changes, keeping the answers after it, and without touching the source.
+   *  With `shown` false that build stays loaded, so the next switch is immediate. An empty id unloads it. */
+  async compare(id:string,shown:boolean){
+    if(!id){this.unload();return;}
+    const entry=this.entries.find(e=>e.id===id),change=this.changes.get(id);
+    if(!entry?.compare||!change||entry.state!=='applied')throw new Error('The app without this answer is no longer available.');
+    if(id===this.compared.id){
+      if(shown!==this.compared.shown){this.compared.shown=shown;this.deps.compare(this.url,this.compared.build,shown);this.touch();}
+      return;
+    }
+    if(!shown)return;
+    // The build kept from before the latest answer is the app without it, unless an undo has changed the app since.
+    // Any other answer is taken out of a copy of the source as it is now, which is then built.
+    let build=entry===this.latest()&&change.exact?change.build?.id??'':'',own:HeldBuild|null=null;
+    if(!build){
+      if(this.state!=='idle'||this.swapping)throw new Error('Wait for the answer to finish.');
+      const ticket=++this.comparing;this.preparing=id;this.touch();
+      try{
+        const app=this.app=await this.deps.open(this.url);
+        own=await this.deps.without(this.url,app.dir,change.files);
+      }catch(e){
+        if(this.comparing!==ticket)return;
+        throw e instanceof Error&&/same lines/.test(e.message)?new Error('Later answers changed the same lines, so this one can’t be shown on its own.'):e;
+      }finally{if(this.comparing===ticket){this.preparing='';this.touch();}}
+      if(this.comparing!==ticket||this.state!=='idle'||this.swapping){own.release();return;}
+      build=own.id;
+    }
+    this.unload();
+    this.compared={id,shown:true,build,own};this.deps.compare(this.url,build,true);this.touch();
+  }
+  /** Back to the app as it is, also dropping a build still being made. */
+  private unload(){
+    this.comparing++;
+    if(this.preparing){this.preparing='';this.touch();}
+    if(!this.compared.id)return;
+    this.compared.own?.release();this.compared={id:'',shown:false,build:'',own:null};
+    this.deps.compare(this.url,'',false);this.touch();
   }
   private release(id:string){
-    const change=this.changes.get(id),entry=this.entries.find(e=>e.id===id);
-    if(this.compared.id===id)this.compare('',false);
-    change?.build?.release();if(change)change.build=null;if(entry)entry.compare=false;
+    const change=this.changes.get(id);
+    if(this.compared.id===id&&!this.compared.own)this.unload();
+    change?.build?.release();if(change)change.build=null;
   }
   unqueue(){const text=this.queue.map(q=>q.text).join('\n\n');this.queue=[];this.touch();return text;}
   async swap(id:string,redo:boolean,identity:string){
@@ -219,8 +252,9 @@ export class AgentChat{
       const app=this.app=await this.deps.open(this.url);
       if(identity&&await folderIdentity(app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
       if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
-      this.compare('',false);
+      this.unload();
       await this.deps.swap(app.dir,change.files,redo);
+      for(const [other,c]of this.changes)if(other!==id)c.exact=false;
       entry.state=redo?'applied':'undone';
       this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
       this.record(redo?'ai-redo':'ai-undo',entry);this.touch();
@@ -253,11 +287,11 @@ export class AgentChat{
     this.queue=[];
     if(this.turn){this.state='stopping';this.endLine();await this.finish();}
     this.endLine();clearInterval(this.clock);
-    for(const id of this.changes.keys())this.release(id);
+    this.unload();for(const id of this.changes.keys())this.release(id);
     this.spent=this.spending=unused;
     this.entries=[];this.changes.clear();this.queue=[];this.asides=[];this.state='idle';this.started=0;this.activity='';this.touch();
   }
-  close(){for(const id of this.changes.keys())this.release(id);this.endLine();clearInterval(this.clock);clearTimeout(this.timer);}
+  close(){this.unload();for(const id of this.changes.keys())this.release(id);this.endLine();clearInterval(this.clock);clearTimeout(this.timer);}
 }
 
 export class AgentService{
@@ -267,7 +301,7 @@ export class AgentService{
   constructor(deps:Partial<Deps>&Pick<Deps,'providers'>){
     // The person's selected element stays selected through the chat's saves, so a follow-up is about the same thing.
     const follow=(dir:string,changes:SourceChange[])=>{followSource(dir,changes);return changes;};
-    this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,hold:holdBuild,compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
+    this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
   }
   chat(url:string){const key=projectUrl(url);let chat=this.chats.get(key);if(!chat){chat=new AgentChat(key,this.deps);this.chats.set(key,chat);}return chat;}
   /** Asks each program whether it can answer. Runs again whenever the drawer opens, and when the person presses Check again. */
@@ -284,7 +318,7 @@ export class AgentService{
       const send=()=>{const text=JSON.stringify(this.snapshot(chat));if(text===last)return;last=text;try{controller.enqueue(encoder.encode(`data: ${text}\n\n`));}catch{stop();}};
       const off=chat.subscribe(send);this.listeners.add(send);
       const keep=setInterval(()=>{try{controller.enqueue(encoder.encode(': keepalive\n\n'));}catch{stop();}},15000);keep.unref?.();
-      stop=()=>{off();if(!chat.watched)chat.compare('',false);this.listeners.delete(send);clearInterval(keep);try{controller.close();}catch{/* closed */}};
+      stop=()=>{off();if(!chat.watched)void chat.compare('',false);this.listeners.delete(send);clearInterval(keep);try{controller.close();}catch{/* closed */}};
       request.signal.addEventListener('abort',()=>stop(),{once:true});
       send();void this.check();
     },cancel:()=>stop()});
@@ -301,7 +335,7 @@ export class AgentService{
         case 'stop':chat.stop();return done();
         case 'unqueue':return done({text:chat.unqueue()});
         case 'undo':case 'redo':await chat.swap(String(body.id??''),body.op==='redo',String(body.identity??''));return done();
-        case 'before':case 'after':chat.compare(String(body.id??''),body.op==='before');return done();
+        case 'before':case 'after':await chat.compare(String(body.id??''),body.op==='before');return done();
         case 'clear':await chat.clear();return done();
         case 'check':await this.check();return done();
         case 'records':return done({records:chat.takeRecords()});

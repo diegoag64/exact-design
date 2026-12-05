@@ -174,6 +174,30 @@ test('comparing shows the build from before an answer until something changes',a
   expect((await act('before','nope')).ok).toBe(false);
   await act('clear');expect(released).toBe(1);service.stop();
 });
+test('Before on an earlier answer is built without just that answer',async()=>{
+  const service=fixtureService(),seen:any[]=[],built:any[]=[];let released=0;
+  Object.assign(service.deps,{hold:async()=>({id:'b'.repeat(32),release(){}}),compare:(_url:string,build:string,shown:boolean)=>{seen.push([build.slice(0,1),shown]);},
+    without:async(_url:string,_dir:string,changes:any[])=>{built.push(changes.map(c=>c.file));await Bun.sleep(30);return {id:'c'.repeat(32),release(){released++;}};}});
+  const chat=service.chat('http://127.0.0.1:5994'),act=(op:string,id='')=>service.action({project:'http://127.0.0.1:5994',op,id});
+  void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);
+  const first=(await idle(chat)).entries.at(-1)!,source=join(chat.app!.dir,'app.forma');
+  await writeFile(source,(await readFile(source,'utf8')).replace(/#2f6df6/g,'#000000'));
+  void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);
+  const second=(await idle(chat)).entries.at(-1)!;expect(second.id).not.toBe(first.id);
+  expect(chat.snapshot().latest).toBe(second.id);expect(first.compare).toBe(true);
+  // The latest answer uses the build kept from before it; an earlier one is built while its button says so.
+  await act('before',second.id);expect(built).toEqual([]);
+  const pending=act('before',first.id);await Bun.sleep(10);expect(chat.snapshot().preparing).toBe(first.id);
+  expect((await pending).ok).toBe(true);expect(chat.snapshot()).toMatchObject({before:first.id,preparing:''});
+  expect(built).toEqual([['app.forma']]);
+  await act('after',first.id);await act('before',first.id);expect(built).toHaveLength(1);
+  // Sending drops the earlier build, and so does one overtaken while it was made.
+  void chat.send('a question','','codex/fixture','');expect(released).toBe(1);await idle(chat);
+  const again=act('before',first.id);await Bun.sleep(5);await act('before',second.id);await again;
+  expect(chat.snapshot().before).toBe(second.id);expect(released).toBe(2);
+  expect(seen).toEqual([['b',true],['',false],['c',true],['c',false],['c',true],['',false],['b',true]]);
+  await act('clear');service.stop();
+});
 test('a message sent while working waits its turn, and stopping makes way for it',async()=>{
   const service=fixtureService(),chat=service.chat('http://127.0.0.1:5998');
   void chat.send('slow','','codex/fixture','');await Bun.sleep(150);

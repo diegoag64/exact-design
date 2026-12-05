@@ -566,6 +566,8 @@ style Crumb
     background-color="surface.pressed"
   :focus-visible
     box-shadow="inset 0 0 0 2px accent"
+  :disabled
+    opacity=0.35
 
 // 24px icon action for section titles and field rows.
 component SmallButton

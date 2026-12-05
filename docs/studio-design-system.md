@@ -68,7 +68,7 @@ Import components and styles from `./ui.contract`; import `Icon` from `./icons.c
 | `TreeRow` / `TreeRowSelected` | Layer, screen and viewport row hover, press and keyboard focus treatment; a selected row uses `TreeRowSelected` |
 | `VisibilityButton` | 24px eye toggle at the end of a tree row. It appears while the row is hovered or focused, and stays visible with `eye-off` while the item is hidden |
 | `RowAction` | 24px icon action at the end of a tree row, such as a layer's focus button. It appears while the row is hovered or the action has keyboard focus |
-| `Crumb` | Compact text button for a path item, such as the Layers focus path |
+| `Crumb` | Compact text button for a path item, such as the Layers focus path, or a quiet text action, such as the chat's Undo and Show code |
 | `InspectorValue` | Single compound-value field with an inline All/Both identifier |
 | `PanelSection` | Padding, vertical rhythm, and divider for inspector groups |
 | `Menu` | Popover surface, width, border, radius, and elevation |
