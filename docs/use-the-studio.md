@@ -174,6 +174,25 @@ The cloud iPhone uses the drawer's device. Choosing another device and testing a
 
 A running cloud iPhone uses your plan's simulator time. It stops when you click **Stop**, after 15 idle minutes, after an hour in all, or when you stop `bun run dev`. The studio checks the session with Expo every 20 seconds, so one you end on expo.dev, or one that times out, leaves the drawer within about 20 seconds.
 
+## Change the app by asking
+
+The chat changes the connected app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
+
+1. Click the speech bubble in the bottom toolbar, or press C.
+2. Choose a model under the message field.
+3. Describe the change and press Return. Shift-Return adds a line.
+
+A request can cover the whole app, such as "Give every screen a calmer, darker theme", or one thing. To ask about one element, click **Edit app** and select it. The message field shows its name, and "this" in your message means that element.
+
+Each save compiles before it is written, then the previews update. When an answer is finished, a card lists what it changed:
+
+- **Undo** takes the whole answer back and **Redo** applies it again. Edits you made since to other lines stay. If the same lines changed, nothing is written and the chat says so.
+- **Show code** lists the changed lines.
+
+While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
+
+Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops.
+
 ## Review and apply edits
 
 1. Select a connected viewport and click **Edit app**.

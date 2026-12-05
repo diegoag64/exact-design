@@ -1,0 +1,165 @@
+import {test,expect,afterAll} from 'bun:test';
+import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {appFile,diffLines,mergeChanges,swapChanges,writeChanges} from '../tools/change-set';
+import {runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
+import {CodexLine,serversOff} from '../tools/agent-codex';
+import {ClaudeLine,toolServer} from '../tools/agent-claude';
+import {agentEnvironment,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
+import {openApp,type AgentChat} from '../tools/agent-chat';
+import {fixtureService} from '../tools/agent-fixture';
+import {movedLine} from '../tools/design-session';
+
+const made:string[]=[],pass=async()=>{};
+afterAll(()=>Promise.all(made.map(d=>rm(d,{recursive:true,force:true}))));
+async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\nfour\nfive\n','app.forma':'forma x\n\ntheme\n  page = #fff\n'}){
+  const dir=await mkdtemp(join(tmpdir(),'exact-design-test-'));made.push(dir);
+  for(const [f,t]of Object.entries(files))await writeFile(join(dir,f),t);
+  return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
+}
+
+test('a batch is checked as a whole before any of it is written',async()=>{
+  const a=await app(),changes=[{file:'app.contract',before:await a.read('app.contract'),after:'new\n'},{file:'new.contract',before:null,after:'made\n'}];
+  let seen:any;
+  await expect(writeChanges(a.dir,changes,async(_d,_f,text,others)=>{seen={text,others};throw new Error('line 1: no');})).rejects.toThrow('line 1');
+  expect(seen.text).toBe('new\n');expect(Object.keys(seen.others)).toContain('new.contract');
+  expect(await a.read('app.contract')).toStartWith('one');expect(existsSync(join(a.dir,'new.contract'))).toBe(false);
+  await writeChanges(a.dir,changes,pass);expect(await a.read('new.contract')).toBe('made\n');
+  await expect(writeChanges(a.dir,changes,pass)).rejects.toThrow('changed since');
+  await swapChanges(a.dir,changes,false,pass);
+  expect(await a.read('app.contract')).toStartWith('one');expect(existsSync(join(a.dir,'new.contract'))).toBe(false);
+});
+test('undo and redo keep later edits to other lines, and refuse the same lines',async()=>{
+  const a=await app(),before=await a.read('app.contract'),change=[{file:'app.contract',before,after:before.replace('one','ONE')}];
+  await writeChanges(a.dir,change,pass);
+  await writeFile(join(a.dir,'app.contract'),(await a.read('app.contract')).replace('five','FIVE'));
+  await swapChanges(a.dir,change,false,pass);expect(await a.read('app.contract')).toBe('one\ntwo\nthree\nfour\nFIVE\n');
+  await swapChanges(a.dir,change,true,pass);expect(await a.read('app.contract')).toBe('ONE\ntwo\nthree\nfour\nFIVE\n');
+  await writeFile(join(a.dir,'app.contract'),'mine\ntwo\nthree\nfour\nFIVE\n');
+  await expect(swapChanges(a.dir,change,false,pass)).rejects.toThrow('same lines');
+  expect(await a.read('app.contract')).toStartWith('mine');
+});
+test('only source inside the app can be reached',async()=>{
+  const a=await app(),outside=await app({'secret.contract':'x'});
+  await symlink(outside.dir,join(a.dir,'link'));
+  for(const file of ['../x.contract','/etc/passwd','link/secret.contract','.exact/a.ts','node_modules/a.ts','app.json',''])await expect(appFile(a.dir,file)).rejects.toThrow();
+  await expect(appFile(a.dir,'other.ts',true)).rejects.toThrow('can be edited');
+  expect((await appFile(a.dir,'screens/new.contract',true)).rel).toBe('screens/new.contract');
+});
+test('an answer’s writes fold into one change, shown with each old line above its new one',async()=>{
+  const merged=mergeChanges([{file:'a',before:'1',after:'2'}],[{file:'a',before:'2',after:'3'},{file:'b',before:'x',after:'y'}]);
+  expect(merged).toEqual([{file:'a',before:'1',after:'3'},{file:'b',before:'x',after:'y'}]);
+  expect(mergeChanges(merged,[{file:'a',before:'3',after:'1'}])).toHaveLength(1);
+  const diff=await diffLines({file:'a',before:'a\nb\nc\nd\n',after:'A\nB\nc\nd\ne\n'});
+  expect(diff.lines.map(l=>`${l.kind}:${l.text}`)).toEqual(['remove:a','add:A','remove:b','add:B','gap:','add:e']);
+  expect([diff.added,diff.removed]).toEqual([3,2]);
+});
+test('a selected element is found on its new line',()=>{
+  const before='a\nb\n  text "Hi" testId="hi"\nd';
+  expect(movedLine(before,'new\n'+before,3)).toBe(4);
+  expect(movedLine(before,before+'\nmore',3)).toBe(3);
+  expect(movedLine(before,'a\nb\n  row\n    text "Hello" size=2 testId="hi"\nd',3)).toBe(4);
+});
+test('the tools read, search, restyle and edit, and explain a refusal',async()=>{
+  const a=await app(),tool:AgentApp={dir:a.dir,write:c=>writeChanges(a.dir,c,pass),plan:async ops=>({'app.forma':(await a.read('app.forma')).replace('#fff',(ops[0] as any).value)})};
+  expect(toolSpecs().map(t=>t.name)).toEqual(['read_source','search_source','set_theme','edit_source','lookup']);
+  expect((await runTool(tool,'read_source',{file:'app.contract',from:2,to:3})).text).toContain('2\ttwo\n3\tthree');
+  expect((await runTool(tool,'search_source',{query:'^t',regex:true})).text).toContain('3 matching lines');
+  const theme=await runTool(tool,'set_theme',{summary:'Darker',tokens:[{name:'page',value:'#000'}]});
+  expect(theme.swatches).toEqual([{name:'page',before:'#fff',after:'#000'}]);
+  const edit=(edits:object[])=>runTool(tool,'edit_source',{summary:'x',edits});
+  expect((await edit([{file:'app.contract',old:'nine',new:'x'}])).text).toContain('not found');
+  expect((await edit([{file:'app.contract',old:'e',new:'x'}])).text).toContain('appears');
+  expect((await edit([{file:'app.contract',old:'two',new:'2'},{file:'app.contract',old:'2\nthree',new:'3'}])).error).toBeUndefined();
+  expect(await a.read('app.contract')).toBe('one\n3\nfour\nfive\n');
+  expect((await runTool(tool,'shell',{})).error).toBe(true);
+  expect([...themeTokens('theme\n  a = #fff\n  b: color = light-dark(#fff, #000)\nstyles\n  c = 1')]).toEqual([['a','#fff'],['b','light-dark(#fff, #000)']]);
+});
+
+function line(){
+  const events:AgentEvent[]=[],sent:any[]=[],calls:any[]=[];let receive:(m:any)=>void=()=>{},closed:(p:string)=>void=()=>{};
+  const start:AgentStart={model:'m',instructions:'i',tools:toolSpecs(),emit:e=>{events.push(e);},call:async(name,input)=>{calls.push([name,input]);return {text:'ok'};}};
+  const make=(r:typeof receive,c:typeof closed)=>{receive=r;closed=c;return {start:async()=>'/tmp/x',stop(){},write(m:any){sent.push(m);if(m.id!==undefined&&m.method)queueMicrotask(()=>receive({id:m.id,result:m.method==='thread/start'?{thread:{id:'t'}}:m.method==='turn/start'?{turn:{id:'u'}}:{}}));}};};
+  return {events,sent,calls,start,make,receive:(m:any)=>receive(m),closed:(p:string)=>closed(p)};
+}
+test('Codex gets the studio’s tools and nothing else',async()=>{
+  const l=line(),codex=new CodexLine(l.start,l.make);await codex.open(['codex']);
+  const thread=l.sent.find(m=>m.method==='thread/start').params;
+  expect(thread).toMatchObject({sandbox:'read-only',approvalPolicy:'never',ephemeral:true});expect(thread.dynamicTools).toHaveLength(5);
+  codex.send('hi');await Bun.sleep(1);
+  l.receive({method:'item/agentMessage/delta',params:{threadId:'t',delta:'Hello'}});
+  l.receive({id:'x',method:'item/tool/call',params:{tool:'read_source',arguments:'{"file":"a"}'}});
+  l.receive({id:'y',method:'item/commandExecution/requestApproval',params:{}});await Bun.sleep(1);
+  expect(l.calls).toEqual([['read_source',{file:'a'}]]);
+  expect(l.sent.find(m=>m.id==='x').result.success).toBe(true);expect(l.sent.find(m=>m.id==='y').result.decision).toBe('decline');
+  l.receive({method:'turn/completed',params:{threadId:'t',turn:{status:'failed',error:{message:'Limit reached'}}}});
+  expect(l.events).toEqual([{type:'text',delta:'Hello'},{type:'done',error:'Limit reached'}]);
+  codex.send('again');l.closed('gone');expect(l.events.at(-1)).toEqual({type:'done',error:'gone'});
+  expect(serversOff('[{"name":"a b","transport":{"type":"stdio"}},{"name":"c","transport":{"type":"http"}}]')[0]).toBe('mcp_servers={"a b"={enabled=false,command="false"},"c"={enabled=false,url="http://127.0.0.1:9/"}}');
+});
+test('Claude reports its answer, and a stop is not an error',async()=>{
+  const l=line(),claude=new ClaudeLine(l.start,l.make);await claude.open('claude');
+  try{
+    claude.send('hi');
+    l.receive({type:'stream_event',event:{type:'content_block_start',content_block:{type:'tool_use',name:'mcp__studio__edit_source'}}});
+    l.receive({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Done'}}});
+    l.receive({type:'result',subtype:'success'});
+    expect(l.events).toEqual([{type:'writing'},{type:'text',delta:'Done'},{type:'done'}]);
+    claude.send('more');claude.interrupt();l.receive({type:'result',subtype:'error_during_execution',is_error:true});
+    expect(l.events.at(-1)).toEqual({type:'done'});
+  }finally{claude.stop();}
+});
+test('Claude’s tool server answers only to its token',async()=>{
+  const l=line(),server=toolServer(l.start),post=(token:string)=>fetch(server.url,{method:'POST',headers:{authorization:`Bearer ${token}`},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'lookup',arguments:{}}})});
+  try{
+    expect((await post('guess')).status).toBe(403);expect(l.calls).toHaveLength(0);
+    expect((await (await post(server.token)).json()).result.content[0].text).toBe('ok');
+    server.hold(true);expect((await (await post(server.token)).json()).result.isError).toBe(true);
+  }finally{server.stop();}
+});
+test('the programs run as the person’s terminal would, without API keys',()=>{
+  const {PATH,OPENAI_API_KEY,ANTHROPIC_API_KEY}=process.env;
+  try{
+    process.env.PATH='/a/node_modules/.bin:/b/bin';process.env.OPENAI_API_KEY=process.env.ANTHROPIC_API_KEY='k';
+    expect(programPath()).toStartWith('/b/bin:');
+    expect(agentEnvironment()).not.toHaveProperty('OPENAI_API_KEY');expect(agentEnvironment()).not.toHaveProperty('ANTHROPIC_API_KEY');
+  }finally{for(const [k,v]of Object.entries({PATH,OPENAI_API_KEY,ANTHROPIC_API_KEY}))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+});
+test('the chat only opens apps on this computer',async()=>{
+  await expect(openApp('http://example.com')).rejects.toThrow('running on this computer');
+});
+
+const idle=async(chat:AgentChat)=>{for(let i=0;i<400&&chat.snapshot().state!=='idle';i++)await Bun.sleep(10);return chat.snapshot();};
+test('an answer saves, records itself, and can be undone and redone',async()=>{
+  const service=fixtureService(),act=(op:string,more={})=>service.action({project:'http://127.0.0.1:5999',op,...more}),chat=service.chat('http://127.0.0.1:5999');
+  await act('send',{text:'make it blue',model:'codex/fixture',context:'Home'});
+  const done=await idle(chat),card=done.entries.at(-1)!;
+  expect(done.entries.map(e=>e.kind)).toEqual(['user','text','step','step','text','changes']);
+  expect(done.entries[0].detail).toBe('Home');
+  expect(card).toMatchObject({text:'Cooler blue palette',state:'applied'});expect(card.swatches.map(s=>s.name)).toEqual(['accent','page']);
+  const source=()=>readFile(join(chat.app!.dir,'app.forma'),'utf8');
+  expect(await source()).toContain('#2f6df6');
+  expect((await act('undo',{id:card.id})).ok).toBe(true);expect(await source()).not.toContain('#2f6df6');
+  expect((await act('redo',{id:card.id})).ok).toBe(true);expect(await source()).toContain('#2f6df6');
+  expect((await act('records')).records.map(r=>r.kind)).toEqual(['ai','ai-undo','ai-redo']);expect((await act('records')).records).toEqual([]);
+  await act('clear');expect(chat.snapshot().entries).toEqual([]);service.stop();
+});
+test('a message sent while working waits its turn, and stopping makes way for it',async()=>{
+  const service=fixtureService(),chat=service.chat('http://127.0.0.1:5998');
+  void chat.send('slow','','codex/fixture','');await Bun.sleep(150);
+  void chat.send('a question','','codex/fixture','');expect(chat.snapshot().queued).toBe('a question');
+  expect(chat.unqueue()).toBe('a question');expect(chat.snapshot().queued).toBe('');
+  void chat.send('a question','','codex/fixture','');chat.stop();
+  for(let i=0;i<200&&chat.snapshot().entries.at(-1)?.kind!=='text';i++)await Bun.sleep(10);
+  const done=await idle(chat);expect(done.entries.map(e=>e.kind)).toEqual(['user','step','user','text']);expect(done.entries[1].text).toBe('Stopped');
+  void chat.send('fail','','codex/fixture','');await Bun.sleep(20);
+  expect((await idle(chat)).entries.at(-1)).toMatchObject({kind:'error',text:'The model could not answer.'});service.stop();
+});
+test('unapplied design changes hold back the chat’s saves',async()=>{
+  const service=fixtureService();(service.deps as any).drafting=()=>true;
+  const chat=service.chat('http://127.0.0.1:5997');void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);
+  const done=await idle(chat);expect(done.entries.some(e=>e.kind==='changes')).toBe(false);
+  expect(await readFile(join(chat.app!.dir,'app.forma'),'utf8')).not.toContain('#2f6df6');service.stop();
+});

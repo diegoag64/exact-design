@@ -2,7 +2,7 @@
 // project origins. A hidden runtime owns the application's data module.
 function createProjectState(clients,post){
   const state=new Map(),reads=new Map(),history=new Map(),queue=[],retired=new Set();
-  let version='',engine=null,warmed=null,active=null,serial=0,authority=null;
+  let version='',since=0,engine=null,warmed=null,active=null,serial=0,authority=null;
   const emit=(client,event)=>post(client,{kind:'project',...event});
   const views=()=>[...clients.values()].filter(c=>c.project?.role==='view'&&c.project.version===version);
   const broadcast=event=>{for(const client of views())emit(client,event);};
@@ -53,8 +53,11 @@ function createProjectState(clients,post){
     if(packet.op==='project:hello'){
       if(!['engine','view'].includes(packet.role)||typeof packet.version!=='string'||packet.version.length>1024)return true;
       client.project={role:packet.role,version:packet.version};
-      if(packet.role==='view'&&packet.version!==version&&!retired.has(packet.version)){
-        if(version)retired.add(version);version=packet.version;
+      // Undoing a source edit rebuilds an earlier version. A page loaded after the current version arrived shows that
+      // rebuild; one loaded before it is a late page from the retired build.
+      const loaded=Number(packet.loaded)||0;
+      if(packet.role==='view'&&packet.version!==version&&(!retired.has(packet.version)||loaded>since)){
+        if(version)retired.add(version);retired.delete(packet.version);version=packet.version;since=loaded;
         // Do not replay an operation that might already have written data.
         if(active)finish({id:active.id,client:engine,error:'The app rebuilt during this operation. Check the result before retrying.'},false);
         for(const job of queue.splice(0))for(const request of job.requests)emit(request.client,{event:'answer',id:request.id,error:'The app rebuilt before this operation ran.'});

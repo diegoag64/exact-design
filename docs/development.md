@@ -110,6 +110,9 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `studio/modules/web/number-fields.js` | Number-field arrow keys, scrubbing and math |
 | `tools/element-bridge.ts`, `tools/element-bridge-client.js` | Preview inspection and element navigation |
 | `tools/event-stream.ts`, `tools/shared-runtime.ts` | Shared connections and the pinned runtime adapter |
+| `studio/chat.contract`, `tools/agent-chat.ts` | Chat drawer, and the conversation, undo and stream behind it |
+| `tools/agent-provider.ts`, `tools/agent-codex.ts`, `tools/agent-claude.ts` | The person's Codex and Claude programs |
+| `tools/agent-tools.ts`, `tools/change-set.ts` | What the model can do, and compiled multi-file writes with undo |
 | `tools/preview-states.ts` | Fixture-backed preview states and their SDK launch adapter |
 | `tools/app-states.ts` | Read an app's `preview-states.json` and shared test fixtures |
 | `studio/test-data.ts` | Onboarding's Test data model: shared data and each state's changes |
@@ -310,6 +313,22 @@ Each native device's `remote` field in `studio/devices.ts` is its Simulator name
 | `frames[].width`, `height` | Screenshot size in device pixels, or 0 |
 
 Frame ids are echoed unchanged. `GET /native/shot/<key>/<file>.png` serves a screenshot from the helper's cache.
+
+## Chat
+
+The drawer streams a conversation from the helper (`POST /agent` with `{project}`) and acts on it with `POST /agent/action`. The helper keeps one conversation for each app address, in memory. These two endpoints accept only the studio's own origin, because they change source files; other helper endpoints accept any local page.
+
+**Programs.** `codex app-server` and `claude -p` run on the person's own sign-in, with API keys removed from their environment, in an empty temporary folder. Their own tools, MCP servers and settings are off, so they act only through the studio's tools. Codex receives those as `dynamicTools`, which is part of its experimental protocol and may change between versions. Claude connects to a loopback MCP server that exists for that chat and answers only to its token. The helper looks for both programs on the terminal's `PATH` and skips the `node_modules/.bin` folders `bun run` adds, which can hold older copies.
+
+**Edits.** `set_theme` plans token edits through the app's design server. `edit_source` replaces exact text. Both go through `writeChanges`, which compiles the whole batch before it writes any file. An answer's saves fold into one change set, and Undo merges it out with `git merge-file`. The selected element is followed to its new line, so it stays selected.
+
+**Try a real turn** without the studio, with an app running. It edits that app's source and uses your plan:
+
+```sh
+bun tools/agent-chat.ts http://127.0.0.1:5174 "Make the cards a little rounder" --model claude/sonnet
+```
+
+Tests use a scripted model (`tools/agent-fixture.ts`) and never contact a provider.
 
 ## Preview limits
 

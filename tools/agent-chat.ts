@@ -1,0 +1,258 @@
+import {readFile} from 'node:fs/promises';
+import {isAbsolute,resolve} from 'node:path';
+import {projectUrl} from '../studio/project';
+import {agentTools,instructions,runTool,toolSpecs,type AgentApp,type ThemeSwatch} from './agent-tools';
+import type {AgentEvent,AgentLine,AgentModel,AgentProvider} from './agent-provider';
+import {diffLines,mergeChanges,sourceFiles,swapChanges,writeChanges,type DiffLine,type SourceChange} from './change-set';
+import {followSource,unappliedDraft} from './design-session';
+import {folderIdentity} from './project-identity';
+
+export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
+/** One row of the transcript. `kind`: user, text, step (what the model is doing), changes (what an answer changed), error. */
+export type ChatEntry={id:string;kind:'user'|'text'|'step'|'changes'|'error';text:string;state:string;detail:string;files:ChatFile[];swatches:ThemeSwatch[]};
+export type ChatRecord={time:string;kind:'ai'|'ai-undo'|'ai-redo';label:string;target:string;changes:{target:string;property:string;before:string;after:string}[]};
+export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
+export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;error:string};
+
+/** The app at an address, through its design server. It names its folder only to programs on this computer. */
+export type OpenedApp={dir:string;plan:AgentApp['plan']};
+export async function openApp(url:string,request:typeof fetch=fetch):Promise<OpenedApp>{
+  const origin=projectUrl(url),u=new URL(origin);
+  if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw new Error('The chat can only change apps running on this computer.');
+  const offline=()=>{throw new Error('The app’s server isn’t running. Start it, then try again.');};
+  const token=String((await request(`${origin}/__forma/token`,{redirect:'error',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null))?.token??'')||offline();
+  const call=async(body:object)=>{
+    const r=await request(`${origin}/__forma`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{'content-type':'application/json','x-exact-forma-token':token as string},body:JSON.stringify(body)});
+    const data:any=await r.json();
+    if(!r.ok||data.error){const d=data.error?.diagnostics?.[0];throw new Error(d?`${d.file}:${d.line}: ${d.message}`:data.error?.message??'The design server refused this change.');}
+    return data.ok??data;
+  };
+  const hello=await call({method:'hello'});
+  if(hello.local!==true||typeof hello.app!=='string'||!isAbsolute(hello.app))throw new Error('This app doesn’t say where its source is, so the chat can’t change it.');
+  return {dir:hello.app,plan:async ops=>(await call({method:'propose',texts:true,ops})).texts??{}};
+}
+
+const empty={detail:'',files:[],swatches:[]};
+const plural=(n:number,word:string)=>`${n} ${word}${n===1?'':'s'}`;
+type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:typeof writeChanges;swap:typeof swapChanges;drafting(dir:string):boolean};
+
+export class AgentChat{
+  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[]}>();
+  private state:ChatSnapshot['state']='idle';private started=0;private activity='';
+  private queue:{text:string;context:string;model:string;identity:string}[]=[];private records:ChatRecord[]=[];
+  private line:AgentLine|null=null;private lineModel='';private primed=false;private asides:string[]=[];
+  private turn:{files:SourceChange[];summaries:string[];swatches:Map<string,ThemeSwatch>;id:number}|null=null;
+  private listeners=new Set<()=>void>();private timer:ReturnType<typeof setTimeout>|undefined;private clock:ReturnType<typeof setInterval>|undefined;
+  private next=1;private turns=0;
+  app:OpenedApp|null=null;
+  constructor(readonly url:string,private deps:Deps){}
+
+  snapshot():Omit<ChatSnapshot,'providers'|'models'|'checked'|'error'>{
+    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.length};
+  }
+  subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
+  /** Words arrive many times a second; the studio hears at most 25 updates in that time. */
+  private touch(){this.timer??=setTimeout(()=>{this.timer=undefined;for(const l of this.listeners)l();},40);}
+  private add(entry:Partial<ChatEntry>&Pick<ChatEntry,'kind'|'text'>){const e:ChatEntry={id:`m${this.next++}`,state:'',...empty,...entry};this.entries.push(e);this.touch();return e;}
+  private get last(){return this.entries.at(-1);}
+
+  async send(text:string,context:string,model:string,identity:string){
+    if(this.state!=='idle'){this.queue.push({text,context,model,identity});this.touch();return;}
+    this.state='working';this.started=Date.now();this.activity='Thinking';
+    this.add({kind:'user',text,detail:context.split('\n')[0]??''});
+    const id=++this.turns;this.turn={files:[],summaries:[],swatches:new Map(),id};
+    this.clock=setInterval(()=>this.touch(),1000);this.clock.unref?.();
+    try{
+      this.app=await this.deps.open(this.url);
+      if(identity&&await folderIdentity(this.app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
+      if(this.line&&this.lineModel!==model){this.line.stop();this.line=null;}
+      if(!this.line){
+        const [provider,...rest]=model.split('/'),chosen=this.deps.providers.find(p=>p.id===provider);
+        if(!chosen)throw new Error('Choose a model first.');
+        let line:AgentLine|undefined;
+        line=await chosen.open({model:rest.join('/'),instructions:await instructions(),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.line===line||!this.line)this.event(event);}});
+        if(this.turn?.id!==id){line.stop();return;}
+        this.line=line;this.lineModel=model;this.primed=false;
+      }
+      if((this.state as string)==='stopping'){await this.finish();return;}
+      this.line.send(await this.message(text,context));
+    }catch(e){if(this.turn?.id===id)await this.finish(e instanceof Error?e.message:'The chat could not start.');}
+  }
+  /** What the model reads: the app on a conversation's first message, then where the person is looking and what they undid. */
+  private async message(text:string,context:string){
+    const parts:string[]=[];
+    if(!this.primed){
+      const dir=this.app!.dir,read=(f:string)=>readFile(resolve(dir,f),'utf8').catch(()=>''),[forma,contract]=await Promise.all([read('app.forma'),read('app.contract')]);
+      parts.push(`Source files: ${(await sourceFiles(dir)).join(', ')}`);
+      const routes=/^routes [\s\S]*?(?=\n\S)/m.exec(contract)?.[0];if(routes)parts.push(`Routes in app.contract:\n${routes.trim()}`);
+      if(forma)parts.push(`app.forma now:\n${forma.slice(0,16000)}`);
+      const said=this.entries.slice(0,-1).filter(e=>e.kind==='user'||e.kind==='text'||e.kind==='changes').slice(-14).map(e=>`${e.kind==='user'?'Person':e.kind==='text'?'You':'Saved'}: ${e.text.slice(0,600)}`);
+      if(said.length)parts.push(`The conversation so far:\n${said.join('\n')}`);
+      this.primed=true;
+    }
+    if(this.asides.length)parts.push(this.asides.splice(0).join('\n'));
+    if(context)parts.push(`The person is looking at:\n${context.slice(0,1500)}`);
+    return parts.length?`<studio>\n${parts.join('\n\n')}\n</studio>\n\n${text}`:text;
+  }
+  private event(event:AgentEvent){
+    if(!this.turn)return;
+    if(event.type==='text'){
+      const last=this.last;
+      if(last?.kind==='text'&&last.state==='writing')last.text+=event.delta;
+      else if(event.delta.trim())this.add({kind:'text',text:event.delta.trimStart(),state:'writing'});
+      this.activity='';
+    }
+    if(event.type==='break'||event.type==='thinking'){this.closeText();this.activity='Thinking';}
+    if(event.type==='writing'){this.closeText();this.activity='Writing changes';}
+    if(event.type==='done'){void this.finish(event.error??'');return;}
+    this.touch();
+  }
+  private closeText(){const last=this.last;if(last?.kind==='text'&&last.state==='writing'){last.state='';last.text=last.text.trimEnd();}}
+  private async call(name:string,input:any){
+    const turn=this.turn,app=this.app;
+    if(!turn||!app||this.state!=='working')return {text:'Stopped by the person.',error:true};
+    this.closeText();
+    const activity=agentTools.find(t=>t.name===name)?.activity(input??{})??{kind:'read' as const,label:'Working'};
+    // Looking around is one quiet row however many files it takes; each save has a row of its own.
+    const last=this.last,row=activity.kind==='read'&&last?.kind==='step'&&last.detail==='read'?last:this.add({kind:'step',text:'',detail:activity.kind});
+    row.text=activity.label;row.state='active';this.activity='';this.touch();
+    const result=await runTool({dir:app.dir,plan:app.plan,write:async changes=>{
+      if(this.deps.drafting(app.dir))throw new Error('The person has design changes that aren’t applied yet, so nothing was saved. Ask them to apply or discard those first, then stop.');
+      if(this.state!=='working'||this.turn!==turn)throw new Error('Stopped by the person.');
+      return this.deps.write(app.dir,changes);
+    }},name,input);
+    if(result.changes?.length){
+      turn.files=mergeChanges(turn.files,result.changes);turn.summaries.push(activity.label);
+      for(const s of result.swatches??[]){const known=turn.swatches.get(s.name);turn.swatches.set(s.name,{...s,before:known?known.before:s.before});}
+    }
+    row.state='done';
+    if(activity.kind==='read')row.text=row.text.replace(/^Reading /,'Read ').replace(/^Searching /,'Searched ').replace(/^Checking /,'Checked ');
+    // A save the compiler refused is the model's to fix, so it leaves no row behind.
+    if(activity.kind==='write'&&!result.changes?.length)this.entries=this.entries.filter(e=>e!==row);
+    if(this.turn===turn)this.activity=result.error&&activity.kind==='write'?'Fixing a problem':'Thinking';
+    this.touch();
+    return result;
+  }
+  private async finish(error=''){
+    const turn=this.turn;if(!turn)return;this.turn=null;
+    clearInterval(this.clock);this.closeText();
+    for(const e of this.entries)if(e.kind==='step'&&e.state==='active')e.state='done';
+    const stopped=this.state==='stopping';
+    if(turn.files.length){
+      const files=await Promise.all(turn.files.map(async c=>({file:c.file,...await diffLines(c)})));
+      const summary=turn.summaries[0]+(turn.summaries.length>1?` and ${plural(turn.summaries.length-1,'more change')}`:'');
+      const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()]});
+      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries});
+      this.record('ai',entry);
+    }
+    if(error&&!stopped){this.add({kind:'error',text:error});this.line?.stop();this.line=null;}
+    else if(stopped&&!turn.files.length)this.add({kind:'step',text:'Stopped',state:'stopped',detail:'stop'});
+    this.state='idle';this.started=0;this.activity='';this.touch();
+    // Stopping makes way for the message that is waiting. After a failure it waits for the person.
+    const queued=error&&!stopped?undefined:this.queue.shift();
+    if(queued)void this.send(queued.text,queued.context,queued.model,queued.identity);
+  }
+  stop(){
+    if(this.state!=='working')return;
+    this.state='stopping';this.activity='Stopping';this.line?.interrupt();this.touch();
+    const turn=this.turn;
+    // A program that does not answer the interrupt is ended; the next message starts a new one.
+    setTimeout(()=>{if(this.turn===turn&&turn){this.line?.stop();this.line=null;void this.finish();}},4000).unref?.();
+  }
+  unqueue(){const text=this.queue.map(q=>q.text).join('\n\n');this.queue=[];this.touch();return text;}
+  async swap(id:string,redo:boolean){
+    const entry=this.entries.find(e=>e.id===id),change=this.changes.get(id);
+    if(!entry||!change||this.state!=='idle')throw new Error('Wait for the answer to finish.');
+    if(entry.state===(redo?'applied':'undone'))return;
+    const app=this.app=await this.deps.open(this.url);
+    if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
+    await this.deps.swap(app.dir,change.files,redo);
+    entry.state=redo?'applied':'undone';
+    this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
+    this.record(redo?'ai-redo':'ai-undo',entry);this.touch();
+  }
+  private record(kind:ChatRecord['kind'],entry:ChatEntry){
+    const back=kind==='ai-undo';
+    this.records.push({time:new Date().toISOString(),kind,label:kind==='ai'?entry.text:`${back?'Undo':'Redo'} ${entry.text}`,target:entry.files.map(f=>f.file).join(', '),changes:[
+      ...entry.swatches.map(s=>({target:'Theme',property:s.name,before:back?s.after:s.before,after:back?s.before:s.after})),
+      ...entry.files.map(f=>({target:f.file,property:'source',before:`${plural(back?f.added:f.removed,'line')}`,after:`${plural(back?f.removed:f.added,'line')}`}))]});
+  }
+  takeRecords(){const taken=this.records;this.records=[];if(taken.length)this.touch();return taken;}
+  clear(){
+    this.line?.stop();this.line=null;this.turn=null;clearInterval(this.clock);
+    this.entries=[];this.changes.clear();this.queue=[];this.asides=[];this.state='idle';this.started=0;this.activity='';this.touch();
+  }
+  close(){this.line?.stop();this.line=null;clearInterval(this.clock);clearTimeout(this.timer);}
+}
+
+export class AgentService{
+  private chats=new Map<string,AgentChat>();private providers:ChatProvider[]=[];private checked=false;private checking:Promise<void>|null=null;
+  private listeners=new Set<()=>void>();
+  readonly deps:Deps;
+  constructor(deps:Partial<Deps>&Pick<Deps,'providers'>){
+    // The person's selected element stays selected through the chat's saves, so a follow-up is about the same thing.
+    const follow=(dir:string,changes:SourceChange[])=>{followSource(dir,changes);return changes;};
+    this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,...deps};
+  }
+  chat(url:string){const key=projectUrl(url);let chat=this.chats.get(key);if(!chat){chat=new AgentChat(key,this.deps);this.chats.set(key,chat);}return chat;}
+  /** Asks each program whether it can answer. Runs again whenever the drawer opens, and when the person presses Check again. */
+  check(){return this.checking??=Promise.all(this.deps.providers.map(async p=>({id:p.id,name:p.name,...await p.status().catch(()=>({ready:false,problem:`Couldn’t check ${p.name}.`,command:'',models:[]}))})))
+    .then(found=>{this.providers=found.map(p=>({...p,models:p.models.map(m=>({...m,id:`${p.id}/${m.id}`}))}));this.checked=true;for(const l of this.listeners)l();}).finally(()=>{this.checking=null;});}
+  snapshot(chat:AgentChat):ChatSnapshot{return {...chat.snapshot(),providers:this.providers,models:this.providers.flatMap(p=>p.models),checked:this.checked,error:''};}
+  stream(body:any,request:Request):Response{
+    let chat:AgentChat;
+    try{chat=this.chat(String(body?.project??''));}catch{return new Response('Invalid chat request',{status:400});}
+    let stop=()=>{};
+    const encoder=new TextEncoder();
+    const stream=new ReadableStream<Uint8Array>({start:controller=>{
+      let last='';
+      const send=()=>{const text=JSON.stringify(this.snapshot(chat));if(text===last)return;last=text;try{controller.enqueue(encoder.encode(`data: ${text}\n\n`));}catch{stop();}};
+      const off=chat.subscribe(send);this.listeners.add(send);
+      const keep=setInterval(()=>{try{controller.enqueue(encoder.encode(': keepalive\n\n'));}catch{stop();}},15000);keep.unref?.();
+      stop=()=>{off();this.listeners.delete(send);clearInterval(keep);try{controller.close();}catch{/* closed */}};
+      request.signal.addEventListener('abort',()=>stop(),{once:true});
+      send();void this.check();
+    },cancel:()=>stop()});
+    return new Response(stream,{headers:{'content-type':'text/event-stream','cache-control':'no-store'}});
+  }
+  async action(body:any):Promise<{ok:boolean;error:string;text:string;records:ChatRecord[]}>{
+    const done=(more:Partial<{text:string;records:ChatRecord[]}>={})=>({ok:true,error:'',text:'',records:[],...more});
+    try{
+      const chat=this.chat(String(body?.project??'')),text=String(body?.text??'').trim();
+      switch(body?.op){
+        case 'send':
+          if(!text||text.length>20000)throw new Error('Write a message first.');
+          void chat.send(text,String(body.context??''),String(body.model??''),String(body.identity??''));return done();
+        case 'stop':chat.stop();return done();
+        case 'unqueue':return done({text:chat.unqueue()});
+        case 'undo':case 'redo':await chat.swap(String(body.id??''),body.op==='redo');return done();
+        case 'clear':chat.clear();return done();
+        case 'check':await this.check();return done();
+        case 'records':return done({records:chat.takeRecords()});
+      }
+      throw new Error('Unknown chat action.');
+    }catch(e){return {ok:false,error:e instanceof Error?e.message:'That did not work.',text:'',records:[]};}
+  }
+  stop(){for(const chat of this.chats.values())chat.close();this.chats.clear();}
+}
+
+let service:AgentService|undefined;
+export async function agentService(){
+  if(service)return service;
+  if(process.env.EXACT_DESIGN_TEST==='1')return service=(await import('./agent-fixture')).fixtureService();
+  const [{codex},{claude}]=await Promise.all([import('./agent-codex'),import('./agent-claude')]);
+  return service??=new AgentService({providers:[codex,claude]});
+}
+export const stopAgents=()=>service?.stop();
+
+// A real turn from a terminal: bun tools/agent-chat.ts http://127.0.0.1:5174 "make it blue" [--model claude/sonnet]
+if(import.meta.main){
+  const args=process.argv.slice(2),at=args.indexOf('--model'),model=at<0?'codex/':args.splice(at,2)[1],[url,...words]=args;
+  if(!url||!words.length){console.error('Usage: bun tools/agent-chat.ts <app address> "<message>" [--model codex/<id>|claude/<id>]');process.exit(1);}
+  const chat=(await agentService()).chat(url),began=Date.now();let shown='';
+  chat.subscribe(()=>{const row=chat.snapshot().entries.filter(e=>e.kind==='step').map(e=>`${e.state==='active'?'…':'✓'} ${e.text}`).at(-1)??'';if(row!==shown){shown=row;console.log(`${((Date.now()-began)/1000).toFixed(1)}s ${row}`);}});
+  await chat.send(words.join(' '),'',model,'');
+  while(chat.snapshot().state!=='idle')await Bun.sleep(100);
+  for(const e of chat.snapshot().entries)if(e.kind!=='step')console.log(`\n[${e.kind}] ${e.text}${e.files.map(f=>`\n  ${f.file} +${f.added} −${f.removed}`).join('')}`);
+  chat.close();process.exit(0);
+}

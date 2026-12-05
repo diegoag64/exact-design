@@ -1,4 +1,5 @@
 use Icon from "./icons.contract"
+use ChatDrawer from "./chat.contract"
 use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuChoice from "./ui.contract"
 
 routes nav
@@ -570,11 +571,12 @@ component Studio
   // device controls, actions, the Expo Simulators section and padding (about 302px, plus room for a status or error line).
   derive nativeFit = min(288 / nativeSize.width, max(120, viewport.height - (rightOpen ? 12 : 64) - (viewport.width >= 1000 ? 64 : 120) - 302 - (expoWorking ? 128 : expo.running ? 44 : 0) - (nativeFrameError != "" or native.state == "working" or nativeDone ? 36 : 0) - (nativeDrafts > 0 ? 52 : 0)) / nativeSize.height)
   // Read again when editing ends, since finishing saves the session's drafts without applying them.
-  resource savedDrafts = savedDrafts((nativeOpen and not editing ? doc.projectKey : "")) as shape SavedDrafts else empty()
+  resource savedDrafts = savedDrafts(((nativeOpen or chatOpen) and not editing ? doc.projectKey : "")) as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
   derive nativeBusy = native.state == "working" or native.state == "unavailable"
   action toggleNative
     nativeOpen = not nativeOpen
+    chatOpen = false
   action chooseNativeDevice(value: string)
     nativeDevice = value
     nativeRun = ""
@@ -593,6 +595,28 @@ component Studio
   derive nativeDone = nativeRun != "" and nativeSeen != nativeRun and native.state == "idle" and native.message != "" and not pending(native)
   task nativeFade when nativeDone key=nativeRun
     after(2400, dismissNative)
+  // The chat changes the connected app's source through the helper. It shares the canvas's right edge with the native
+  // drawer, so opening one closes the other. Once opened it stays mounted, keeping its transcript and unsent message.
+  state chatOpen = false persist
+  state chatMounted = false
+  state chatModel = "" persist
+  action toggleChat
+    chatOpen = not chatOpen
+    nativeOpen = false
+    chatMounted = true
+  action chooseChatModel(id: string)
+    chatModel = id
+  // A finished change is in the timeline, and may have added or removed routes.
+  action chatLogged
+    refresh history
+    discoveryRevision = discoveryRevision + 1
+  action chatReview
+    if editing
+      toggleReview()
+    else
+      startEditing()
+  derive chatSelected = match designChanged { case some(r) => editing ? r.selectedLabel : "", case none => "" }
+  derive chatSource = match designChanged { case some(r) => editing and r.selectedLabel != "" ? r.source : "", case none => "" }
   resource previews = previews(doc.previewRequests) as shape PreviewSizes else empty()
   resource renderedScene = scene(doc.projectKey, doc.drawing, previews.signature) with time.epochAtZero as shape Document else empty()
   derive scene = renderedScene.active != "" ? renderedScene : doc
@@ -1690,7 +1714,8 @@ component Studio
   action zoomOut
     cancelPan()
     zoom = max(0.01, cameraZoom - 0.1)
-  derive fitRoomX = canvasWidth - 96
+  // The open chat covers the canvas's right edge, so fitted screens stay beside it.
+  derive fitRoomX = canvasWidth - 96 - (chatOpen and doc.projectUrl != "" and canvasWidth >= 840 ? 360 : 0)
   derive fitRoomY = viewport.height - 220 - (timelineOpen ? (historySelected == "" ? 96 : 240) : 0)
   action fitBounds(x: number, y: number, right: number, bottom: number)
     cancelPan()
@@ -2068,6 +2093,8 @@ component Studio
                   if not rightOpen
                     column class=FloatingBar align-items="stretch" margin-left="auto" max-width="100%" flex-shrink=0 padding=0 pointer-events="auto"
                       ActionBar(compact=true, narrow=(viewport.width < 700), minimal=(leftOpen and viewport.width < 700), canUndo=(editing ? appCanUndo : doc.canUndo), canRedo=(not editing and doc.canRedo), canExport=(doc.source == ""), canPreview=not editing, open=false, undo=command("undo", ""), redo=command("redo", ""), save=command("save", ""), preview=togglePreview, exportCode=toggleCode, toggle=toggleRight)
+                if (chatOpen or chatMounted) and doc.projectUrl != ""
+                  ChatDrawer(open=chatOpen, summoned=chatMounted, covered=panelOverlay, top=(rightOpen ? 12 : 64), bottom=(viewport.width >= 1000 ? 64 : 120), projectKey=doc.projectKey, projectUrl=doc.projectUrl, screen=doc.screenName, place=`Screen: ${doc.screenName}${doc.route == "" ? "" : ` at ${doc.route}`}, ${doc.width} wide`, selected=chatSelected, selectedSource=chatSource, drafts=nativeDrafts, blocked=(libraryBlocked or appOffline), still=still, model=chatModel, choose=chooseChatModel, logged=chatLogged, review=chatReview, close=toggleChat)
                 if nativeOpen and doc.projectUrl != ""
                   column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") role="complementary" aria-label="Native preview" testId="native-drawer"
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle"
@@ -2217,6 +2244,7 @@ component Studio
                   ToolbarButton(icon="drafting-compass", label="Plan view", hint=(planView ? "Hide plan view (⇧P) · Show the screens with their styling again" : "Show plan view (⇧P) · Draw the screens as line plans to check layout and spacing · Shift-drag on a screen to measure a region · Alt+A measures the whole screen"), shortcut="Shift+p", selected=planView, disabled=false, testId="toggle-plan", press=togglePlanView)
                   button popovertarget="plan-menu" class=Tool width=16 padding=0 margin-left=-2 aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent"
                     Icon(name="chevron-down", size=12, angle=0)
+                  ToolbarButton(icon="message-circle", label="Chat", hint=(doc.projectUrl == "" ? "Chat · Connect a project to change its app by asking" : chatOpen ? "Hide chat (C)" : "Chat (C) · Change the app by asking"), shortcut="c", selected=chatOpen, disabled=(doc.projectUrl == ""), testId="toggle-chat", press=toggleChat)
                   ToolbarButton(icon="history", label="Timeline", hint="Design timeline · Browse the history of design edits", shortcut="", selected=timelineOpen, disabled=false, testId="toggle-timeline", press=toggleTimeline)
                   ToolbarButton(icon="smartphone", label="Native preview", hint=(doc.projectUrl == "" ? "Native preview · Connect a project to see its screens in the iOS Simulator" : nativeOpen ? "Hide native preview" : "Native preview · See the selected screen in the app's native iOS build"), shortcut="", selected=nativeOpen, disabled=(doc.projectUrl == ""), testId="toggle-native", press=toggleNative)
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2

@@ -1,5 +1,5 @@
 import {draftChanges,workspaceChanges} from './design-history';
-import type { Answer, Sources, Ctx2D, Frame } from './app.contract.d.ts';
+import type { Answer, Result, Sources, Ctx2D, Frame } from './app.contract.d.ts';
 import { validSource, validDevice, type DeviceSize } from './workspace';
 import {draftBucket} from './draft-storage';
 import {draftReview} from './draft-review';
@@ -200,6 +200,7 @@ async function ownApp(ws:ProjectWorkspace){
   const live=await identify(p.url);
   return p.identity?live.identity===p.identity:live.state!=='verified';
 }
+type ChatView=Result<'chat'>;
 const sources: Sources = {
   // Draft changes saved for a project outlive the editing session; the native drawer counts them while not editing.
   savedDrafts: async ([key],_store,storage)=>{if(!key)return {count:0};try{const ws=await project(storage,key);await ws.drafts.load(storage.fs);const p=ws.editor.document.project;return {count:p.url?draftReview(ws.drafts.get(draftBucket(p.identity??'',p.url))).reduce((n,f)=>n+f.changes.length,0):0};}catch{return {count:0};}},
@@ -242,6 +243,35 @@ const sources: Sources = {
   expoSetup: async ([project,token]) => {
     try{const r=await (await fetch(`${DISCOVERY_API}/expo/setup`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,token}),exactTimeout:120000})).json();return {ok:!!r.ok,error:String(r.error??''),account:String(r.account??'')};}
     catch(e){if((e as {code?:string}).code==='bake')throw e;return {ok:false,error:'Could not reach the studio helper. Run bun run dev.',account:''};}
+  },
+  // The chat's transcript for the app at this address. The helper keeps it, so a reload shows it again.
+  chat: ([project]) => {
+    let latest={state:'idle',activity:'',elapsed:0,entries:[],queued:'',providers:[],models:[],checked:false,records:0,error:''} as ChatView;
+    if(!project)return latest;
+    const unavailable=()=>latest={...latest,state:'unavailable',activity:'',error:'The chat needs the studio helper. Run bun run dev.'};
+    return fetch(`${DISCOVERY_API}/agent`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project}),exactStream:event=>{
+      if(event.type==='error')return unavailable();
+      if(event.type!=='message'||typeof event.data!=='string')return latest;
+      return latest=JSON.parse(event.data) as ChatView;
+    }}).catch(unavailable);
+  },
+  chatAct: async ([key,url,op,text,context,model,id],_store,storage) => {
+    try{
+      // Messages and undo reach only the app this project was set up with.
+      const identity=(await project(storage,key)).editor.document.project.identity??'';
+      const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op,text,context,model,id,identity}),exactTimeout:60000})).json();
+      return {op,ok:!!r.ok,error:String(r.error??''),text:String(r.text??'')};
+    }catch(e){if((e as {code?:string}).code==='bake')throw e;return {op,ok:false,error:'Could not reach the studio helper. Run bun run dev.',text:''};}
+  },
+  // Takes the finished changes the timeline has not recorded yet and adds them to this project's.
+  chatRecord: async ([key,url],_store,storage) => {
+    const none={op:'records',ok:true,error:'',text:''};
+    try{
+      const ws=await project(storage,key);await ws.history.load(storage.fs);
+      const r=await (await fetch(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'records'}),exactTimeout:8000})).json();
+      for(const item of r.records??[])await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:item.kind,project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:''});
+      return none;
+    }catch(e){if((e as {code?:string}).code==='bake')throw e;return {...none,ok:false,error:'Could not save the timeline.'};}
   },
   previews: ([requests]) => {
     if(!requests||requests==='[]')return {ready:true,signature:'[]',requests,loaded:0,total:0};

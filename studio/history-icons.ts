@@ -3,6 +3,9 @@ import type {HistoryEntry} from './design-history';
 export function historyIcon(entry:Pick<HistoryEntry,'kind'|'changes'>){
   const kind=entry.kind;
   if(kind==='apply')return 'code-2';
+  if(kind==='ai')return 'message-circle';
+  if(kind==='ai-undo')return 'undo-2';
+  if(kind==='ai-redo')return 'redo-2';
   if(kind==='undo'||kind==='workspace-undo')return 'undo-2';
   if(kind==='revert')return 'rotate-ccw';
   if(kind==='workspace-redo')return 'redo-2';

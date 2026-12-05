@@ -82,7 +82,7 @@
     data.answer=(source,args,_store,target,mutation)=>({promise:new Promise((resolve,reject)=>{
       const id=String(++serial);pending.set(id,{resolve,reject});send({op:'ask',id,source,args,target,mutation});
     })});
-    send({op:'hello',role:'view',version});
+    send({op:'hello',role:'view',version,loaded:globalThis.performance?.timeOrigin});
     // Sharing begins once the app has mounted and the hub has answered the hello. Both are signalled, by the hub's
     // first state packet and by the commit the app mounts with; Exact assigns `exact.state` after that commit
     // returns, so the check runs in a task of its own. The slow timer only covers a mount that commits nothing.

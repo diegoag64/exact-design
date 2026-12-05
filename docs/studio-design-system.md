@@ -179,6 +179,16 @@ The drawer floats over the right edge of the canvas, like the other floating chr
 
 The drawer's last section is **Expo Simulators**. Its header pairs Expo's mark (`ExpoMark` in `ui.contract`, a filled glyph on an inverted ink tile, so it reads as a brand rather than a tool icon) with the service name, the connected account, and a settings pencil. Before setup, a one-line explanation sits beside **Set up**. Once connected, **Test remotely** is a secondary button, so the local **Refresh** stays the drawer's one primary action. While a test runs, the section lists its steps inline, styled like the native step card. With a session running, one **Open in Simulator** link opens a helper page in a new tab that moves the session to the selected screen, shows the same steps, and then becomes the simulator. A status line with a green dot names the device, a muted line under it gives the idle limit the helper reports, and **Stop** sits at its end; a muted dot and "Your code changed" replace it when the upload is stale. Links that leave the studio carry the `external-link` icon. The setup dialog is a route, like Project and Add screen: three numbered steps, a password field for the token, and a notice about plan usage above its actions.
 
+## Chat drawer
+
+`studio/chat.contract` owns the chat. It is a floating panel on the canvas's right edge, above the zoom controls, with the same surface as the other floating bars. The native preview drawer uses the same place, so opening one closes the other, and **Fit** leaves room for the open chat.
+
+- The person's messages are the only bubbles. The model's words are plain text on the panel, and what it is doing is one quiet row: looking around shares a row however many files it reads, and each save has its own.
+- An answer that saved something ends in one change card with its summary, the colours it set, **Undo** and **Show code**. Cards, not messages, carry actions.
+- The composer keeps one button in one place: send, or stop while the model works and the field is empty.
+- A condition that prevents sending, such as unapplied design changes or a missing sign-in, appears above the composer with the action that resolves it.
+- The drawer has its own stream and draft, so arriving words never redraw the canvas. Reduced motion removes its entrances and pulses.
+
 ## Projects
 
 The project header at the top of the left panel (and the collapsed header on the canvas) opens the `project-menu` popover, as Figma's file name does. It lists the saved projects with `MenuChoice` rows, each with the app's address as its second line and a check on the shown project, followed by **Project settings…** and **Connect another app…**. The Project dialog has two modes: settings edit the shown project, and **Connect another app** opens the result in its own workspace, so its title says so and it has no Disconnect.

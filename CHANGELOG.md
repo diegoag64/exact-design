@@ -6,6 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- **Chat**. Ask for a change in words, from the selected element to a new theme for the whole app, and watch every screen update. Codex or Claude makes the change on your own sign-in, each answer can be undone or redone, and finished changes appear in the timeline. Open it with the speech bubble in the bottom toolbar, or press C.
 - A native macOS studio. Run `bun run dev` and your app, then `bun run mac`. It has the web studio's canvas, live previews, app editing, plan view, regions, tooltips and number fields, with native menus and dialogs. It keeps its own workspaces, and changes made to an app's data in its previews last until you quit.
 - Projects. Each app you connect has its own workspace, with its own screens, layout, camera, drafts and timeline. The project menu under the project name lists them: choose one to switch, **Project settings…** to change the shown project's connection, or **Connect another app…** to open another app in its own workspace. Each tab's address names its project, so two tabs can edit two apps side by side.
 - Screens whose routes the app no longer lists are flagged in the Screens panel and show why on the canvas instead of the app's not-found page. **Remove** deletes them in one undo step.
@@ -58,6 +59,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Canvas previews load their data again after an edit is undone. Returning to an earlier build left some screens without it.
 - Native previews stay current when the first build generates `app.contract.d.ts`.
 - Onboarding previews load when the project URL ends in a slash.
 - Selecting an element while editing an app outlines it only on viewports of the same screen. Outlines no longer appear over unrelated screens, and Escape removes them with the selection.
