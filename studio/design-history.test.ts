@@ -46,3 +46,35 @@ test('timeline icons identify the action and property, including older stored hi
   expect(historyIcon(event('width','workspace-duplicate'))).toBe('copy');
   expect(historyIcon(event('width','apply'))).toBe('code-2');
 });
+
+const memory=()=>{
+  let disk='';
+  return {read:()=>JSON.parse(disk).entries,put:(entries:unknown[])=>{disk=JSON.stringify({version:1,entries});},
+    fs:{readFile:async()=>{if(!disk)throw {code:'ENOENT'};return new TextEncoder().encode(disk);},atomicWriteFile:async(_file:string,bytes:Uint8Array)=>{disk=new TextDecoder().decode(bytes);}} as FileSystem};
+};
+test('a chat answer keeps one entry, whose state changes in place when it is reverted and reapplied',async()=>{
+  const {fs,read}=memory(),h=new DesignHistory();
+  const answer={time:'2026-12-05T12:00:00.000Z',actor:'ai' as const,kind:'ai',project:'app-a',label:'Cooler blue palette',target:'app.forma',changes:[],beforeState:'',afterState:'',ref:'change-1',kept:'c1.x',state:'applied' as const};
+  await h.append(fs,answer);await h.append(fs,answer);
+  expect(h.entries).toHaveLength(1);expect(h.view()[0]).toMatchObject({state:'applied',revertable:true,icon:'message-circle'});
+  for(const state of ['reverted','applied','reverted','reverted'] as const){await h.mark(fs,{ref:'change-1'},state);expect(h.view()[0].state).toBe(state);}
+  await h.mark(fs,{id:h.entries[0].id},'applied');await h.mark(fs,{ref:'unknown'},'reverted');await h.mark(fs,{},'reverted');
+  expect(read()).toHaveLength(1);expect(read()[0]).toMatchObject({state:'applied',kept:'c1.x'});
+  // Only chat answers have a state, and the kept code never reaches the view.
+  await h.append(fs,{...answer,actor:'user',kind:'draft',ref:undefined,kept:undefined,state:undefined});
+  await h.mark(fs,{id:h.entries[1].id},'reverted');
+  expect(h.view()[1]).toMatchObject({state:'',revertable:false});expect(h.view()[0]).not.toHaveProperty('kept');
+  const restored=new DesignHistory();await restored.load(fs);expect(restored.view().map(e=>e.state)).toEqual(['applied','']);
+});
+test('timelines saved with a row for every undo and redo fold those rows into their answer',async()=>{
+  const {fs,put}=memory();
+  const row=(id:string,kind:string,label:string,more={})=>({id,parent:'',time:'2026-12-01T09:00:00.000Z',actor:kind.startsWith('ai')?'ai':'user',kind,project:'app-a',label,target:'app.forma',changes:[],beforeState:'',afterState:'',...more});
+  put([row('1','ai','Warm palette'),row('2','ai-undo','Undo Warm palette'),row('3','ai-redo','Redo Warm palette'),row('4','draft','Edit gap'),row('5','ai','Cool palette'),
+    row('6','ai-undo','Undo Cool palette'),row('7','ai-redo','Redo Cool palette'),row('8','ai-undo','Undo Cool palette'),row('9','ai-undo','Undo something else'),row('10','ai-redo',undefined as any),
+    row('11','ai','Cool palette',{ref:'r',kept:'c1.x',state:'applied'})]);
+  const h=new DesignHistory();await h.load(fs);
+  const view=h.view();
+  expect(view.map(e=>[e.number,e.label,e.state,e.revertable])).toEqual([[1,'Warm palette','applied',false],[2,'Edit gap','',false],[3,'Cool palette','reverted',false],[4,'Cool palette','applied',true]]);
+  // The saved rows stay as they were; adding to the timeline keeps them too.
+  await h.append(fs,row('x','draft','Edit padding'));expect(h.entries).toHaveLength(12);expect(h.view()).toHaveLength(5);
+});

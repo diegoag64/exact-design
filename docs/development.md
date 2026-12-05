@@ -110,6 +110,9 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 | `studio/modules/web/number-fields.js` | Number-field arrow keys, scrubbing and math |
 | `tools/element-bridge.ts`, `tools/element-bridge-client.js` | Preview inspection and element navigation |
 | `tools/event-stream.ts`, `tools/shared-runtime.ts` | Shared connections and the pinned runtime adapter |
+| `studio/chat.contract`, `tools/agent-chat.ts` | Chat drawer, and the conversation, undo, timeline revert and stream behind it |
+| `tools/agent-provider.ts`, `tools/agent-codex.ts`, `tools/agent-claude.ts` | The person's Codex and Claude programs |
+| `tools/agent-tools.ts`, `tools/change-set.ts` | What the model can do, and compiled multi-file writes with undo |
 | `tools/preview-states.ts` | Fixture-backed preview states and their SDK launch adapter |
 | `tools/app-states.ts` | Read an app's `preview-states.json` and shared test fixtures |
 | `studio/test-data.ts` | Onboarding's Test data model: shared data and each state's changes |
@@ -311,6 +314,28 @@ Each native device's `remote` field in `studio/devices.ts` is its Simulator name
 
 Frame ids are echoed unchanged. `GET /native/shot/<key>/<file>.png` serves a screenshot from the helper's cache.
 
+## Chat
+
+The drawer streams a conversation from the helper (`POST /agent` with `{project}`) and acts on it with `POST /agent/action`. The helper keeps one conversation for each app address, in memory. These two endpoints accept only the studio's own origin, because they change source files; other helper endpoints accept any local page.
+
+**Programs.** `codex app-server` and `claude -p` run on the person's own sign-in, with API keys removed from their environment, in an empty temporary folder. Their own tools, MCP servers and settings are off, so they act only through the studio's tools. Codex receives those as `dynamicTools`, which is part of its experimental protocol and may change between versions. Claude connects to a loopback MCP server that exists for that chat and answers only to its token. The helper looks for both programs on the terminal's `PATH` and skips the `node_modules/.bin` folders `bun run` adds, which can hold older copies.
+
+**Edits.** `set_theme` plans token edits through the app's design server. `edit_source` replaces exact text. Both go through `writeChanges`, which compiles the whole batch before it writes any file. An answer's saves fold into one change set, and Undo merges it out with `git merge-file`. The selected element is followed to its new line, so it stays selected.
+
+**Comparing.** Before an answer's first save, `tools/app-builds.ts` leases the app's current build from its dev server, which then keeps serving it. **Before** on the newest answer shows that build. On an earlier answer, or after an undo, `buildWith` copies the app's source into its `target` folder, takes out that answer's changes with the same merge as Undo, makes a dev build of the copy (`host/web-js/build.mjs --dev`, as the dev loop does) and leases it among the dev server's kept builds, which then serves it like its own. The card shows **Building…** meanwhile, and the build is released when the comparison ends. Switching to **Before** has each preview load the build in a frame over the page (`tools/compare-client.js`), and later switches only show or hide the frame. The earlier build reads the project's shared data and state as a guest and changes neither.
+
+**Try a real turn** without the studio, with an app running. It edits that app's source and uses your plan:
+
+```sh
+bun tools/agent-chat.ts http://127.0.0.1:5174 "Make the cards a little rounder" --model claude/sonnet
+```
+
+**Timeline.** A finished answer becomes one timeline entry. The helper hands the studio a record with `ref`, a name for the change, and `kept`: the folder identity the change was made in and each file's text before and after, compressed together with Brotli (`packChange` in `tools/change-set.ts`). The two texts are nearly the same, so an edit to a 70 KB `app.contract` keeps about 20 KB. A change over 256 KB packed is recorded without `kept` and can't be reverted from the timeline. The studio saves the record in the project's `history.json`. A card's Undo or Redo sends a record with the same `ref`, and the studio changes that entry's `state` (`DesignHistory.mark`) instead of adding one.
+
+**Revert** and **Reapply** in the timeline send the entry's `kept` back with `revert` or `reapply` on `/agent/action`, so the helper needs no memory of the conversation. `AgentChat.revert` unpacks and checks it, then takes the same path as Undo (`flip`): the project's identity, the folder the change was made in, unapplied design drafts, the `git merge-file` merge, and `writeChanges` for the whole batch. While the answer's card is still in the conversation, the card's own Undo runs instead, so the card and the entry show one state. A source that already matches is left alone and the entry takes the state it asked for.
+
+Tests use a scripted model (`tools/agent-fixture.ts`) and never contact a provider.
+
 ## Preview limits
 
 The shared runtime supports the pinned Exact JavaScript development bundle and TypeScript request/reply data sources. Streaming sources, Rust sources, and native module operations need separate adapters. Unsupported bundles and browsers without SharedWorker retain independent state.
@@ -319,7 +344,7 @@ The bundle adapter resolves the runtime's exported name from its hashed chunk an
 
 Preview adapters change served code without changing app source or the SDK. Apply is the explicit source-write operation. CSS classes alone cannot identify editable source because Exact deduplicates identical styles.
 
-Workspace timeline entries retain document snapshots. Source entries retain patches, addresses, and file hashes, not complete application snapshots. Historical replay and rollback are not implemented.
+Workspace timeline entries retain document snapshots. Source entries retain patches, addresses, and file hashes, not complete application snapshots. Chat answers retain their changed files' text before and after, and are the only entries that can be reverted. Historical replay and rollback of other entries are not implemented.
 
 ## Benchmark canvas navigation
 
