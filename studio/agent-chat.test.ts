@@ -94,6 +94,8 @@ test('Codex gets the studio’s tools and nothing else',async()=>{
   l.receive({id:'y',method:'item/commandExecution/requestApproval',params:{}});await Bun.sleep(1);
   expect(l.calls).toEqual([['read_source',{file:'a'}]]);
   expect(l.sent.find(m=>m.id==='x').result.success).toBe(true);expect(l.sent.find(m=>m.id==='y').result.decision).toBe('decline');
+  l.receive({method:'thread/tokenUsage/updated',params:{threadId:'t',tokenUsage:{total:{inputTokens:100,cachedInputTokens:80,outputTokens:5}}}});
+  expect(l.events.pop()).toEqual({type:'usage',usage:{fresh:20,cached:80,written:5,dollars:null}});
   l.receive({method:'turn/completed',params:{threadId:'t',turn:{status:'failed',error:{message:'Limit reached'}}}});
   expect(l.events).toEqual([{type:'text',delta:'Hello'},{type:'done',error:'Limit reached'}]);
   codex.send('again');l.closed('gone');expect(l.events.at(-1)).toEqual({type:'done',error:'gone'});
@@ -107,6 +109,8 @@ test('Claude reports its answer, and a stop is not an error',async()=>{
     l.receive({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Done'}}});
     l.receive({type:'result',subtype:'success'});
     expect(l.events).toEqual([{type:'writing'},{type:'text',delta:'Done'},{type:'done'}]);
+    l.receive({type:'result',subtype:'success',total_cost_usd:0.5,modelUsage:{a:{inputTokens:2,cacheCreationInputTokens:8,cacheReadInputTokens:30,outputTokens:4}}});
+    expect(l.events.pop()).toEqual({type:'usage',usage:{fresh:10,cached:30,written:4,dollars:0.5}});
     claude.send('more');claude.interrupt();l.receive({type:'result',subtype:'error_during_execution',is_error:true});
     expect(l.events.at(-1)).toEqual({type:'done'});
   }finally{claude.stop();}
@@ -138,13 +142,14 @@ test('an answer saves, records itself, and can be undone and redone',async()=>{
   const done=await idle(chat),card=done.entries.at(-1)!;
   expect(done.entries.map(e=>e.kind)).toEqual(['user','text','step','step','text','changes']);
   expect(done.entries[0].detail).toBe('Home');
+  expect(done.tokens).toBe('13k tokens');expect(done.tokenDetail).toBe('This chat · 12k read and 850 written, plus 48k reread from cache');
   expect(card).toMatchObject({text:'Cooler blue palette',state:'applied'});expect(card.swatches.map(s=>s.name)).toEqual(['accent','page']);
   const source=()=>readFile(join(chat.app!.dir,'app.forma'),'utf8');
   expect(await source()).toContain('#2f6df6');
   expect((await act('undo',{id:card.id})).ok).toBe(true);expect(await source()).not.toContain('#2f6df6');
   expect((await act('redo',{id:card.id})).ok).toBe(true);expect(await source()).toContain('#2f6df6');
   expect((await act('records')).records.map(r=>r.kind)).toEqual(['ai','ai-undo','ai-redo']);expect((await act('records')).records).toEqual([]);
-  await act('clear');expect(chat.snapshot().entries).toEqual([]);service.stop();
+  await act('clear');expect(chat.snapshot()).toMatchObject({entries:[],tokens:''});service.stop();
 });
 test('comparing shows the build from before an answer until something changes',async()=>{
   const service=fixtureService(),seen:any[]=[];let released=0;

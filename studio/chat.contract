@@ -56,6 +56,9 @@ shape ChatStatus
   // The answer whose earlier build the previews show, and the latest one that has a build to show.
   before: string
   latest: string
+  // The conversation's tokens, such as "13k tokens", and their breakdown.
+  tokens: string
+  tokenDetail: string
   error: string
 
 shape ChatReply
@@ -358,6 +361,8 @@ component ChatDrawer
               text (chat.checked ? current.label : "Checking sign-in…") font="type.caption" min-width=0 overflow="hidden" white-space="nowrap" text-overflow="ellipsis"
               Icon(name="chevron-down", size=12, angle=0)
             column flex=1
+            if chat.tokens != ""
+              text chat.tokens font="type.caption" color="ink.muted" white-space="nowrap" margin="0 4px 0 0" font-variant-numeric="tabular-nums" hatch="control" data-tip=chat.tokenDetail testId="chat-tokens"
             if working and draft.trim() == ""
               button press=act("stop", "") disabled=(chat.state == "stopping") class=ChatSend aria-label="Stop" hatch="control" data-tip="Stop · Keeps what is already saved" testId="chat-stop"
                 column width=10 height=10 border-radius=2 background-color="ink.on-action"

@@ -29,6 +29,7 @@ const scripted:AgentProvider={
             await start.call('set_theme',{summary:'Cooler blue palette',tokens:[{name:'accent',value:'light-dark(#2f6df6, #6b9bff)'},{name:'page',value:'light-dark(#eef3ff, #05070d)'}]});
             start.emit({type:'break'});start.emit({type:'text',delta:'Every screen now uses cool blues.'});
           }
+          start.emit({type:'usage',usage:{fresh:12000,cached:48000,written:850,dollars:null}});
           start.emit({type:'done'});
         })();
       },

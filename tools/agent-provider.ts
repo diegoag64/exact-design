@@ -5,7 +5,11 @@ import {resolve} from 'node:path';
 import type {ToolResult} from './agent-tools';
 
 /** What a provider reports while it answers. Every turn ends with exactly one `done`. */
+/** Tokens since the program started. `fresh` was sent for the first time, `cached` was reread at a fraction of the cost.
+ *  `dollars` is the price at API rates, from programs that say. */
+export type AgentUsage={fresh:number;cached:number;written:number;dollars:number|null};
 export type AgentEvent=
+  |{type:'usage';usage:AgentUsage}
   |{type:'text';delta:string}
   /** The model began a new passage, such as after using a tool. */
   |{type:'break'}

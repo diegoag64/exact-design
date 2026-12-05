@@ -55,6 +55,11 @@ export class ClaudeLine implements AgentLine{
       }
       if(e?.type==='content_block_delta'&&e.delta?.type==='text_delta'&&e.delta.text){this.wrote=true;this.start.emit({type:'text',delta:e.delta.text});}
     }
+    if(m.type==='result'&&m.modelUsage){
+      const usage={fresh:0,cached:0,written:0,dollars:Number(m.total_cost_usd)||0};
+      for(const u of Object.values<any>(m.modelUsage)){usage.fresh+=u.inputTokens+u.cacheCreationInputTokens;usage.cached+=u.cacheReadInputTokens;usage.written+=u.outputTokens;}
+      this.start.emit({type:'usage',usage});
+    }
     if(m.type==='result')this.finish(m.subtype==='success'&&!m.is_error?'':String(m.errors?.join('\n')||m.result||'Claude could not answer.'));
   }
 }

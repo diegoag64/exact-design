@@ -79,6 +79,11 @@ export class CodexLine implements AgentLine{
         break;
       case 'item/agentMessage/delta':if(p.delta){this.wrote=true;this.start.emit({type:'text',delta:p.delta});}break;
       case 'error':this.lastError=String(p.error?.message??'');break;
+      case 'thread/tokenUsage/updated':{
+        const t=p.tokenUsage?.total;
+        if(t)this.start.emit({type:'usage',usage:{fresh:t.inputTokens-t.cachedInputTokens,cached:t.cachedInputTokens,written:t.outputTokens,dollars:null}});
+        break;
+      }
       case 'turn/completed':this.finish(p.turn?.status==='failed'?String(p.turn.error?.message??(this.lastError||'Codex could not answer.')):'');break;
     }
   }

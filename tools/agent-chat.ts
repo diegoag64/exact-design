@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {isAbsolute,resolve} from 'node:path';
 import {projectUrl} from '../studio/project';
 import {agentTools,instructions,runTool,toolSpecs,type AgentApp,type ThemeSwatch} from './agent-tools';
-import type {AgentEvent,AgentLine,AgentModel,AgentProvider} from './agent-provider';
+import type {AgentEvent,AgentUsage,AgentLine,AgentModel,AgentProvider} from './agent-provider';
 import {holdBuild,type HeldBuild} from './app-builds';
 import {diffLines,mergeChanges,sourceFiles,swapChanges,writeChanges,type DiffLine,type SourceChange} from './change-set';
 import {followSource,unappliedDraft} from './design-session';
@@ -14,7 +14,7 @@ export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
 export type ChatEntry={id:string;kind:'user'|'text'|'step'|'changes'|'error';text:string;state:string;detail:string;files:ChatFile[];swatches:ThemeSwatch[];compare:boolean};
 export type ChatRecord={time:string;kind:'ai'|'ai-undo'|'ai-redo';label:string;target:string;changes:{target:string;property:string;before:string;after:string}[]};
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
-export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;latest:string;error:string};
+export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
 /** The app at an address, through its design server. It names its folder only to programs on this computer. */
 export type OpenedApp={dir:string;plan:AgentApp['plan']};
@@ -35,6 +35,9 @@ export async function openApp(url:string,request:typeof fetch=fetch):Promise<Ope
 }
 
 const empty={detail:'',files:[],swatches:[],compare:false};
+const unused:AgentUsage={fresh:0,cached:0,written:0,dollars:0};
+const addUsage=(a:AgentUsage,b:AgentUsage):AgentUsage=>({fresh:a.fresh+b.fresh,cached:a.cached+b.cached,written:a.written+b.written,dollars:a.dollars===null||b.dollars===null?null:a.dollars+b.dollars});
+const count=(n:number)=>n<1000?`${n}`:n<9950?`${(n/1000).toFixed(1).replace('.0','')}k`:n<999500?`${Math.round(n/1000)}k`:`${(n/1e6).toFixed(1).replace('.0','')}M`;
 /** Answers whose earlier build stays available to compare with. */
 const HELD=8;
 const plural=(n:number,word:string)=>`${n} ${word}${n===1?'':'s'}`;
@@ -47,12 +50,20 @@ export class AgentChat{
   private line:AgentLine|null=null;private lineModel='';private primed=false;private asides:string[]=[];
   private turn:{files:SourceChange[];summaries:string[];swatches:Map<string,ThemeSwatch>;id:number;build?:HeldBuild|null}|null=null;
   private listeners=new Set<()=>void>();private timer:ReturnType<typeof setTimeout>|undefined;private clock:ReturnType<typeof setInterval>|undefined;
+  // Tokens of this conversation: programs that have ended, and the one answering now.
+  private spent=unused;private spending=unused;
   private next=1;private turns=0;
   app:OpenedApp|null=null;
   constructor(readonly url:string,private deps:Deps){}
 
+  private usage(){
+    const u=addUsage(this.spent,this.spending),total=u.fresh+u.written;
+    if(!total)return {tokens:'',tokenDetail:''};
+    const cached=u.cached?`, plus ${count(u.cached)} reread from cache`:'',price=u.dollars?` · About $${Math.max(0.01,u.dollars).toFixed(2)} at API prices`:'';
+    return {tokens:`${count(total)} tokens`,tokenDetail:`This chat · ${count(u.fresh)} read and ${count(u.written)} written${cached}${price}`};
+  }
   snapshot():Omit<ChatSnapshot,'providers'|'models'|'checked'|'error'>{
-    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.length,before:this.compared.shown?this.compared.id:'',latest:this.entries.findLast(e=>e.compare&&e.state==='applied')?.id??''};
+    return {state:this.state,activity:this.activity,elapsed:this.started?Math.floor((Date.now()-this.started)/1000):0,entries:this.entries,queued:this.queue.map(q=>q.text).join('\n\n'),records:this.records.length,...this.usage(),before:this.compared.shown?this.compared.id:'',latest:this.entries.findLast(e=>e.compare&&e.state==='applied')?.id??''};
   }
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   get watched(){return this.listeners.size>0;}
@@ -77,6 +88,7 @@ export class AgentChat{
         let line:AgentLine|undefined;
         line=await chosen.open({model:rest.join('/'),instructions:await instructions(),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.line===line||!this.line)this.event(event);}});
         if(this.turn?.id!==id){line.stop();return;}
+        this.spent=addUsage(this.spent,this.spending);this.spending=unused;
         this.line=line;this.lineModel=model;this.primed=false;
       }
       if((this.state as string)==='stopping'){await this.finish();return;}
@@ -100,6 +112,7 @@ export class AgentChat{
     return parts.length?`<studio>\n${parts.join('\n\n')}\n</studio>\n\n${text}`:text;
   }
   private event(event:AgentEvent){
+    if(event.type==='usage'){this.spending=event.usage;this.touch();return;}
     if(!this.turn)return;
     if(event.type==='text'){
       const last=this.last;
@@ -204,6 +217,7 @@ export class AgentChat{
   clear(){
     this.line?.stop();this.line=null;this.turn?.build?.release();this.turn=null;clearInterval(this.clock);
     for(const id of this.changes.keys())this.release(id);
+    this.spent=this.spending=unused;
     this.entries=[];this.changes.clear();this.queue=[];this.asides=[];this.state='idle';this.started=0;this.activity='';this.touch();
   }
   close(){for(const id of this.changes.keys())this.release(id);this.line?.stop();this.line=null;clearInterval(this.clock);clearTimeout(this.timer);}

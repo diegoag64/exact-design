@@ -192,6 +192,8 @@ Each save compiles before it is written, then the previews update. When an answe
 
 While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
 
+The number beside the send button is the tokens this conversation has used. Point at it for the breakdown. Text the model rereads from its cache costs much less and is listed apart. With Claude, the breakdown also estimates what the chat would cost at API prices. Codex doesn't report a price.
+
 Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops.
 
 ## Review and apply edits

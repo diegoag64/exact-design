@@ -246,7 +246,7 @@ const sources: Sources = {
   },
   // The chat's transcript for the app at this address. The helper keeps it, so a reload shows it again.
   chat: ([project]) => {
-    let latest={state:'idle',activity:'',elapsed:0,entries:[],queued:'',providers:[],models:[],checked:false,records:0,before:'',latest:'',error:''} as ChatView;
+    let latest={state:'idle',activity:'',elapsed:0,entries:[],queued:'',providers:[],models:[],checked:false,records:0,before:'',latest:'',tokens:'',tokenDetail:'',error:''} as ChatView;
     if(!project)return latest;
     const unavailable=()=>latest={...latest,state:'unavailable',activity:'',error:'The chat needs the studio helper. Run bun run dev.'};
     return fetch(`${DISCOVERY_API}/agent`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project}),exactStream:event=>{
