@@ -146,6 +146,20 @@ test('an answer saves, records itself, and can be undone and redone',async()=>{
   expect((await act('records')).records.map(r=>r.kind)).toEqual(['ai','ai-undo','ai-redo']);expect((await act('records')).records).toEqual([]);
   await act('clear');expect(chat.snapshot().entries).toEqual([]);service.stop();
 });
+test('comparing shows the build from before an answer until something changes',async()=>{
+  const service=fixtureService(),seen:any[]=[];let released=0;
+  Object.assign(service.deps,{hold:async()=>({id:'b'.repeat(32),release(){released++;}}),compare:(_url:string,build:string,shown:boolean)=>{seen.push([build.slice(0,1),shown]);}});
+  const chat=service.chat('http://127.0.0.1:5996'),act=(op:string,id='')=>service.action({project:'http://127.0.0.1:5996',op,id});
+  void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);
+  const card=(await idle(chat)).entries.at(-1)!;expect(card.compare).toBe(true);expect(chat.snapshot().latest).toBe(card.id);
+  await act('before',card.id);expect(chat.snapshot().before).toBe(card.id);
+  await act('after',card.id);expect(chat.snapshot().before).toBe('');
+  await act('before',card.id);expect((await act('undo',card.id)).ok).toBe(true);
+  expect(chat.snapshot()).toMatchObject({before:'',latest:''});
+  expect(seen).toEqual([['b',true],['b',false],['b',true],['',false]]);
+  expect((await act('before','nope')).ok).toBe(false);
+  await act('clear');expect(released).toBe(1);service.stop();
+});
 test('a message sent while working waits its turn, and stopping makes way for it',async()=>{
   const service=fixtureService(),chat=service.chat('http://127.0.0.1:5998');
   void chat.send('slow','','codex/fixture','');await Bun.sleep(150);

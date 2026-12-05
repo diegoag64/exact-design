@@ -1675,6 +1675,9 @@ component Studio
       dragging = false
       dx = 0
       dy = 0
+  // A drawer sits on the canvas, which would otherwise take its scrolling.
+  action keepDrawerScroll
+    stopPropagation()
   action wheel(e: WheelEvent)
     cancelPan()
     fitWhenReady = false
@@ -2096,7 +2099,7 @@ component Studio
                 if (chatOpen or chatMounted) and doc.projectUrl != ""
                   ChatDrawer(open=chatOpen, summoned=chatMounted, covered=panelOverlay, top=(rightOpen ? 12 : 64), bottom=(viewport.width >= 1000 ? 64 : 120), projectKey=doc.projectKey, projectUrl=doc.projectUrl, screen=doc.screenName, place=`Screen: ${doc.screenName}${doc.route == "" ? "" : ` at ${doc.route}`}, ${doc.width} wide`, selected=chatSelected, selectedSource=chatSource, drafts=nativeDrafts, blocked=(libraryBlocked or appOffline), still=still, model=chatModel, choose=chooseChatModel, logged=chatLogged, review=chatReview, close=toggleChat)
                 if nativeOpen and doc.projectUrl != ""
-                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") role="complementary" aria-label="Native preview" testId="native-drawer"
+                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") wheel=keepDrawerScroll role="complementary" aria-label="Native preview" testId="native-drawer"
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle"
                       column color="ink.secondary" flex-shrink=0
                         Icon(name="smartphone", size=14, angle=0)

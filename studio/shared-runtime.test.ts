@@ -143,6 +143,15 @@ test('undoing an edit brings an earlier build back, and its late pages stay refu
   const stale=view('stale','v2',25);f.send(stale,{op:'ask',id:'stale',source:'notes',args:[]});
   expect(f.messages.find(m=>m.id==='stale').error).toContain('older build');
 });
+test('an earlier build shown for comparison reads shared data and changes nothing',()=>{
+  const f=fixture();f.join('phone','view','v2');f.join('engine','engine','v2');
+  const before=f.join('before','guest','v1');f.send(before,{op:'ask',id:'read',source:'notes',args:[]});
+  expect(f.executions().at(-1).source).toBe('notes');
+  f.send(before,{op:'ask',id:'write',source:'edit',args:[],mutation:true});
+  expect(f.executions()).toHaveLength(1);expect(f.messages.find(m=>m.id==='write').error).toContain('cannot change data');
+  f.send(before,{op:'state',entries:[['query','"s"','x']],seq:1});
+  expect(f.messages.filter(m=>m.client==='phone'&&m.event==='state').at(-1).entries).toEqual([]);
+});
 test('unknown runtime bundles are left unchanged',()=>{expect(sharedRuntime('globalThis.exact={ready:true}')).toBeNull();});
 
 const chunk='var rt=wrap({AGENT_ADMITTED:()=>!0,After:()=>after,Store:()=>store,W:()=>write,commit:()=>commit,conforms:()=>conforms,useSchedule:()=>schedule});const schedule=s=>{scheduler=s};scheduler?.gates();export{rt as r};';

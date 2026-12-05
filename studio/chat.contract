@@ -1,5 +1,5 @@
 use Icon from "./icons.contract"
-use SmallButton, FloatingBar, SecondaryButton, Menu, MenuChoice, MenuDivider from "./ui.contract"
+use SmallButton, FloatingBar, SecondaryButton, Menu, MenuChoice, MenuDivider, Segmented, Segment, SegmentOn from "./ui.contract"
 
 // One line of a change's diff: add, remove, or a gap between places.
 shape ChatLine
@@ -27,6 +27,8 @@ shape ChatEntry
   detail: string
   files: ChatFile[]
   swatches: ChatSwatch[]
+  // Whether the build from before this answer can still be shown.
+  compare: bool
 
 shape ChatModel
   id: string
@@ -51,6 +53,9 @@ shape ChatStatus
   models: ChatModel[]
   checked: bool
   records: number
+  // The answer whose earlier build the previews show, and the latest one that has a build to show.
+  before: string
+  latest: string
   error: string
 
 shape ChatReply
@@ -165,6 +170,7 @@ component ChatDrawer
   resource chat = chat(projectUrl) as shape ChatStatus else empty()
   mutation acted as shape ChatReply queue then afterAct
   mutation recorded as shape ChatReply then afterRecord
+  mutation compared as shape ChatReply queue
   // The chosen model while its program can answer, else the first that can.
   derive current = match first(chat.models.filter(m => m.id == model)) { case some(m) => m, case none => (match first(chat.models) { case some(m) => m, case none => ChatModel(id="", label="No model") }) }
   derive working = chat.state == "working" or chat.state == "stopping"
@@ -193,6 +199,14 @@ component ChatDrawer
     focus("chat-composer")
   action act(op: string, id: string)
     send acted = chatAct(projectKey, projectUrl, op, "", "", "", id)
+  // Switches every preview between the app before an answer and the app now. The source stays as it is.
+  action compare(op: string, id: string)
+    send compared = chatAct(projectKey, projectUrl, op, "", "", "", id)
+  action showAfter
+    compare("after", chat.before)
+  // The drawer sits on the canvas, which would otherwise take its scrolling.
+  action keepScroll
+    stopPropagation()
   action afterAct
     match acted
       case some(r)
@@ -213,6 +227,9 @@ component ChatDrawer
     marked = current.id
   task markModel when marked != current.id
     after(1, mark)
+  // Closing the chat returns the previews to the app as it is now.
+  task endCompare when chat.before != "" and (not open or covered)
+    after(1, showAfter)
   // Finished changes go to the project's timeline, which lives in this browser.
   task recordChanges when chat.records > 0 and not pending(recorded)
     after(1, record)
@@ -220,7 +237,7 @@ component ChatDrawer
   task focusOnOpen when open and summoned
     after(30, focusComposer)
   view
-    column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open and not covered ? "flex" : "none") role="complementary" aria-label="Chat" testId="chat-drawer"
+    column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open and not covered ? "flex" : "none") wheel=keepScroll role="complementary" aria-label="Chat" testId="chat-drawer"
       row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle"
         column color="ink.secondary" flex-shrink=0
           Icon(name="message-circle", size=14, angle=0)
@@ -275,6 +292,13 @@ component ChatDrawer
                     button press=toggleDiff(e.id) class=ChatLink aria-expanded=(shownDiff == e.id) testId=`chat-diff-${e.id}`
                       Icon(name="code-2", size=12, angle=0)
                       text (shownDiff == e.id ? "Hide code" : "Show code") font="type.caption" font-weight=500
+                    column flex=1
+                    if e.compare and e.state == "applied"
+                      row class=Segmented height=24 flex-shrink=0 role="group" aria-label="Compare" testId=`chat-compare-${e.id}`
+                        button press=compare("before", e.id) class=(chat.before == e.id ? SegmentOn : Segment) height=20 disabled=working aria-pressed=(chat.before == e.id) aria-keyshortcuts=(e.id == chat.latest and chat.before != e.id ? "b" : "") hatch="control" data-tip=`Before${e.id == chat.latest ? " (B)" : ""} · Show every screen as it was before this answer` testId=`chat-before-${e.id}`
+                          text "Before"
+                        button press=compare("after", e.id) class=(chat.before == e.id ? Segment : SegmentOn) height=20 disabled=working aria-pressed=(chat.before != e.id) aria-keyshortcuts=(chat.before == e.id ? "b" : "") hatch="control" data-tip=`After${chat.before == e.id ? " (B)" : ""} · Show the app as it is now` testId=`chat-after-${e.id}`
+                          text "After"
                   if shownDiff == e.id
                     column max-height=260 overflow="auto" border-top="1px solid line.subtle" testId=`chat-code-${e.id}`
                       for f in e.files key=f.file
@@ -349,3 +373,8 @@ component ChatDrawer
             text `${p.problem} Run ${p.command} in a terminal.` font="type.caption" color="ink.muted" padding="0 8px 6px"
           for m in p.models key=m.id
             MenuChoice(label=m.label, detail="", icon="", checked=(m.id == marked), menu="chat-model-menu", testId=`chat-model-${m.id}`, press=choose(m.id))
+    if chat.before != "" and open
+      row class=FloatingBar position="absolute" top=12 left="50%" translate="-50% 0" height=32 padding="0 4px 0 12px" gap=8 align-items="center" z-index=2 role="status" testId="chat-comparing"
+        text "Showing the app before this change" font="type.caption" white-space="nowrap"
+        button press=showAfter class=SecondaryButton height=24 padding="0 8px" testId="chat-show-after"
+          text "Show after" font="type.caption"

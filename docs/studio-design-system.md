@@ -184,9 +184,10 @@ The drawer's last section is **Expo Simulators**. Its header pairs Expo's mark (
 `studio/chat.contract` owns the chat. It is a floating panel on the canvas's right edge, above the zoom controls, with the same surface as the other floating bars. The native preview drawer uses the same place, so opening one closes the other, and **Fit** leaves room for the open chat.
 
 - The person's messages are the only bubbles. The model's words are plain text on the panel, and what it is doing is one quiet row: looking around shares a row however many files it reads, and each save has its own.
-- An answer that saved something ends in one change card with its summary, the colours it set, **Undo** and **Show code**. Cards, not messages, carry actions.
+- An answer that saved something ends in one change card with its summary, the colours it set, **Undo**, **Show code** and the **Before**/**After** switch. While the canvas shows the earlier app, a pill at its top says so and switches back. Cards, not messages, carry actions.
 - The composer keeps one button in one place: send, or stop while the model works and the field is empty.
 - A condition that prevents sending, such as unapplied design changes or a missing sign-in, appears above the composer with the action that resolves it.
+- Drawers over the canvas stop wheel events, so they scroll instead of moving the camera.
 - The drawer has its own stream and draft, so arriving words never redraw the canvas. Reduced motion removes its entrances and pulses.
 
 ## Projects

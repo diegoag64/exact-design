@@ -28,6 +28,8 @@ export function showStudioOutlines(shown){
   if(!shown){studioOutline=null;unmark(true);}else if(studioOutline)exactOutlineSites(studioOutline);
 }
 `;
+// An earlier build never hears about new builds, which would replace it, and registers with nobody.
+const beforeScript=`<script>{const send=window.fetch;window.fetch=(input,init)=>new URL(input?.url??input,location.href).pathname.startsWith('/__dev/')?new Promise(()=>{}):send(input,init);window.EventSource=class extends EventTarget{readyState=0;close(){}};}</script><script type="module">import {fullPage} from '/__exact_design/full-page-client.js';fullPage(async()=>true);</script>`;
 const bridges=new Map<string,ElementBridge>();
 export function stopElementBridges(){for(const bridge of bridges.values())bridge.server.stop(true);bridges.clear();}
 export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){const port=20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;bridge=new ElementBridge(origin,port);bridges.set(origin,bridge);
@@ -37,6 +39,7 @@ export class ElementBridge {
   frames=new Map<string,ElementFrame>();seq=0;
   private hoverTime=0;
   private activeHover:{owner:string;frame:string;page?:string;plan:string;route:string;site:number;instance:string}|null=null;
+  private compared={build:'',shown:false};
   private activeOutline:{frame:string;route:string}|null=null;
   connections=new Set<unknown>();
   commands=new Map<string,({seq:number;op:string;id:string;plan:string}&Record<string,any>)[]>();
@@ -142,6 +145,12 @@ export class ElementBridge {
       if((previous?.id??'')!==id)this.send(frame.frame,'outlines',id);
     }
   }
+  /** Every frame holds this earlier build behind the app's own, and shows it while `shown`. Empty removes it. */
+  compare(build:string,shown:boolean){this.compared={build,shown};for(const frame of this.frames.keys())this.syncCompare(frame);}
+  private syncCompare(frame:string){
+    const {build,shown}=this.compared,previous=this.commands.get(frame)?.find(c=>c.op==='compare');
+    if((previous?.id??'')!==build||(previous?.shown??false)!==shown)this.send(frame,'compare',build,{shown});
+  }
   measure(frame:string,id:string){
     const previous=this.commands.get(frame)?.find(c=>c.op==='measure');
     if(previous?.id===id&&previous.plan===this.frames.get(frame)?.plan)return;
@@ -211,7 +220,7 @@ export class ElementBridge {
       }catch{return this.engineRetry();}
     }
     if(url.pathname==='/__exact_design/client.js')return new Response(script,{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
-    for(const name of ['spacing-client.js','spacing-geometry.js','design-preview-client.js','full-page-client.js','event-stream-client.js','project-hub.js','project-state-hub.js','shared-state-client.js','web-locks-client.js','canvas-input-client.js','plan-client.js','plan-geometry.js'])if(url.pathname==='/__exact_design/'+name)return new Response(readFileSync(new URL('./'+name,import.meta.url),'utf8'),{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
+    for(const name of ['spacing-client.js','spacing-geometry.js','design-preview-client.js','full-page-client.js','compare-client.js','event-stream-client.js','project-hub.js','project-state-hub.js','shared-state-client.js','web-locks-client.js','canvas-input-client.js','plan-client.js','plan-geometry.js'])if(url.pathname==='/__exact_design/'+name)return new Response(readFileSync(new URL('./'+name,import.meta.url),'utf8'),{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
     if(url.pathname==='/__exact_design/feedback'&&req.method==='POST'){
       const packet=await req.json(),frame=this.frames.get(packet.frame);
       if(!frame||packet.page!==frame.page||packet.plan!==frame.plan)return new Response(null,{status:409});
@@ -255,7 +264,7 @@ export class ElementBridge {
       const frame={...(previous?.page===body.page?{contentHeight:previous?.contentHeight,viewportHeight:previous?.viewportHeight,fullHeight:previous?.fullHeight,width:previous?.width,url:previous?.url}:{}),routeUrl:typeof body.routeUrl==='string'&&body.routeUrl.length<=4096?body.routeUrl:undefined,frame:body.frame,page:typeof body.page==='string'&&body.page.length<=100?body.page:'',build:body.build,plan:body.plan,generation:typeof body.generation==='string'&&generationPath.test(body.generation)?body.generation:undefined,inspecting:body.inspecting===true,nodes,tree:body.tree,seen:Date.now()};
       this.frames.set(body.frame,frame);
       this.size(frame,{...body,height:body.contentHeight});
-      this.syncHover();this.syncOutlines();
+      this.syncHover();this.syncOutlines();this.syncCompare(frame.frame);
       if(previous?.page!==frame.page||previous?.plan!==frame.plan||previous?.inspecting!==frame.inspecting)for(const listener of this.feedback)listener(frame,{kind:'ready'});
       return Response.json({commands:(this.commands.get(body.frame)||[]).filter(c=>c.seq>Number(body.after)),tree:frame.tree??null});
     }
@@ -273,6 +282,9 @@ export class ElementBridge {
     if(launched&&!state)return this.missingState(launched);
     const target=new URL(url.pathname+url.search,this.target);for(const key of [...target.searchParams.keys()])if(key.startsWith('__ed_'))target.searchParams.delete(key);
     if(target.origin!==this.target)return new Response(null,{status:400});
+    // An earlier build's page: the same route, from the files the dev server still holds for that build.
+    const before=url.searchParams.get('__ed_before')??'';
+    if(before){if(!/^[a-f0-9]{32}$/.test(before))return new Response(null,{status:400});target.pathname=`/.exact/gen/${before}/index.html`;}
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);
     if(origin)headers.set('origin',this.target);
     headers.delete(FIXTURE_HEADER);if(state)headers.set(FIXTURE_HEADER,fixtureHeader(state));
@@ -297,7 +309,7 @@ export class ElementBridge {
         // at its edges.
         // Observe only the public build ID in Exact's registration. The captured
         // fetch otherwise receives exactly the original request and arguments.
-        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script><script type="module" src="/__exact_design/client.js"></script>`;
+        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script>${before?beforeScript:'<script type="module" src="/__exact_design/client.js"></script>'}`;
         html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,head=>head+inject):inject+html;
         return new Response(html,{status:response.status,headers:out});
       }

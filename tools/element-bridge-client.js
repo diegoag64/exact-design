@@ -5,6 +5,7 @@ const page=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toSt
 const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
 let pageObserver;
 let spacingObserver,measurement={id:'',plan:''};
+let comparing;
 let draftObserver,draft={patches:[],revision:0};
 async function renderDraft(){
   if(!draftObserver)return;
@@ -186,6 +187,7 @@ async function deliver(task){
   if(task.op==='outlines'){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).showStudioOutlines?.(task.id!=='hide');}
   if(task.op==='hover'&&(!task.page||task.page===page))hover(task.id,task.plan);
   if(task.op==='measure'){measurement={id:task.id,plan:task.plan};spacingObserver?.select(task.id,task.plan);}
+  if(task.op==='compare'&&(task.id||comparing)){comparing??=import('/__exact_design/compare-client.js');(await comparing).compare(task.id,task.shown===true);}
   if(task.op==='draft'){draft={patches:task.patches||[],revision:task.draftRevision};void renderDraft();}
 }
 const events=new EventSource('/__exact_design/events?frame='+encodeURIComponent(frame));

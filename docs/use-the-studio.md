@@ -188,6 +188,7 @@ Each save compiles before it is written, then the previews update. When an answe
 
 - **Undo** takes the whole answer back and **Redo** applies it again. Edits you made since to other lines stay. If the same lines changed, nothing is written and the chat says so.
 - **Show code** lists the changed lines.
+- **Before** and **After** switch every screen between the app before that answer and the app now, without changing your code. Press B to flip the latest one when you aren't typing. The first switch takes a moment to load; after that it is immediate. Sending a message, undoing or closing the chat returns to the current app.
 
 While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
 

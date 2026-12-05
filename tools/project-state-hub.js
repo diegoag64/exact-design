@@ -5,7 +5,8 @@ function createProjectState(clients,post){
   let version='',since=0,engine=null,warmed=null,active=null,serial=0,authority=null;
   const emit=(client,event)=>post(client,{kind:'project',...event});
   const views=()=>[...clients.values()].filter(c=>c.project?.role==='view'&&c.project.version===version);
-  const broadcast=event=>{for(const client of views())emit(client,event);};
+  const guests=()=>[...clients.values()].filter(c=>c.project?.role==='guest');
+  const broadcast=event=>{for(const client of [...views(),...guests()])emit(client,event);};
   function elect(){
     const next=views()[0]??null;if(next===authority)return;authority=next;
     for(const client of views())emit(client,{event:'authority',value:client===authority});
@@ -51,7 +52,7 @@ function createProjectState(clients,post){
   function receive(client,packet){
     if(typeof packet.op!=='string'||!packet.op.startsWith('project:'))return false;
     if(packet.op==='project:hello'){
-      if(!['engine','view'].includes(packet.role)||typeof packet.version!=='string'||packet.version.length>1024)return true;
+      if(!['engine','view','guest'].includes(packet.role)||typeof packet.version!=='string'||packet.version.length>1024)return true;
       client.project={role:packet.role,version:packet.version};
       // Undoing a source edit rebuilds an earlier version. A page loaded after the current version arrived shows that
       // rebuild; one loaded before it is a late page from the retired build.
@@ -63,7 +64,7 @@ function createProjectState(clients,post){
         for(const job of queue.splice(0))for(const request of job.requests)emit(request.client,{event:'answer',id:request.id,error:'The app rebuilt before this operation ran.'});
         reads.clear();engine=null;
       }
-      if(packet.role==='view')emit(client,{event:'state',entries:[...state.values()]});
+      if(packet.role!=='engine')emit(client,{event:'state',entries:[...state.values()]});
       chooseEngine();elect();return true;
     }
     if(!client.project)return true;
@@ -75,11 +76,12 @@ function createProjectState(clients,post){
       while(state.size>500)state.delete(state.keys().next().value);
       // A joining view's seed usually adds nothing: the shared state already holds every slot. Other views
       // then have nothing to apply, so only the sender hears, for its acknowledgement.
-      for(const view of views())if(entries.length||view===client)emit(view,{event:'state',entries,ack:view===client?packet.seq:undefined});
+      for(const view of [...views(),...guests()])if(entries.length||view===client)emit(view,{event:'state',entries,ack:view===client?packet.seq:undefined});
       return true;
     }
-    if(packet.op==='project:ask'&&client.project.role==='view'){
-      if(client.project.version!==version){emit(client,{event:'answer',id:packet.id,error:'This preview belongs to an older build.'});return true;}
+    if(packet.op==='project:ask'&&client.project.role!=='engine'){
+      if(client.project.role==='guest'&&packet.mutation===true){emit(client,{event:'answer',id:packet.id,error:'An earlier build cannot change data.'});return true;}
+      if(client.project.role==='view'&&client.project.version!==version){emit(client,{event:'answer',id:packet.id,error:'This preview belongs to an older build.'});return true;}
       if(typeof packet.id!=='string'||typeof packet.source!=='string'||!Array.isArray(packet.args)||queue.length>=256){emit(client,{event:'answer',id:packet.id,error:'The shared data queue is full or the request is invalid.'});return true;}
       const key=JSON.stringify([packet.source,packet.args]),mutation=packet.mutation===true;
       let job=!mutation&&reads.get(key);

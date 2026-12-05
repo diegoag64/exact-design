@@ -39,7 +39,7 @@ const scripted:AgentProvider={
 };
 export function fixtureService(providers:AgentProvider[]=[scripted]){
   const dirs=new Map<string,string>(),pass=async()=>{};
-  return new AgentService({providers,drafting:()=>false,
+  return new AgentService({providers,drafting:()=>false,hold:async()=>({id:'0'.repeat(32),release(){}}),compare(){},
     async open(url){
       let dir=dirs.get(url);
       if(!dir){dir=mkdtempSync(resolve(tmpdir(),'exact-design-agent-'));writeFileSync(resolve(dir,'app.forma'),forma);writeFileSync(resolve(dir,'app.contract'),contract);dirs.set(url,dir);}

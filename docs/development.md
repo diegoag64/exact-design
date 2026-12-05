@@ -322,6 +322,8 @@ The drawer streams a conversation from the helper (`POST /agent` with `{project}
 
 **Edits.** `set_theme` plans token edits through the app's design server. `edit_source` replaces exact text. Both go through `writeChanges`, which compiles the whole batch before it writes any file. An answer's saves fold into one change set, and Undo merges it out with `git merge-file`. The selected element is followed to its new line, so it stays selected.
 
+**Comparing.** Before an answer's first save, `tools/app-builds.ts` leases the app's current build from its dev server, which then keeps serving it. Switching to **Before** has each preview load that build in a frame over the page (`tools/compare-client.js`), and later switches only show or hide the frame. The earlier build reads the project's shared data and state as a guest and changes neither. The last eight answers keep their build.
+
 **Try a real turn** without the studio, with an app running. It edits that app's source and uses your plan:
 
 ```sh
