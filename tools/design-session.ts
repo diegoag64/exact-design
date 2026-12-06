@@ -48,6 +48,18 @@ export function spacingOperation(rows:Row[],property:string,value:string){
   }
   return {index,value};
 }
+/** Where a line is after an edit elsewhere in its file: the text above and below the edited stretch stays in step. */
+export function movedLine(before:string,after:string,line:number){
+  const a=before.split('\n'),b=after.split('\n');let top=0;
+  while(top<a.length&&top<b.length&&a[top]===b[top])top++;
+  if(line<=top)return line;
+  let end=0;while(end<a.length-top&&end<b.length-top&&a[a.length-1-end]===b[b.length-1-end])end++;
+  if(line>a.length-end)return line+b.length-a.length;
+  // Inside the stretch, an unchanged copy of the line or the same element's line (its test ID or first words) is it.
+  const text=a[line-1],key=/testId=\S+/.exec(text)?.[0]??text.trim().split(' ').slice(0,3).join(' ');
+  const at=b.findIndex((l,i)=>i>=top&&i<b.length-end&&l===text),like=b.findIndex((l,i)=>i>=top&&i<b.length-end&&l.includes(key));
+  return (at>=0?at:like>=0?like:line-1)+1;
+}
 export class DesignSession {
   client=`exact-design:${crypto.randomUUID()}`;
   cursor=0; epoch=''; files:any={}; selection:any=null; version=0;
@@ -385,6 +397,12 @@ export class DesignSession {
     const allowSamePlan=!this.selection&&!!previous&&frame?.plan===previous.plan&&files?.[previous.file]===previous.before;
     if(frame&&this.picked&&source?.file&&files?.[source.file])this.restoring={frame:frame.frame,path:this.picked.node.path,file:source.file,line:source.line,col:source.col,sha:files[source.file],before:this.files[source.file],plan:frame.plan,sent:'',since:Date.now(),allowSamePlan};
   }
+  follow(changes:{file:string;before:string|null;after:string|null}[]){
+    const files={...this.files};for(const c of changes)if(c.after!==null)files[c.file]=digest(c.after);
+    this.armRestore(files);
+    const target=this.restoring,change=changes.find(c=>c.file===target?.file);
+    if(target&&change?.before&&change.after)target.line=movedLine(change.before,change.after,target.line);
+  }
   navigate(id:string){
     const frame=this.bridge&&(this.picked?this.bridge.frames.get(this.picked.frame):this.bridge.frames.get(this.preferredFrame)??liveFrames(this.bridge.frames)[0]);
     const node=frame?.nodes.find(n=>n.id===id);
@@ -427,6 +445,13 @@ export class DesignSession {
   }
 }
 const sessions=new Map<string,{session:DesignSession;seen:number}>();
+/** Whether someone has changes to this app that are not applied yet, so other writers to its source should wait. */
+export const unappliedDraft=(app:string)=>[...sessions.values()].some(({session,seen})=>session.app===app&&session.drafts.count>0&&Date.now()-seen<120000);
+/** Keeps the selected element selected when another writer, such as the chat, saves this app's source. `changes` holds
+ *  each file's text before and after, so the element is found on its new line. */
+export function followSource(app:string,changes:{file:string;before:string|null;after:string|null}[]){
+  for(const {session}of sessions.values())if(session.app===app)session.follow(changes);
+}
 export function designEvents(id:string,request:Request){
   const entry=sessions.get(id);
   if(!entry)return new Response('The editing session ended.',{status:404});

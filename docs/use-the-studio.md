@@ -174,6 +174,30 @@ The cloud iPhone uses the drawer's device. Choosing another device and testing a
 
 A running cloud iPhone uses your plan's simulator time. It stops when you click **Stop**, after 15 idle minutes, after an hour in all, or when you stop `bun run dev`. The studio checks the session with Expo every 20 seconds, so one you end on expo.dev, or one that times out, leaves the drawer within about 20 seconds.
 
+## Change the app by asking
+
+The chat changes the connected app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
+
+1. Click the speech bubble in the bottom toolbar, or press C.
+2. Choose a model under the message field.
+3. Describe the change and press Return. Shift-Return adds a line.
+
+A request can cover the whole app, such as "Give every screen a calmer, darker theme", or one thing. To ask about one element, click **Edit app** and select it. The message field shows its name, and "this" in your message means that element.
+
+Each save compiles before it is written, then the previews update. When an answer is finished, a card lists what it changed:
+
+- **Undo** takes the whole answer back and **Redo** applies it again. Edits you made since to other lines stay. If the same lines changed, nothing is written and the chat says so.
+- **Show code** lists the changed lines.
+- **Before** and **After** switch every screen between the app without that answer and the app now, without changing your code. On an earlier answer, **Before** takes out only that answer and keeps the ones after it; the studio builds that version first, which takes a few seconds. Press B to flip the latest one when you aren't typing. The first switch takes a moment to load; after that it is immediate. Sending a message, undoing or closing the chat returns to the current app.
+
+While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
+
+Every answer that changed the app is also one entry in the [timeline](#inspect-the-timeline). The entry outlasts the conversation: after **New chat**, or after `bun run dev` restarts, select it there and click **Revert** to take the change back.
+
+The number beside the send button is the tokens this conversation has used. Point at it for the breakdown. Text the model rereads from its cache costs much less and is listed apart. With Claude, the breakdown also estimates what the chat would cost at API prices. Codex doesn't report a price.
+
+Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops; its changes stay in the timeline.
+
 ## Review and apply edits
 
 1. Select a connected viewport and click **Edit app**.
@@ -228,7 +252,13 @@ Labels keep the same size at every zoom. When labels would overlap, some wait un
 
 ## Inspect the timeline
 
-Click the clock button in the bottom toolbar to inspect saved design changes. Select an entry to see its target and before-and-after values. Timeline selection does not restore an earlier design or undo applied code.
+Click the clock button in the bottom toolbar to inspect saved design changes. Select an entry to see its target and before-and-after values. Selecting an entry changes nothing, and entries for your own design edits are a record only.
+
+A chat answer is one entry, marked **Applied** or **Reverted**. Select it and click **Revert** to take that answer out of your code, or **Reapply** to put it back. This works without the conversation that made the change, so you can go back to before an answer after starting a new chat, restarting `bun run dev`, or reloading the studio. The entry keeps its place and only its state changes, so switching back and forth, here or with the chat's **Undo** and **Redo**, never adds entries. A reverted entry shows its number struck through.
+
+Reverting follows the same rules as the chat's **Undo**. Edits made since to other lines stay. If the same lines changed since, nothing is written and the entry says why. Apply or discard your own design changes first. A change is only reverted in the app it was made in.
+
+The timeline is saved in this browser, with the project. Answers recorded before this feature show their state but have no **Revert**, because their code wasn't kept.
 
 ## Create a blank screen
 
@@ -251,6 +281,7 @@ Use these shortcuts when a text field is not focused:
 - **Shift+P** shows or hides plan view. While it is on, **Shift+B** shows or hides layout boxes and **Shift+T** switches between bars and readable text.
 - **Shift** with drag measures a region of a screen, and **Alt+A** (Option+A) measures the whole screen.
 - **Space** with drag temporarily pans, including during app editing.
+- **C** opens or closes the chat. While it shows the latest answer's changes, **B** switches between Before and After.
 - **Command or Control+S** saves.
 - **Command or Control+Z** undoes.
 - **Command or Control+Shift+Z** redoes.

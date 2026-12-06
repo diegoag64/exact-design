@@ -5,6 +5,8 @@
   // A preview state is its own world: its fixtures answer its own requests and its store is its own.
   if(!hub?.available||window.__exactDesignPreviewState)return;
   const engine=location.pathname==='/__exact_design/engine';
+  // An earlier build shown for comparison reads the project's data and state and changes neither.
+  const guest=/[?&]__ed_before=/.test(location.search);
   window.__exactDesignInstallRuntime=(runtime,data)=>{
     if(!data.ts||window.__exactDesignShared)return;
     const original=data.ts,version=new URL(document.baseURI).pathname;
@@ -19,7 +21,7 @@
       return n?.devName&&!n.m&&!n.devName.startsWith('#')&&!n.devName.includes('@')&&!(t&&typeof t==='object'&&!Array.isArray(t)&&'tabs'in t&&'next'in t);
     });
     function publish(){
-      if(!ready||receiving||engine)return;
+      if(!ready||receiving||engine||guest)return;
       const entries=[];
       for(const slot of slots()){
         const n=slot.n,type=JSON.stringify(n.devType),value=slot(),serialized=JSON.stringify(value);
@@ -82,7 +84,7 @@
     data.answer=(source,args,_store,target,mutation)=>({promise:new Promise((resolve,reject)=>{
       const id=String(++serial);pending.set(id,{resolve,reject});send({op:'ask',id,source,args,target,mutation});
     })});
-    send({op:'hello',role:'view',version});
+    send({op:'hello',role:guest?'guest':'view',version,loaded:globalThis.performance?.timeOrigin});
     // Sharing begins once the app has mounted and the hub has answered the hello. Both are signalled, by the hub's
     // first state packet and by the commit the app mounts with; Exact assigns `exact.state` after that commit
     // returns, so the check runs in a task of its own. The slow timer only covers a mount that commits nothing.

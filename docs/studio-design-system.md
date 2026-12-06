@@ -68,7 +68,7 @@ Import components and styles from `./ui.contract`; import `Icon` from `./icons.c
 | `TreeRow` / `TreeRowSelected` | Layer, screen and viewport row hover, press and keyboard focus treatment; a selected row uses `TreeRowSelected` |
 | `VisibilityButton` | 24px eye toggle at the end of a tree row. It appears while the row is hovered or focused, and stays visible with `eye-off` while the item is hidden |
 | `RowAction` | 24px icon action at the end of a tree row, such as a layer's focus button. It appears while the row is hovered or the action has keyboard focus |
-| `Crumb` | Compact text button for a path item, such as the Layers focus path |
+| `Crumb` | Compact text button for a path item, such as the Layers focus path, or a quiet text action, such as the chat's Undo and Show code |
 | `InspectorValue` | Single compound-value field with an inline All/Both identifier |
 | `PanelSection` | Padding, vertical rhythm, and divider for inspector groups |
 | `Menu` | Popover surface, width, border, radius, and elevation |
@@ -134,6 +134,8 @@ Live previews come from another origin, so the browser composites each one apart
 | Shift+2 | Fit the active screen, or selected local layer |
 | Shift+P | Show or hide plan view |
 | Shift+B / Shift+T | While plan view is on: layout boxes / readable text |
+| C | Open or close the chat |
+| B | While the chat shows its latest answer's changes: switch between Before and After |
 | Shift-drag over a screen | Measure a region; the pointer is a crosshair while Shift is held |
 | Alt+A | Measure the whole screen under the pointer, or the one being edited; again to clear |
 | Escape / click outside a region | Clear the region |
@@ -178,6 +180,18 @@ A region is transient preview state, like Alt-hover distances. Repeat badges gro
 The drawer floats over the right edge of the canvas, like the other floating chrome, and leaves the canvas frames mounted and editable. The bottom toolbar's phone button, **Preview on iOS** under a project screen's route, and the canvas context menu toggle it; `nativeOpen`, the device and the appearance persist in the Contract. It follows the active screen. The drawer sizes the simulator's screen from the viewport height so the screenshot keeps its aspect ratio, and hides while a sidebar overlays the canvas. **Refresh** is the drawer's primary action. During a job, a step card floats over the screenshot area: each step shows a check, a spinner or a pending dot, the active step shows a timer and a progress bar that fills only while capturing, where the helper sends a real fraction, and slides otherwise, and reduced motion stops the spinner and sliding bar. The job's message, completion and errors appear in a line under the actions, not in a canvas toast. While the app editor holds unapplied drafts, a notice above the actions says the native build does not include them.
 
 The drawer's last section is **Expo Simulators**. Its header pairs Expo's mark (`ExpoMark` in `ui.contract`, a filled glyph on an inverted ink tile, so it reads as a brand rather than a tool icon) with the service name, the connected account, and a settings pencil. Before setup, a one-line explanation sits beside **Set up**. Once connected, **Test remotely** is a secondary button, so the local **Refresh** stays the drawer's one primary action. While a test runs, the section lists its steps inline, styled like the native step card. With a session running, one **Open in Simulator** link opens a helper page in a new tab that moves the session to the selected screen, shows the same steps, and then becomes the simulator. A status line with a green dot names the device, a muted line under it gives the idle limit the helper reports, and **Stop** sits at its end; a muted dot and "Your code changed" replace it when the upload is stale. Links that leave the studio carry the `external-link` icon. The setup dialog is a route, like Project and Add screen: three numbered steps, a password field for the token, and a notice about plan usage above its actions.
+
+## Chat drawer
+
+`studio/chat.contract` owns the chat. It is a floating panel on the canvas's right edge, above the zoom controls, with the same surface as the other floating bars. The native preview drawer uses the same place, so opening one closes the other, and **Fit** leaves room for the open chat.
+
+- The person's messages are the only bubbles. The model's words are plain text on the panel, and what it is doing is one quiet row: looking around shares a row however many files it reads, and each save has its own.
+- An answer that saved something ends in one change card with its summary, the colours it set, **Undo**, **Show code** and the **Before**/**After** switch. While the canvas shows the earlier app, a pill at its top says so and switches back. Cards, not messages, carry actions.
+- A card and its timeline entry show one state. **Undo** on the card and **Revert** in the timeline are the same operation, and each updates the other.
+- The composer keeps one button in one place: send, or stop while the model works and the field is empty.
+- A condition that prevents sending, such as unapplied design changes or a missing sign-in, appears above the composer with the action that resolves it.
+- Drawers over the canvas stop wheel events, so they scroll instead of moving the camera.
+- The drawer has its own stream and draft, so arriving words never redraw the canvas. Reduced motion removes its entrances and pulses.
 
 ## Projects
 
@@ -243,11 +257,15 @@ Pending drafts appear in a highlighted card at the top of the inspector with a c
 
 The clock button in the floating toolbar opens a horizontal sequence of edits. Each point uses an icon for its operation or edited property. Selecting it shows the action, element, author, time, source address, and before/after values. `studio/history-icons.ts` derives icons from event metadata, so older saved entries gain the same treatment. Opening history does not rewind the live design. Closing it restores the full canvas area.
 
-`studio/design-history.ts` persists an append-only journal in `app:/data/design-history.json`. Entries have an ID, parent ID, timestamp, project, actor (`user` or `ai`), operation kind, target, structured changes, and before/after state. The current manual editor records `user`; the actor field supports a later AI command adapter. There is no AI editing endpoint yet.
+A chat answer is one point for its whole life. Its detail row carries a state pill, **Applied** or **Reverted**, on `surface.field` like the header's count, and beside it the entry's one action: a 24px `SecondaryButton` reading **Revert** (`undo-2`) or **Reapply** (`redo-2`). The button sits with the state it changes, not at the panel's far edge. Its tooltip names the action and what it does, or the condition that disables it; a refusal appears under the row as an `ink.danger` icon with the helper's reason, and clears when another point is selected. A reverted point keeps the chat icon at 45% opacity and strikes its number through, so the state reads without colour, and its tooltip and accessible name say "reverted". The action is the next Tab stop after the points. An answer saved without its code shows the pill and a muted note instead of the button.
+
+`studio/design-history.ts` persists a journal in each project's `history.json`. Entries have an ID, parent ID, timestamp, project, actor (`user` or `ai`), operation kind, target, structured changes, and before/after state. Entries are only added, with one exception: a chat answer's `state`. The manual editor records `user`. The chat records one `ai` entry for each finished answer through the helper's `/agent/action`: the studio takes the records with `records`, saves them, then confirms them with `recorded`, so a failed save keeps them for the next try. The entry holds the helper's name for the change (`ref`) and the change itself (`kept`), which never reaches the view. An undo or redo, from the card or the timeline, changes the entry's `state` in place (`DesignHistory.mark`), so comparing an answer back and forth adds nothing.
+
+Timelines saved before this hold an `ai-undo` or `ai-redo` row for every flip. `foldChat` leaves those rows out of the view and gives the answer they name the state the flips ended in; the saved file is not rewritten. Those answers kept no code, so they show their state without **Revert**.
 
 Source events include draft edits, undo, discard, and Apply to code. Workspace events include screen-library changes, geometry, local layer properties, creation, deletion, undo, and redo. Pointer movement is committed as one geometry edit. Selection, hovering, camera movement, and no-op writes create no entries. History is scoped by the connected project origin, like saved drafts, and survives editor and helper restarts in the same browser storage.
 
-Workspace events retain document snapshots. Source events retain draft patches, original values, source addresses, and file hashes. These are comparison evidence, not full source-repository or application-state snapshots. Point comparison, branching, replay, and rollback of applied code are not implemented. Undoing or discarding a draft adds an event rather than removing its earlier history.
+Workspace events retain document snapshots. Source events retain draft patches, original values, source addresses, and file hashes. These are comparison evidence, not full source-repository or application-state snapshots. Point comparison, branching, replay, and rollback of applied design edits are not implemented; a chat answer is the one entry that can be taken back. Undoing or discarding a draft adds an event rather than removing its earlier history.
 
 ## Verification
 

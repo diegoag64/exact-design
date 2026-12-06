@@ -2092,3 +2092,70 @@ test "reviewing a project's screens and devices applies the difference in one un
   clock data
   expect state doc.groups.length == 2
   expect state doc.groups.0.views.length == 1
+
+test "the chat changes the app, undoes it and keeps a timeline"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Chat%20app&viewports=Phone&skip=1"
+  clock data
+  clock settle
+  expect tree missing "chat-drawer"
+  tap "toggle-chat"
+  clock data
+  expect tree has "chat-drawer"
+  expect tree has "chat-empty"
+  clock +1000 real
+  type "chat-composer" "make it blue"
+  expect text "chat-model" == "Test model"
+  type "chat-composer" key "Enter"
+  clock data
+  clock +3000 real
+  expect text "chat-changes-title-m6" == "Cooler blue palette"
+  expect text "chat-changes-state-m6" == "Saved to 1 file · +2 −2"
+  expect tree missing "chat-code-m6"
+  expect text "chat-tokens" == "13k tokens"
+  tap "chat-diff-m6"
+  expect tree has "chat-code-m6"
+  tap "chat-before-m6"
+  clock data
+  clock +500 real
+  expect tree has "chat-comparing"
+  tap "chat-show-after"
+  clock data
+  clock +500 real
+  expect tree missing "chat-comparing"
+  tap "chat-undo-m6"
+  clock data
+  clock +1000 real
+  expect text "chat-changes-state-m6" == "Undone"
+  tap "chat-undo-m6"
+  clock data
+  clock +1000 real
+  expect text "chat-changes-state-m6" == "Saved to 1 file · +2 −2"
+  tap "chat-clear"
+  clock data
+  clock +1000 real
+  expect tree has "chat-empty"
+  // The answer is one timeline entry, however often it was undone. With the conversation gone, the entry still
+  // takes its change out of the code and puts it back.
+  tap "toggle-timeline"
+  clock data
+  expect state history.entries.length == 2
+  expect state history.entries.1.state == "applied"
+  tap "timeline-point-2"
+  expect text "timeline-state" == "Applied"
+  tap "timeline-revert"
+  clock data
+  clock +1000 real
+  expect text "timeline-state" == "Reverted"
+  expect text "timeline-revert" == "Reapply"
+  expect tree missing "timeline-revert-error"
+  tap "timeline-revert"
+  clock data
+  clock +1000 real
+  expect text "timeline-state" == "Applied"
+  expect state history.entries.length == 2
+  tap "toggle-timeline"
+  tap "toggle-native"
+  clock data
+  expect state chatOpen == false
+  expect tree has "native-drawer"
