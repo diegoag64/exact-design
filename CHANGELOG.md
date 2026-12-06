@@ -40,7 +40,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
-- Update the Exact SDK pin to `755b5e386`, the upstream sync in the `diegoag64/exact` fork. This revision uses Rust 1.100.1.
+- Update the Exact SDK pin to `2c054acfd`, the December 6 upstream sync in the `diegoag64/exact` fork.
 - Switching projects shows **Loading screens** while the project's previews load, then shows them together, as when the page opens. A project with no previews to load opens at once.
 - Apps are identified by their folder, read from Exact's local editing API, not by their address. An app that moves to another port keeps its workspace. When a different app answers at a project's address, the project's screens pause, editing is refused, and the running app can open in its own workspace. Work saved before identities were checked, or an address that cannot be verified, waits for you to confirm or start a new workspace before an app is tied to it.
 
