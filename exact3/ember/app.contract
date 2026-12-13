@@ -269,7 +269,10 @@ fn grouped(digits: string) -> string =
   range(ceil(digits.length / 3)).map(i => digitGroup(digits, digits.length - (ceil(digits.length / 3) - i - 1) * 3)).join(",")
 fn num(n: number) -> string = round(n) < 0 ? `-${grouped((-round(n)).toFixed(0))}` : grouped(round(n).toFixed(0))
 fn frac(part: number, whole: number) -> number = whole <= 0 ? 0 : max(0, min(1, part / whole))
-fn pct(part: number, whole: number) -> string = `${round(frac(part, whole) * 100)}%`
+// The original bars round to a whole percent. Share horizontal space by
+// weight, and scale vertical bars against their fixed track heights.
+fn percent(part: number, whole: number) -> number = round(frac(part, whole) * 100)
+fn barHeight(part: number, whole: number, track: number) -> number = track * percent(part, whole) / 100
 fn hourOf(ms: number, offset: number) -> number = floor(ms / 3600000 + offset / 60) - 24 * floor((ms / 3600000 + offset / 60) / 24)
 fn greeting(hour: number) -> string = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
 fn topOf(xs: number[]) -> number = match first(sortBy(xs, x => x, "desc")) { case some(x) => x, case none => 0 }
@@ -277,7 +280,9 @@ fn lowOf(xs: number[]) -> number = match first(sortBy(xs, x => x)) { case some(x
 fn mealTitle(id: string) -> string = id == "breakfast" ? "Breakfast" : id == "lunch" ? "Lunch" : id == "dinner" ? "Dinner" : "Snacks"
 fn mealIcon(id: string) -> string = id == "breakfast" ? "symbol:icon.sunrise" : id == "lunch" ? "symbol:icon.sun" : id == "dinner" ? "symbol:icon.moon" : "symbol:icon.cookie"
 fn mealTint(id: string) -> string = id == "breakfast" ? "amber" : id == "lunch" ? "ember" : id == "dinner" ? "iris" : "rose"
-fn foodIcon(kind: string) -> string = kind == "drink" ? "symbol:icon.drop" : `symbol:icon.${kind}`
+// Publish the theme alternatives explicitly. The web swatch path for a
+// computed string accepts hex colors only.
+fn soft(tint: string) -> string = tint == "amber" ? "amber-soft" : tint == "ember" ? "ember-soft" : tint == "fern" ? "fern-soft" : tint == "iris" ? "iris-soft" : tint == "sky" ? "sky-soft" : "rose-soft"
 fn foodTint(kind: string) -> string = kind == "coffee" || kind == "bread" || kind == "grains" || kind == "egg" ? "amber" : kind == "leaf" || kind == "avocado" ? "fern" : kind == "fish" || kind == "drink" ? "sky" : kind == "fruit" || kind == "carrot" || kind == "pizza" ? "ember" : kind == "cookie" || kind == "bowl" ? "rose" : "iris"
 fn workIcon(kind: string) -> string = kind == "run" ? "symbol:icon.run" : kind == "walk" ? "symbol:icon.walk" : kind == "strength" ? "symbol:icon.barbell" : kind == "cycle" ? "symbol:icon.bike" : kind == "yoga" ? "symbol:icon.yoga" : "symbol:icon.swim"
 fn workTint(kind: string) -> string = kind == "run" ? "ember" : kind == "walk" ? "fern" : kind == "strength" ? "iris" : kind == "cycle" ? "amber" : kind == "yoga" ? "rose" : "sky"
@@ -451,7 +456,7 @@ component App:
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" display="flex" flex-direction="column" background-color="page" color="ink" font-family="system-ui" testId="app":
       column flex=1 min-height=0 position="relative":
         for t in nav.tabs key=t.name:
-          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0:
+          column role="tabpanel" display=(nav.tab == t.name ? "flex" : "none") id=`panel-${t.name}` position="absolute" inset=0:
             for e in t.stack key=e.id:
               if e.name == "today" || e.name == "diary" || e.name == "activity" || e.name == "profile":
                 column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationBar="none" position="absolute" inset=0 background-color="page" background-image=(e.name == "today" ? "radial-gradient(110% 420px at 50% 0%, var(--ember-soft) 0%, transparent 100%)" : e.name == "diary" ? "radial-gradient(110% 420px at 50% 0%, var(--amber-soft) 0%, transparent 100%)" : e.name == "activity" ? "radial-gradient(110% 420px at 50% 0%, var(--fern-soft) 0%, transparent 100%)" : "radial-gradient(110% 420px at 50% 0%, var(--iris-soft) 0%, transparent 100%)"):
@@ -501,10 +506,10 @@ component App:
                             button commandfor="reset-demo" command="close":
                               text "Cancel"
                   if e.name == "today" || e.name == "diary":
-                    button buttonStyle="prominent-glass" press=openAdd("dinner", (e.name == "diary" ? diaryDay : today)) position="absolute" right=20 bottom=20 width=58 height=58 aria-label="Log food" testId=`fab-${e.name}`:
+                    button data-fab="true" appearance="none" press=openAdd("dinner", (e.name == "diary" ? diaryDay : today)) position="absolute" right=20 bottom=20 width=58 height=58 aria-label="Log food" testId=`fab-${e.name}`:
                       image "symbol:add"
               if e.name == "addFood":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` navigationDetent="large" position="absolute" inset=0 background-color="page":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" gap=16 padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
                       icon=mealIcon(meal),
@@ -549,7 +554,7 @@ component App:
                       add=add
                     )
               if e.name == "logWorkout":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` navigationDetent="large" position="absolute" inset=0 background-color="page":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
                       icon=workIcon(kind),
@@ -671,6 +676,52 @@ component Aurora:
       animation=(still ? "none" : "drift 16s ease-in-out infinite alternate")
       background-image=(kind == "fresh" ? "radial-gradient(55% 45% at 18% 18%, var(--aura-5) 0%, transparent 100%), radial-gradient(50% 50% at 86% 22%, var(--aura-6) 0%, transparent 100%), radial-gradient(70% 55% at 55% 100%, var(--aura-3) 0%, transparent 100%)" : kind == "dusk" ? "radial-gradient(55% 45% at 18% 18%, var(--aura-4) 0%, transparent 100%), radial-gradient(50% 50% at 86% 22%, var(--aura-2) 0%, transparent 100%), radial-gradient(70% 55% at 55% 100%, var(--aura-6) 0%, transparent 100%)" : kind == "dawn" ? "radial-gradient(55% 45% at 18% 18%, var(--aura-3) 0%, transparent 100%), radial-gradient(50% 50% at 86% 22%, var(--aura-1) 0%, transparent 100%), radial-gradient(70% 55% at 55% 100%, var(--aura-6) 0%, transparent 100%)" : kind == "bloom" ? "radial-gradient(55% 45% at 18% 18%, var(--aura-1) 0%, transparent 100%), radial-gradient(50% 50% at 86% 22%, var(--aura-2) 0%, transparent 100%), radial-gradient(70% 55% at 55% 100%, var(--aura-4) 0%, transparent 100%)" : "radial-gradient(55% 45% at 18% 18%, var(--aura-1) 0%, transparent 100%), radial-gradient(50% 50% at 86% 22%, var(--aura-2) 0%, transparent 100%), radial-gradient(70% 55% at 55% 100%, var(--aura-3) 0%, transparent 100%)")
 
+// Dynamic image sources on the web are URLs. Keep each Forma symbol
+// literal so the publisher can embed its tinted SVG in a repeated row.
+component MealGlyph:
+  props:
+    icon: string
+    size: string
+  view:
+    if icon == "symbol:icon.sunrise":
+      image "symbol:icon.sunrise" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.sun":
+      image "symbol:icon.sun" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.moon":
+      image "symbol:icon.moon" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.cookie":
+      image "symbol:icon.cookie" font-size=size aria-hidden=true
+
+component WorkoutGlyph:
+  props:
+    icon: string
+    size: string
+  view:
+    if icon == "symbol:icon.run":
+      image "symbol:icon.run" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.walk":
+      image "symbol:icon.walk" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.barbell":
+      image "symbol:icon.barbell" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.bike":
+      image "symbol:icon.bike" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.yoga":
+      image "symbol:icon.yoga" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.swim":
+      image "symbol:icon.swim" font-size=size aria-hidden=true
+
+component GoalGlyph:
+  props:
+    icon: string
+    size: string
+  view:
+    if icon == "symbol:icon.down":
+      image "symbol:icon.down" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.barbell":
+      image "symbol:icon.barbell" font-size=size aria-hidden=true
+    elif icon == "symbol:icon.target":
+      image "symbol:icon.target" font-size=size aria-hidden=true
+
 component Ring:
   props:
     size: number
@@ -684,30 +735,15 @@ component Ring:
   slot
   view:
     column position="relative" width=size height=size flex-shrink=0 align-items="center" justify-content="center":
-      svg position="absolute" left=0 top=0 width=size height=size viewBox=`0 0 ${size} ${size}` aria-hidden=true:
-        defs:
-          linearGradient id=gid x1="0%" y1="0%" x2="100%" y2="100%":
-            stop offset="0%" stop-color=from
-            stop offset="100%" stop-color=to
-        circle cx=(size / 2)
-          cy=(size / 2)
-          r=((size - width) / 2)
-          fill="none"
-          stroke=track
-          stroke-width=width
-        if fraction > 0:
-          circle cx=(size / 2)
-            cy=(size / 2)
-            r=((size - width) / 2)
-            fill="none"
-            stroke=`url(#${gid})`
-            stroke-width=width
-            stroke-linecap="round"
-            pathLength=100
-            stroke-dasharray="100 100"
-            stroke-dashoffset=(100 - min(1, fraction) * 100)
-            transform=`rotate(-90 ${size / 2} ${size / 2})`
-            animation=(still ? "none" : "ringIn 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) both")
+      ember-ring position="absolute" left=0 top=0 width=size height=size aria-hidden=true
+        diameter=size
+        thickness=width
+        progressValue=fraction
+        startColor=from
+        endColor=to
+        trackColor=track
+        ringName=gid
+        still=still
       column position="relative" align-items="center":
         children
 
@@ -774,19 +810,51 @@ component Bar:
         text label flex=1 font-size="0.9375rem" font-weight=600
         text num(value) class=Num font-size="0.9375rem"
         text `/ ${num(goal)} ${unit}` class=Caption
-      column height=10 border-radius=5 background-color=`${tint}-soft` overflow="hidden":
+      row height=10 border-radius=5 background-color=soft(tint) overflow="hidden" testId=`progress-${label}`:
         column height="100%"
-          width=pct(value, goal)
+          flex-basis=0 flex-grow=percent(value, goal)
           border-radius=5
           background-color=tint
           animation=(still ? "none" : "grow 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both")
+        column flex-basis=0 flex-grow=(100 - percent(value, goal)) aria-hidden=true
 
 component FoodTile:
   props:
     kind: string
   view:
-    column class=Tile width=42 height=42 border-radius=13 background-color=`${foodTint(kind)}-soft` color=foodTint(kind):
-      image foodIcon(kind) font-size="1.25rem" aria-hidden=true
+    column class=Tile width=42 height=42 border-radius=13 background-color=soft(foodTint(kind)) color=foodTint(kind):
+      if kind == "bowl":
+        image "symbol:icon.bowl" font-size="1.25rem" aria-hidden=true
+      elif kind == "avocado":
+        image "symbol:icon.avocado" font-size="1.25rem" aria-hidden=true
+      elif kind == "coffee":
+        image "symbol:icon.coffee" font-size="1.25rem" aria-hidden=true
+      elif kind == "grains":
+        image "symbol:icon.grains" font-size="1.25rem" aria-hidden=true
+      elif kind == "egg":
+        image "symbol:icon.egg" font-size="1.25rem" aria-hidden=true
+      elif kind == "fruit":
+        image "symbol:icon.fruit" font-size="1.25rem" aria-hidden=true
+      elif kind == "fish":
+        image "symbol:icon.fish" font-size="1.25rem" aria-hidden=true
+      elif kind == "leaf":
+        image "symbol:icon.leaf" font-size="1.25rem" aria-hidden=true
+      elif kind == "pot":
+        image "symbol:icon.pot" font-size="1.25rem" aria-hidden=true
+      elif kind == "soup":
+        image "symbol:icon.soup" font-size="1.25rem" aria-hidden=true
+      elif kind == "pizza":
+        image "symbol:icon.pizza" font-size="1.25rem" aria-hidden=true
+      elif kind == "burger":
+        image "symbol:icon.burger" font-size="1.25rem" aria-hidden=true
+      elif kind == "bread":
+        image "symbol:icon.bread" font-size="1.25rem" aria-hidden=true
+      elif kind == "drink":
+        image "symbol:icon.drop" font-size="1.25rem" aria-hidden=true
+      elif kind == "carrot":
+        image "symbol:icon.carrot" font-size="1.25rem" aria-hidden=true
+      elif kind == "cookie":
+        image "symbol:icon.cookie" font-size="1.25rem" aria-hidden=true
 
 component Columns:
   props:
@@ -820,19 +888,20 @@ component ColumnBars:
           column position="absolute"
             left=0
             right=0
-            bottom=pct(goal, scale)
+            bottom=barHeight(goal, scale, 132)
             border-top="1.5px dashed ink-3"
             aria-hidden=true
         for v, i in values key=i:
           column flex=1 height="100%" justify-content="flex-end" align-items="center" overflow="hidden":
             column width="100%"
               max-width=30
-              height=pct(v, scale)
+              height=barHeight(v, scale, 132)
               min-height=4
               border-radius=9
               background-color=(i == values.length - 1 ? tint : "card-2")
               background-image=(i == values.length - 1 ? (tint == "fern" ? "linear-gradient(180deg, var(--fern-2) 0%, var(--fern) 100%)" : "linear-gradient(180deg, var(--ember-2) 0%, var(--ember) 100%)") : "none")
-              animation=(still ? "none" : `lift 700ms ${i * 50}ms cubic-bezier(0.2, 0.8, 0.2, 1) both`)
+              data-stagger=(i * 50)
+              animation=(still ? "none" : "lift 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both")
       row gap=8:
         for l, i in labels key=i:
           text l flex=1
@@ -1077,8 +1146,8 @@ component Meals:
       Head(title="Meals", detail=`${meals.filter(m => m.count > 0).length} of 4 logged`)
       for m, i in meals key=m.id:
         row align-items="center" gap=14 padding-top=12 padding-bottom=12 border-top=(i == 0 ? "none" : "1px solid line"):
-          column class=Tile background-color=`${mealTint(m.id)}-soft` color=mealTint(m.id):
-            image mealIcon(m.id) font-size="1.25rem" aria-hidden=true
+          column class=Tile background-color=soft(mealTint(m.id)) color=mealTint(m.id):
+            MealGlyph(icon=mealIcon(m.id), size="1.25rem")
           column flex=1 min-width=0 gap=2:
             text m.title font-size="1rem" font-weight=650
             text (m.count == 0 ? "Nothing logged yet" : m.detail) class=Caption
@@ -1177,12 +1246,13 @@ component DaySummary:
             text num(max(0, b.profile.calories - d.kcal + d.burned)) class=Num
               font-size="1.375rem"
               color="ember-ink"
-        column height=12 border-radius=6 background-color="glass-edge" overflow="hidden":
+        row height=12 border-radius=6 background-color="glass-edge" overflow="hidden":
           column height="100%"
-            width=pct(d.kcal, b.profile.calories + d.burned)
+            flex-basis=0 flex-grow=percent(d.kcal, b.profile.calories + d.burned)
             border-radius=6
             background-image="linear-gradient(90deg, var(--amber) 0%, var(--ember) 60%, var(--rose) 100%)"
             animation=(still ? "none" : "grow 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both")
+          column flex-basis=0 flex-grow=(100 - percent(d.kcal, b.profile.calories + d.burned)) aria-hidden=true
         row gap=10:
           MacroTile(label="Protein", tint="rose", grams=d.protein, goal=b.profile.protein)
           MacroTile(label="Carbs", tint="amber", grams=d.carbs, goal=b.profile.carbs)
@@ -1207,8 +1277,9 @@ component MacroTile:
         column width=7 height=7 border-radius=4 background-color=tint
         text label class=Caption font-weight=600
       text `${grams} g` class=Num font-size="1.125rem"
-      column height=4 border-radius=2 background-color=`${tint}-soft` overflow="hidden":
-        column height="100%" border-radius=2 background-color=tint width=pct(grams, goal)
+      row height=4 border-radius=2 background-color=soft(tint) overflow="hidden":
+        column height="100%" border-radius=2 background-color=tint flex-basis=0 flex-grow=percent(grams, goal)
+        column flex-basis=0 flex-grow=(100 - percent(grams, goal)) aria-hidden=true
 
 component MealCard:
   props:
@@ -1219,8 +1290,8 @@ component MealCard:
   view:
     column class=Card padding=0 gap=0 overflow="hidden" testId=`meal-${m.id}`:
       row align-items="center" gap=12 padding="16px 16px 14px 18px":
-        column class=Tile background-color=`${mealTint(m.id)}-soft` color=mealTint(m.id):
-          image mealIcon(m.id) font-size="1.25rem" aria-hidden=true
+        column class=Tile background-color=soft(mealTint(m.id)) color=mealTint(m.id):
+          MealGlyph(icon=mealIcon(m.id), size="1.25rem")
         column flex=1 min-width=0 gap=2:
           text m.title role="heading" aria-level=2 font-size="1.0625rem" font-weight=700
           text (m.entries.length == 0 ? "Nothing logged yet" : `${m.entries.length} ${m.entries.length == 1 ? "item" : "items"} · ${num(m.kcal)} kcal`) class=Caption
@@ -1259,19 +1330,15 @@ component ActivityView:
         button press=openLog class=GlassChip color="ink" testId="log-workout":
           image "symbol:icon.plus" color="fern" aria-hidden=true
           text "Workout"
-      if cols == 1:
-        Steps(b=b, wide=false, still=still)
-        Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
-        StepWeek(b=b, still=still)
-        Workouts(items=b.workouts, openLog=openLog)
-      else:
-        Steps(b=b, wide=true, still=still)
-        row gap=18 align-items="flex-start":
-          column flex=1 min-width=0 gap=18:
-            Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
-            StepWeek(b=b, still=still)
-          column flex=1 min-width=0 gap=18:
-            Workouts(items=b.workouts, openLog=openLog)
+      // Keep one Hourly call across breakpoints. The web publisher loses
+      // keyed row values in the shared component emitted for two call sites.
+      Steps(b=b, wide=(cols != 1), still=still)
+      column flex-direction=(cols == 1 ? "column" : "row") gap=18 align-items=(cols == 1 ? "stretch" : "flex-start"):
+        column flex=(cols == 1 ? "0 0 auto" : "1 1 0%") min-width=0 gap=18:
+          Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
+          StepWeek(b=b, still=still)
+        column flex=(cols == 1 ? "0 0 auto" : "1 1 0%") min-width=0 gap=18:
+          Workouts(items=b.workouts, openLog=openLog)
 
 component Steps:
   props:
@@ -1341,7 +1408,7 @@ component Tilestat:
   view:
     column flex=1 min-width=0 gap=10 padding=14 border-radius=20 background-color="glass-strong":
       row align-items="center" gap=8:
-        column class=Tile width=28 height=28 border-radius=9 background-color=`${tint}-soft` color=tint:
+        column class=Tile width=28 height=28 border-radius=9 background-color=soft(tint) color=tint:
           image icon font-size="0.875rem" aria-hidden=true
         text label class=Caption font-weight=600
       row align-items="baseline" gap=4:
@@ -1359,11 +1426,12 @@ component Hourly:
       row height=120 align-items="flex-end" gap=3 overflow="hidden":
         for v, i in bars key=i:
           column flex=1
-            height=pct(v, top)
+            height=barHeight(v, top, 120)
             min-height=4
             border-radius=4
             background-color=(v > 0 ? "fern" : "card-2")
-            animation=(still ? "none" : `lift 600ms ${i * 20}ms cubic-bezier(0.2, 0.8, 0.2, 1) both`)
+            data-stagger=(i * 20)
+            animation=(still ? "none" : "lift 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both")
       row:
         for l in ["12 AM", "6 AM", "12 PM", "6 PM"] key=l:
           text l flex=1 font-size="0.6875rem" color="ink-2"
@@ -1402,8 +1470,8 @@ component Workouts:
         )
       for x, i in items key=x.id:
         row align-items="center" gap=14 padding-top=12 padding-bottom=12 border-top=(i == 0 ? "none" : "1px solid line") testId=`workout-${x.id}`:
-          column class=Tile background-color=`${workTint(x.kind)}-soft` color=workTint(x.kind):
-            image workIcon(x.kind) font-size="1.3125rem" aria-hidden=true
+          column class=Tile background-color=soft(workTint(x.kind)) color=workTint(x.kind):
+            WorkoutGlyph(icon=workIcon(x.kind), size="1.3125rem")
           column flex=1 min-width=0 gap=2:
             text x.title font-size="1rem" font-weight=650
             text x.when class=Caption
@@ -1437,7 +1505,7 @@ component ProfileView:
                     letter-spacing="-0.5px"
                     testId="profile-name"
                   row class=Chip align-self="flex-start" background-color="glass-strong" color="ember":
-                    image goalIcon(b.profile.goal) aria-hidden=true
+                    GoalGlyph(icon=goalIcon(b.profile.goal), size="0.8125rem")
                     text goalTitle(b.profile.goal) color="ink"
               row flex-wrap="wrap" row-gap=16 gap=12:
                 Stat(
@@ -1518,7 +1586,7 @@ component Target:
     first: bool
   view:
     row align-items="center" gap=14 padding-top=12 padding-bottom=12 border-top=(first ? "none" : "1px solid line"):
-      column class=Tile width=34 height=34 border-radius=11 background-color=`${tint}-soft` color=tint:
+      column class=Tile width=34 height=34 border-radius=11 background-color=soft(tint) color=tint:
         image icon font-size="1.0625rem" aria-hidden=true
       text label flex=1 font-size="1rem" font-weight=600
       text value class=Num font-size="1rem" color="ink-2" testId=`target-${label}`
@@ -1571,7 +1639,7 @@ component Stems:
             border="3px solid iris"
             background-color=(i == weights.length - 1 ? "iris" : "card")
           column width=3
-            height=pct(x.kg - low + (top - low) * 0.25 + 0.2, (top - low) * 1.25 + 0.2)
+            height=barHeight(x.kg - low + (top - low) * 0.25 + 0.2, (top - low) * 1.25 + 0.2, 130)
             min-height=4
             border-radius=2
             background-image="linear-gradient(180deg, var(--iris) 0%, var(--iris-soft) 100%)"
@@ -1586,8 +1654,9 @@ component SheetTitle:
   slot
   view:
     row width="100%" max-width="40rem" box-sizing="border-box" margin-left="auto" margin-right="auto" align-items="center" gap=14:
-      column class=Tile width=46 height=46 border-radius=15 background-color=`${tint}-soft` color=tint:
-        image icon font-size="1.375rem" aria-hidden=true
+      column class=Tile width=46 height=46 border-radius=15 background-color=soft(tint) color=tint:
+        MealGlyph(icon=icon, size="1.375rem")
+        WorkoutGlyph(icon=icon, size="1.375rem")
       column flex=1 min-width=0 gap=2:
         text title role="heading"
           aria-level=1
@@ -1617,7 +1686,7 @@ component AddFood:
         for m in ["breakfast", "lunch", "dinner", "snacks"] key=m:
           button role="radio" aria-checked=(meal == m) press=chooseMeal(m) appearance="none" flex=1 min-width=0 display="flex" align-items="center" justify-content="center" gap=6 height=40 padding="0 6px" border-width=0 border-radius=14 background-color=(meal == m ? "card" : "transparent") box-shadow=(meal == m ? "0 1px 2px glass-shade, 0 6px 16px -8px glass-shade" : "none") color=(meal == m ? mealTint(m) : "ink-3") testId=`meal-pick-${m}`:
             if meal == m:
-              image mealIcon(m) font-size="0.875rem" aria-hidden=true
+              MealGlyph(icon=mealIcon(m), size="0.875rem")
             text mealTitle(m) font-size="0.8125rem"
               font-weight=650
               color=(meal == m ? "ink" : "ink-2")
@@ -1667,8 +1736,8 @@ component LogWorkout:
         row flex-wrap="wrap" gap=10 role="radiogroup" aria-label="Workout type":
           for k in ["run", "walk", "cycle", "strength", "yoga", "swim"] key=k:
             button press=chooseKind(k) role="radio" aria-checked=(kind == k) appearance="none" flex="1 1 30%" min-width=96 display="flex" flex-direction="column" align-items="center" gap=8 padding="16px 8px" border-radius=20 border=(kind == k ? "2px solid ember" : "2px solid line") background-color=(kind == k ? "ember-soft" : "card") color="ink" testId=`kind-${k}`:
-              column class=Tile width=40 height=40 border-radius=13 background-color=`${workTint(k)}-soft` color=workTint(k):
-                image workIcon(k) font-size="1.25rem" aria-hidden=true
+              column class=Tile width=40 height=40 border-radius=13 background-color=soft(workTint(k)) color=workTint(k):
+                WorkoutGlyph(icon=workIcon(k), size="1.25rem")
               text workTitle(k) font-size="0.875rem" font-weight=650
       column class=Card gap=18 align-items="center" padding=24:
         text "DURATION" class=Eyebrow
@@ -1747,7 +1816,7 @@ component Feature:
     first: bool
   view:
     row align-items="center" gap=14 padding-top=14 padding-bottom=14 border-top=(first ? "none" : "1px solid glass-edge"):
-      column class=Tile width=40 height=40 border-radius=13 background-color=`${tint}-soft` color=tint:
+      column class=Tile width=40 height=40 border-radius=13 background-color=soft(tint) color=tint:
         image icon font-size="1.1875rem" aria-hidden=true
       column flex=1 min-width=0 gap=2:
         text title font-size="1rem" font-weight=650
@@ -1788,7 +1857,7 @@ component GoalStep:
         for g in ["lose", "maintain", "gain"] key=g:
           button press=chooseGoal(g) role="radio" aria-checked=(goal == g) appearance="none" class=Glass display="flex" align-items="center" gap=16 padding=18 border-radius=24 border=(goal == g ? "2px solid ember" : "2px solid glass-edge") background-color=(goal == g ? "glass-strong" : "glass") color="ink" text-align="left" testId=`goal-${g}`:
             column class=Tile width=48 height=48 border-radius=16 background-color=(goal == g ? "ember" : "ember-soft") color=(goal == g ? "on-accent" : "ember"):
-              image goalIcon(g) font-size="1.375rem" aria-hidden=true
+              GoalGlyph(icon=goalIcon(g), size="1.375rem")
             column flex=1 min-width=0 gap=3:
               text goalTitle(g) font-size="1.0625rem" font-weight=700
               text (g == "lose" ? "A gentle deficit, about 0.5 kg a week." : g == "gain" ? "A small surplus with plenty of protein." : "Eat to your energy and feel good.") class=Caption
@@ -1971,6 +2040,9 @@ component EmptyState:
     message: string
   view:
     column align-items="center" gap=8 padding=22:
-      image (symbol == "symbol:search" ? "symbol:icon.search" : "symbol:icon.bolt") font-size=32 color="ink-2"
+      if symbol == "symbol:search":
+        image "symbol:icon.search" font-size=32 color="ink-2"
+      else:
+        image "symbol:icon.bolt" font-size=32 color="ink-2"
       text title font-weight=700
       text message class=Caption text-align="center"

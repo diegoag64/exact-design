@@ -23,6 +23,7 @@
     "setup:exact3": "bun exact3/setup.ts",
     "dev:exact3": "bun exact3/run.ts",
     "build:exact3": "bun exact3/run.ts --build",
+    "publish:exact3:ember": "bun exact3/run.ts --publish-ember",
     "check:exact3": "bun exact3/run.ts --check-web",
     "test:exact3": "bun exact3/run.ts --test",
     "compare:exact3": "node exact3/compare.mjs"

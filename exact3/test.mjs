@@ -1,6 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { publishedData, sharedJournal } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -8,6 +11,9 @@ const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
 });
 const [studio, ember, helper, fixture, unconnected] = process.argv.slice(2);
+let site = process.env.EMBER_SITE;
+let temp;
+const matches = (name) => !process.env.CASE || new RegExp(process.env.CASE).test(name);
 let failures = 0,
   passed = 0;
 const readState = (path) => path.split('.').reduce((o, k) => o?.[k.trim()], window.exact.read());
@@ -23,6 +29,8 @@ async function run(origin, body) {
     timezoneId: JSON.parse(config('time-zone') || '"UTC"'),
     reducedMotion: config('prefer') ? 'reduce' : 'no-preference',
   });
+  const published = origin === publishedOrigin;
+  if (published) await mountPublication(page, await publication());
   const errors = [];
   const simulated =
     lines.some((s) => /^clock \+\d+$/.test(s)) &&
@@ -36,12 +44,14 @@ async function run(origin, body) {
   page.setDefaultTimeout(6000);
   const lookup = (id) => page.getByTestId(id).first();
   const settle = async () => {
-    await page.waitForFunction(() => window.exact?.idle());
+    // Published pages have no comparison host idle hook. Synchronize
+    // assertions on their DOM results after the next paint.
+    if (!published) await page.waitForFunction(() => window.exact?.idle());
     if (!simulated)
       await page.evaluate(
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
       );
-    await page.waitForFunction(() => window.exact?.idle());
+    if (!published) await page.waitForFunction(() => window.exact?.idle());
   };
   let step = '';
   try {
@@ -98,11 +108,19 @@ async function run(origin, body) {
       } else if (line.startsWith('type ')) {
         const [, key, text] = line.match(/^type "[^"]+" (key )?(".*")$/);
         if (key) await el.press(JSON.parse(text));
+        else if (id === 'app' && published)
+          await page.evaluate((url) => window.navigation.navigate(url).finished.then(() => true), JSON.parse(text));
         else if (id === 'app') await page.evaluate((url) => window.exact.navigate(url), JSON.parse(text));
         else if (await el.evaluate((e) => e.tagName === 'SELECT')) await el.selectOption(JSON.parse(text));
         else await el.fill(JSON.parse(text));
       } else if (line.startsWith('expect state ')) {
         const [, path, op, rhs] = line.match(/state (.*?) (==|>=|!=) (.*)/);
+        if (published && path === 'nav.tab' && op === '==') {
+          const selected = '[role=tab][aria-selected=true][aria-controls="panel-' + JSON.parse(rhs) + '"]';
+          await page.locator(selected).waitFor();
+          assert.deepEqual(errors, []);
+          continue;
+        }
         const actual = await page.evaluate(readState, path);
         const expected = rhs.startsWith('state ')
           ? await page.evaluate(readState, rhs.slice(6))
@@ -110,6 +128,14 @@ async function run(origin, body) {
         if (op === '>=') assert.ok(actual >= expected);
         else if (op === '!=') assert.notDeepEqual(actual, expected);
         else assert.deepEqual(actual, expected);
+      } else if (published && line.startsWith('expect text ')) {
+        const value = JSON.parse(line.slice(line.indexOf(' == ') + 4));
+        await page.waitForFunction(([id, value]) => {
+          const node = document.querySelector('[data-testid="' + id + '"]');
+          return node?.textContent === value;
+        }, [id, value]);
+      } else if (published && line.startsWith('expect tree ')) {
+        await el.waitFor({ state: line.startsWith('expect tree has') ? 'attached' : 'detached' });
       } else if (line.startsWith('expect text '))
         assert.equal(
           await el.evaluate((e) => (e.matches('input,textarea,select') ? e.value : e.textContent)),
@@ -221,28 +247,44 @@ async function projectTabs() {
     await context.close();
   }
 }
+async function publication() {
+  if (!site) {
+    temp = await mkdtemp(resolve(tmpdir(), 'ember-release-'));
+    site = resolve(temp, 'site');
+    execFileSync(resolve('.exact/exact3-target/debug/exact'), [
+      '--static-web', 'build', resolve('exact3/ember'), '--out', site,
+    ], { stdio: 'inherit' });
+  }
+  return site;
+}
 try {
-  if (!process.env.CASE || new RegExp(process.env.CASE).test('ember data publication')) {
+  if (matches('published Ember graphics')) {
+    await checkGraphics(browser, await publication());
+    console.log('PASS published Ember live rings, hourly bars and responsive tabs');
+    passed++;
+  }
+  if (matches('ember data publication')) {
     await publishedData(browser);
     console.log('PASS Ember data on the official Exact3 web publisher');
     passed++;
   }
-  if (!process.env.CASE || new RegExp(process.env.CASE).test('ember shared journal')) {
+  if (matches('ember shared journal')) {
     await sharedJournal(browser, ember);
     console.log('PASS Ember v1 journal, simultaneous appends and reloads');
     passed++;
   }
-  if (!process.env.CASE || new RegExp(process.env.CASE).test('connection')) {
+  if (matches('connection')) {
     await connection();
     console.log('PASS Studio connection, Ember source selection and shared water log');
     passed++;
   }
-  if (!process.env.CASE || new RegExp(process.env.CASE).test('tabs')) {
+  if (matches('tabs')) {
     await projectTabs();
     console.log('PASS independent edits across two Studio tabs, reload and project switch');
     passed++;
   }
   for (const [name, origin] of [
+    ['published', publishedOrigin],
     ['ember', ember],
     ['studio', studio],
   ]) {
@@ -260,7 +302,8 @@ try {
       .replaceAll('http://127.0.0.1:5176', fixture);
     for (const test of suite.split(/^test "/m).slice(1)) {
       const [title, ...body] = test.split('"\n');
-      if (process.env.CASE && !new RegExp(process.env.CASE).test(name + ' ' + title)) continue;
+      if (!matches(name + ' ' + title)) continue;
+
       try {
         await run(origin, body.join('"\n'));
         console.log('PASS', name, title);
@@ -273,6 +316,7 @@ try {
   }
 } finally {
   await browser.close();
+  if (temp) await rm(temp, { recursive: true, force: true });
 }
 console.log({ passed, failures });
 if (failures || !passed) process.exitCode = 1;

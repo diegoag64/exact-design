@@ -24,5 +24,13 @@
     "store": {
       "ios": "0"
     }
-  }
+  },
+  "modules": [
+    "ember-ring"
+  ],
+  "data": [
+    "stagger",
+    "fab",
+    "sheet"
+  ]
 }

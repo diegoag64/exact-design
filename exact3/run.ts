@@ -15,6 +15,15 @@ if (!existsSync(resolve(bin, 'design-presenter')) || !existsSync(resolve(bin, 'c
   throw Error('Run bun run setup:exact3 before starting Exact3.');
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(root, '.exact/exact3-target/ts-tools');
+if (process.argv.includes('--publish-ember')) {
+  const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
+  const result = Bun.spawnSync(
+    [resolve(bin, 'exact'), '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
+    { stdout: 'inherit', stderr: 'inherit' },
+  );
+  if (result.success) console.log('Published Ember at ' + site);
+  process.exit(result.exitCode);
+}
 // Keep both diagnostics visible even when the first app fails publication.
 if (process.argv.includes('--check-web')) {
   let failed = false;
@@ -125,6 +134,8 @@ async function build(name: string) {
   }
 
   const manifest = await Bun.file(dir + '/app.json').json();
+  let css = await Bun.file(resolve(import.meta.dir, 'base.css')).text();
+  if (name === 'ember') css += await Bun.file(resolve(dir, 'modules/web/ember.css')).text();
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>' +
     manifest.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
@@ -184,7 +195,7 @@ async function build(name: string) {
       Bun.write(resolve(out, 'main.js'), bundle),
       Bun.write(resolve(out, 'contract.json'), data),
       Bun.write(resolve(out, 'index.html'), html),
-      copyFile(resolve(import.meta.dir, 'base.css'), resolve(out, 'base.css')),
+      Bun.write(resolve(out, 'base.css'), css),
       copyFile(plan, resolve(out, 'app.plan')),
       copyFile(plan + '.map.json', resolve(out, 'app.plan.map.json')),
     ]);
@@ -211,7 +222,7 @@ async function build(name: string) {
       });
     if (path === '/contract.json')
       return new Response(data, { headers: { 'content-type': 'application/json' } });
-    if (path === '/base.css') return new Response(Bun.file(resolve(import.meta.dir, 'base.css')));
+    if (path === '/base.css') return new Response(css, { headers: { 'content-type': 'text/css' } });
     if (path === '/main.js') return new Response(bundle);
     if (path === '/routes.json') return Response.json({ routes });
     if (path === '/manifest.json') return Response.json(manifest);

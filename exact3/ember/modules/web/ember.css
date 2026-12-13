@@ -1,0 +1,147 @@
+/* Forma colors used by the web module, outside the Contract style compiler. */
+:root {
+  --AccentColor: light-dark(#e8461f, #e5461d);
+  --glass-edge: light-dark(#ffffffe6, #ffffff24);
+  --ember: light-dark(#e8461f, #ff6a45);
+  --ember-2: light-dark(#ff9a3c, #ffab55);
+  --ember-soft: light-dark(#ffe9e1, #2e140c);
+  --rose: light-dark(#e23a74, #ff5c93);
+  --amber: light-dark(#e99a0c, #ffbe3d);
+  --amber-soft: light-dark(#fdf1d8, #2e2209);
+  --fern: light-dark(#4f9e17, #a3e84a);
+  --fern-2: light-dark(#16b38a, #3fe0b0);
+  --fern-soft: light-dark(#e7f5dc, #16240c);
+}
+body {
+  overflow: hidden;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-weight: 500;
+}
+svg:not(ember-ring > svg) {
+  width: 1.2em;
+  height: 1.2em;
+  flex-shrink: 0;
+}
+[data-stagger] {
+  animation-delay: attr(data-stagger ms, 0ms) !important;
+}
+[data-fab] {
+  background: color-mix(in srgb, var(--AccentColor) 85%, transparent) !important;
+  color: black !important;
+  border: 1px solid transparent !important;
+  box-sizing: border-box !important;
+  border-radius: 50%;
+  gap: 0;
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 5%),
+    inset 0 0 1px #fffc;
+}
+[data-fab]:active {
+  background-image: linear-gradient(#fff3, #fff3) !important;
+}
+[role='tablist'] {
+  box-sizing: border-box;
+  background: light-dark(white, black);
+  border-top: 1px solid #80808035;
+  flex-shrink: 0;
+}
+[role='tab'] {
+  flex-direction: column;
+  height: 56px;
+  gap: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: light-dark(#3c3c4399, #ebebf599);
+}
+[role='tab'] :is([data-kind='image'], svg) {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 2px;
+}
+[role='tab'][aria-selected='true'] {
+  color: var(--AccentColor);
+}
+@media (min-width: 900px) {
+  main:has(> [role='tablist']) {
+    flex-direction: row-reverse !important;
+  }
+  [role='tablist'] {
+    flex-direction: column !important;
+    flex: 0 0 240px;
+    padding: 12px 10px;
+    gap: 2px;
+    background: light-dark(#f2f2f7, #1c1c1e);
+    border: 0;
+    border-right: 1px solid #80808035;
+  }
+  [role='tablist'] [role='tab'] {
+    flex: 0 0 auto !important;
+    flex-direction: row;
+    justify-content: start;
+    padding: 6px 10px;
+    height: 36px;
+    font-size: 16px;
+    border-radius: 12px;
+  }
+  [role='tab'] :is([data-kind='image'], svg) {
+    width: 18px;
+    height: 18px;
+    margin: 0 10px 0 0;
+  }
+  [role='tab'][aria-selected='true'] {
+    color: light-dark(black, white);
+    background: light-dark(#7676801f, #7676803d);
+  }
+}
+main:has(> [role='tablist']) button:not([role='tab']) {
+  box-sizing: content-box;
+}
+[data-fab] :is([data-kind='image'], svg) {
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+}
+/* The inert background remains visible through the sheet's scrim. */
+[role='tabpanel']:has([data-sheet]) > [data-route-pane][inert] {
+  visibility: visible !important;
+}
+main:has(> [role='tablist']) [data-sheet] {
+  position: fixed !important;
+  inset: 12px 0 0 !important;
+  border-radius: 14px 14px 0 0;
+  overflow: hidden;
+  box-shadow: 0 0 0 100vmax #0003;
+}
+main:has(> [role='tablist']) input::placeholder {
+  color: light-dark(#3c3c434d, #ebebf54d);
+}
+@media (min-width: 900px) {
+  main:has(> [role='tablist']) [data-sheet] {
+    inset: 0 !important;
+    width: 560px;
+    height: min(720px, calc(100% - 48px));
+    margin: auto;
+    border-radius: 36px;
+  }
+}
+main:has(> [role='tablist']) button[style*='appearance: none'] {
+  font-weight: inherit;
+}
+main:has(> [role='tablist']) [data-sheet] {
+  color: CanvasText;
+}

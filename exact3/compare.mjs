@@ -1,5 +1,6 @@
 // Read-only comparison with already-running reference apps. Each capture uses
 // fresh storage, the same clock, reduced motion and a 1x device scale.
+import { mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -10,7 +11,8 @@ const { chromium } = await import(resolve(sdk, 'node_modules/playwright-core/ind
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
 });
-const out = resolve('.exact/exact3-visuals');
+const site = process.env.EMBER_SITE;
+const out = resolve('.exact/exact3-visuals', site ? 'published' : '');
 const pairs = [
   ['studio', '/', 'zoom', 1440, 900, 'light'],
   ['today', '/', 'water-more', 1440, 900, 'light'],
@@ -21,6 +23,11 @@ const pairs = [
   ['profile', '/profile', 'profile-name', 390, 844, 'light'],
   ['welcome', '/welcome', 'get-started', 390, 844, 'light'],
   ['goal', '/onboarding', 'ob-name', 390, 844, 'light'],
+  ['tablet', '/', 'water-more', 834, 1112, 'light'],
+  ['activity-phone', '/activity', 'activity-steps', 390, 844, 'light'],
+  ['workout', '/activity/log', 'save-workout', 390, 844, 'dark'],
+  ['body', '/onboarding/body', 'ob-weight', 390, 844, 'light'],
+  ['plan', '/onboarding/plan', 'plan-kcal', 390, 844, 'light'],
   ['food', '/diary/add', 'food-search', 390, 844, 'light'],
 ];
 async function compare(images) {
@@ -50,6 +57,7 @@ async function compare(images) {
 try {
   await mkdir(out, { recursive: true });
   for (const [name, route, id, width, height, colorScheme] of pairs) {
+    if (site && name === 'studio') continue;
     if (process.env.CASE && !new RegExp(process.env.CASE).test(name)) continue;
     const page = await browser.newPage({
       viewport: { width, height },
@@ -65,7 +73,9 @@ try {
         ['exact3', Number(process.env.DESIGN_PORT ?? 5273)],
       ]) {
         const port = name === 'studio' ? base : base + 1;
-        await page.goto('http://127.0.0.1:' + port + route);
+        const published = site && label === 'exact3';
+        if (published) await mountPublication(page, site);
+        await page.goto((published ? publishedOrigin : 'http://127.0.0.1:' + port) + route);
         await page.getByTestId(id).first().waitFor({ timeout: 15000 });
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(600);

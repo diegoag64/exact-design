@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
+
 - An opt-in [Exact3 web studio and Ember demo](docs/development.md#exact3-web-migration) with separate local workspaces and a shared launcher. The original studio and demo commands are unchanged.
 
 - **Chat**. Ask for a change in words, from the selected element to a new theme for the whole app, and watch every screen update. Codex or Claude makes the change on your own sign-in, and each answer can be undone, redone or compared with the app without it. Every answer is one entry in the timeline, marked Applied or Reverted, and **Revert** there takes it back even after a new chat or a restart of `bun run dev`; undoing and redoing change that entry's state and never add entries. The number beside the send button is the tokens the conversation has used, with an estimated price for Claude. Open it with the speech bubble in the bottom toolbar, or press C.

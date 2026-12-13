@@ -12,7 +12,7 @@ const units =
   /^(?:width|height|min-width|max-width|min-height|max-height|gap|row-gap|column-gap|inset|left|right|top|bottom|margin.*|padding.*|border.*(?:radius|width)|font-size|letter-spacing|flex-basis)$/;
 const tags = { row: 'div', column: 'div', scroll: 'div', text: 'span', image: 'span', link: 'a' };
 const svg = 'http://www.w3.org/2000/svg';
-export function presenter(app, draw, hatch) {
+export function presenter(app, draw, hatch, views = {}) {
   const root = document.getElementById('exact-root');
   const sheet = document.createElement('style');
   document.head.append(sheet);
@@ -320,6 +320,7 @@ export function presenter(app, draw, hatch) {
           }
           objects.get(el).keys = keys;
           patch(el, a, props, text, vector);
+          if (Object.hasOwn(views, a)) views[a](el, props);
           if (el !== cursor) {
             if (el.parentNode === parent && parent.moveBefore) parent.moveBefore(el, cursor);
             else parent.insertBefore(el, cursor);

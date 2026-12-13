@@ -1,3 +1,4 @@
+import { renderRing } from './ember/modules/web/ring.js';
 import { session } from './session';
 import { presenter } from './dom';
 import * as sources from './ember/app';
@@ -36,7 +37,8 @@ const journal = {
     return navigator.locks ? navigator.locks.request('ember-board', run) : run();
   },
 };
-session(app, 'App', (source, args) => sources[source](...args), presenter(app), journal);
+const present = presenter(app, undefined, undefined, { 'ember-ring': renderRing });
+session(app, 'App', (source, args) => sources[source](...args), present, journal);
 if (!compare)
   setInterval(async () => {
     const reply = await fetch('/__dev/digest').catch(() => null);
