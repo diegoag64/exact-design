@@ -111,23 +111,15 @@ async function compile(name: string, dir: string, stage = false) {
 async function build(name: string) {
   const dir = resolve(import.meta.dir, name);
   const { app, map, ir, after, plan } = await compile(name, dir);
-  async function bundleJS() {
+  async function bundleJS(entry = name) {
     const bundle = await Bun.build({
-      entrypoints: [resolve(import.meta.dir, name + '.js')],
+      entrypoints: [resolve(import.meta.dir, entry + '.js')],
       target: 'browser',
-      plugins: [
-        {
-          name: 'studio-transport',
-          setup(builder) {
-            builder.onLoad({ filter: /\/studio\/app\.ts$/ }, async ({ path }) => ({
-              loader: 'ts',
-              contents:
-                "import { request as fetch } from '../exact3/transport.js';\n" +
-                (await Bun.file(path).text()).replace('http://127.0.0.1:5175', 'http://127.0.0.1:' + helper),
-            }));
-          },
-        },
-      ],
+      external: ['/studio-data.js'],
+      define: {
+        STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
+        STUDIO_SOURCES: JSON.stringify(app.sources),
+      },
     });
     if (!bundle.success) throw new AggregateError(bundle.logs);
     return bundle.outputs[0];
@@ -181,11 +173,19 @@ async function build(name: string) {
   }
   const origin = 'http://127.0.0.1:' + (name === 'studio' ? port : port + 1);
   const bundle = await bundleJS();
+  const files = testing && name === 'studio'
+    ? await (await import('./tests/studio-site')).studioSite(dir, bin + '/exact')
+    : new Map<string, Blob>();
+  if (name === 'studio') {
+    files.set('/studio-data.js', await bundleJS('studio-data'));
+    files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));
+  }
   if (name === 'ember')
     builds.set(origin, { dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold });
   if (buildOnly) {
     const out = resolve(root, '.exact/exact3-web', name);
     await mkdir(out, { recursive: true });
+    for (const [path, file] of files) await Bun.write(out + path, file);
     for (const file of assets) {
       const target = resolve(out, 'assets', file);
       await mkdir(resolve(target, '..'), { recursive: true });
@@ -203,6 +203,7 @@ async function build(name: string) {
   return async function serve(req: Request) {
     const path = new URL(req.url).pathname;
     if (new URL(req.url).origin !== origin) return new Response('Forbidden', { status: 403 });
+    if (files.has(path)) return new Response(files.get(path));
     const saved =
       name === 'ember' && path.match(/^\/\.exact\/gen\/([a-f0-9]{32})\/(index\.html|contract\.json)$/);
     if (saved && previous.has(saved[1])) {

@@ -15,16 +15,26 @@ bun run dev:exact3
 
 Open [Studio with Ember](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) or [Ember alone](http://127.0.0.1:5274/). The helper listens on 5275. Set `DESIGN_PORT` to change the first of the three consecutive loopback ports. Workspace data is stored in the browser under this origin. Existing workspaces on 5173 stay separate.
 
-[Setup](../exact3/setup.ts) checks the pinned Exact3 revision in `$EXACT3` or a sibling `../exact3` checkout. Without either it clones into `.exact/exact3-sdk`. It builds the compiler, syntax adapter and native TypeScript driver into `.exact/exact3-target`. Rerun setup when upgrading from the first comparison build. The driver uses the platform packages for esbuild 0.28.2 and TypeScript 7.0.2. Set `EXACT_TS_TOOLS_DIR` only if you already have a matching driver and tools. Also rerun setup after editing [the Rust adapter](../exact3/presenter.rs).
+[Setup](../exact3/setup.ts) checks the pinned Exact3 revision in `$EXACT3` or a sibling `../exact3` checkout. Without either it clones into `.exact/exact3-sdk`. It builds the compiler, syntax adapter and native TypeScript driver into `.exact/exact3-target`. Rerun setup after pulling the Studio data migration so the presenter includes source parameters and resource conditions. The driver uses the platform packages for esbuild 0.28.2 and TypeScript 7.0.2. Set `EXACT_TS_TOOLS_DIR` only if you already have a matching driver and tools. Also rerun setup after editing [the Rust adapter](../exact3/presenter.rs).
 
 - Edit the Slate contracts and Forma themes under [exact3/studio](../exact3/studio/app.contract) and [exact3/ember](../exact3/ember/app.contract). **Apply writes to this Ember copy.** The launcher rebuilds changed contracts, themes and Ember's `app.ts`. Reload Studio to see its changes. Restart the launcher after editing host code.
-- The browser host shares the existing [Studio model and data sources](../studio/app.ts), [browser controls](../studio/modules/web/index.js) and icon assets. Ember owns its [Exact3 data sources](../exact3/ember/app.ts). It uses Exact3 compiler maps to associate rendered instances with source. Drafts are checked against file digests and the full staged batch is compiled before Apply.
+- The browser host shares the existing [Studio workspace service](../studio/studio-service.ts), [browser controls](../studio/modules/web/index.js) and icon assets. Ember owns its [Exact3 data sources](../exact3/ember/app.ts). It uses Exact3 compiler maps to associate rendered instances with source. Drafts are checked against file digests and the full staged batch is compiled before Apply.
 - `bun run build:exact3` compiles the plans and source maps and writes browser build artifacts to `.exact/exact3-web`. Use the launcher for routes, assets, live inspection and the helper.
 - `bun run check:exact3` runs the SDK's `exact check web` in both apps and exits nonzero if either fails. Use this to track readiness for the official publisher separately from the project host. The first failures can mask later ones. Identical diagnostics are grouped by message with distinct source locations.
 - `bun run test:exact3` checks Apply and theme proposals on a scratch app, then runs the existing Studio and Ember scenario files in isolated browser contexts on ports 5373–5375 and temporary fixture ports. Use `CASE='ember|onboarding'` to filter by app or title. Native, Expo and chat scenarios use local fixtures. Run `CASE='^ember|^connection' bun run test:exact3` for the Ember and connection checks. These include [a small data-only screen](../exact3/tests/ember-data.contract) built by the official web publisher and a two-tab test on the comparison host.
 - With both versions already running, `bun run compare:exact3` takes matched screenshots of Studio and Ember in fresh browser contexts. Review the PNG pairs under `.exact/exact3-visuals`. The reported percentage counts pixels where any RGB channel differs by more than eight levels. Use `CASE=diary` to compare one screen.
 
 The Studio migration is experimental. [Exact3's web publisher rejects iframe previews](https://github.com/expo/exact3/issues/1114). The [project web host](../exact3/run.ts) validates the apps with the Exact3 compiler and projects its syntax tree into [browser behavior](../exact3/session.js) and [DOM elements](../exact3/dom.js). This is an app-specific implementation of the features used here. Studio still requires this host. Ember also uses it when connected to Studio for inspection and editing. The standalone Ember publication below uses the official renderer. The macOS studio and real iOS and Expo builds remain outside this path. The existing commands below continue to target the original SDK.
+
+### Studio data on Exact3
+
+Studio declares 18 same-origin JSON sources in [app.contract](../exact3/studio/app.contract). The [web module](../exact3/studio/modules/web/index.js) waits for a [service worker](../exact3/studio-worker.js) before loading a project. Use a top-level browser tab on loopback with service workers and local storage enabled. Restart the launcher after changing the worker, source adapter or shared service.
+
+The worker forwards only `/_studio/` requests to the requesting tab. The [adapter](../exact3/studio-data.js) restores argument order from the Contract declarations. Each tab owns its editor, undo stack, live subscriptions and edit sessions. The project list, workspaces, camera, timeline and drafts use the same storage keys as earlier Exact3 builds on that origin. Project discovery, preview, agent and Expo requests still use the local helper. A live event refreshes its Contract resource from the latest snapshot without starting a second stream.
+
+Run `CASE='^studio data publication' bun run test:exact3` for the [published data screen](../exact3/tests/studio-data.contract). It exercises all 18 endpoints, including idle and error responses, with fixture replies for live previews, Expo setup and agent records. It checks that two preview updates use one subscription. It also tests a second tab, undo, redo, camera persistence and reload. The launcher supplies the adapter bundle and worker alongside the publisher output.
+
+Full Studio publication still stops at [live chat Markdown](https://github.com/expo/exact3/issues/1134). Isolating that view in a scratch copy exposed the preview-engine hatch and dynamic pressed styles. Further checks with those isolated reached drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms and other dynamic styles. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 
@@ -49,8 +59,6 @@ Without `EMBER_SITE`, the full `bun run test:exact3` suite publishes to a tempor
 - Contract drives the ring values. [The web module](../exact3/ember/modules/web/ring.js) draws SVG arcs and [the stylesheet](../exact3/ember/modules/web/ember.css) supplies the web tabs, sheets, glass button and animation delays. Keep its module color variables in sync with [Forma](../exact3/ember/app.forma). A native host still needs an equivalent view.
 - Progress bars use [numeric dimensions and flex weights](https://github.com/expo/exact3/issues/1152). Keep [background tokens](https://github.com/expo/exact3/issues/1157) and [symbol nodes](https://github.com/expo/exact3/issues/1158) literal. Activity uses one [hourly chart call](https://github.com/expo/exact3/issues/1161) across breakpoints so the live publisher retains row values.
 - Exact3 reports `early-control-interference` for repeated controls. The tests exercise input after startup. The default persisted slot uses a plan-specific key and skips JSON longer than 65,536 characters. Existing journals, large diaries and concurrent writes still need a migration path on the official host. The pinned [web publisher refuses origin collections](https://github.com/expo/exact3/issues/1149).
-
-Studio stops at [live chat Markdown](https://github.com/expo/exact3/issues/1134). Removing the formatting in a scratch copy exposes the next Studio source, `camera`. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ## Develop on Windows with WSL2
 
@@ -138,7 +146,8 @@ The root launchers set `EXACT_FEEDBACK=0`. Generated SDK instructions describe a
 
 | Location | Responsibility |
 | --- | --- |
-| `studio/app.contract`, `studio/app.ts` | Editor UI, actions, and data sources |
+| `studio/app.contract`, `studio/app.ts` | Original Studio UI, actions and SDK adapter |
+| `studio/studio-service.ts` | Shared workspace operations and per-tab editor sessions |
 | `studio/model.ts`, `studio/workspace.ts` | Document edits, Contract export, screens, and viewports |
 | `studio/projects.ts` | Project list, per-project storage, migration of earlier saves, and connection resolution |
 | `studio/persistence.ts`, `studio/draft-storage.ts` | Workspace saves and per-project drafts |

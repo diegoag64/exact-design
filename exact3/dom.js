@@ -354,17 +354,18 @@ export function presenter(app, draw, hatch, views = {}) {
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       draw('design', objects.get(el).props.surface, ctx, { width, height });
     }
+    const idle = () => state.dataReady !== false && pending.size === 0;
     window.exact = {
       designHost: true,
       plan: app.digest,
       instanceOf: (el) => objects.get(el)?.keys ?? [],
-      agentSettled: async () => !pending.size,
+      agentSettled: async () => idle(),
     };
     if (app.testing)
       Object.assign(window.exact, {
         read: () => state,
         pending: () => [...pending],
-        idle: () => pending.size === 0,
+        idle,
         navigate: (url) => state.follow(url),
       });
     root.dataset.ready = 'true';

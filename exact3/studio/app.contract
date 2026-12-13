@@ -593,14 +593,141 @@ type Host = {
   platform: string,
 }
 
+// Studio data lives in the requesting tab. The web adapter handles these
+// requests locally, including reads that carry a drawing or a route list.
+source camera(key: string, x: number, y: number, zoom: number, next: string) -> Reply:
+  origin serving
+  url "/_studio/camera"
+  method "POST"
+  body json
+
+source document(key: string, since: number) -> Document:
+  origin serving
+  url "/_studio/document"
+  method "POST"
+  body json
+
+source scene(key: string, drawing: string, signature: string, since: number) -> Document:
+  origin serving
+  url "/_studio/scene"
+  method "POST"
+  body json
+
+source edit(key: string, op: string, id: string, value: string, x: number, y: number, timestamp: number) -> Reply:
+  origin serving
+  url "/_studio/edit"
+  method "POST"
+  body json
+
+source library(key: string, op: string, name: string, value: string, preset: string, show: string, decision: string, timestamp: number) -> Reply:
+  origin serving
+  url "/_studio/library"
+  method "POST"
+  body json
+
+source history(key: string) -> History:
+  origin serving
+  url "/_studio/history"
+  method "POST"
+  body json
+
+source savedDrafts(key: string) -> SavedDrafts:
+  origin serving
+  url "/_studio/savedDrafts"
+  method "POST"
+  body json
+
+source connection(key: string, url: string, revision: number) -> Connection:
+  origin serving
+  url "/_studio/connection"
+  method "POST"
+  body json
+
+source discover(owner: string, existing: string[], revision: number) -> Discovery:
+  origin serving
+  url "/_studio/discover"
+  method "POST"
+  body json
+
+source design(op: string, session: string, url: string, version: number, row: string, value: string, timestamp: number) -> DesignReply:
+  origin serving
+  url "/_studio/design"
+  method "POST"
+  body json
+
+source chatAct(key: string, url: string, op: string, text: string, context: string, model: string, id: string) -> ChatReply:
+  origin serving
+  url "/_studio/chatAct"
+  method "POST"
+  body json
+
+source chatRecord(key: string, url: string) -> ChatReply:
+  origin serving
+  url "/_studio/chatRecord"
+  method "POST"
+  body json
+
+source expoSetup(project: string, token: string) -> ExpoReply:
+  origin serving
+  url "/_studio/expoSetup"
+  method "POST"
+  body json
+
+source chat(project: string) -> ChatStatus:
+  origin serving
+  url "/_studio/chat"
+  method "POST"
+  body json
+
+source expo(project: string, device: string, route: string, run: string, action: string) -> ExpoStatus:
+  origin serving
+  url "/_studio/expo"
+  method "POST"
+  body json
+
+source native(screens: string, device: string, appearance: string, run: string, capture: string) -> NativeStatus:
+  origin serving
+  url "/_studio/native"
+  method "POST"
+  body json
+
+source previews(requests: string) -> PreviewSizes:
+  origin serving
+  url "/_studio/previews"
+  method "POST"
+  body json
+
+source previewSignal(session: string) -> PreviewSignal:
+  origin serving
+  url "/_studio/previewSignal"
+  method "POST"
+  body json
+
 component Studio:
+  state dataReady = false
+  state dataUnavailable = false
+  action dataStarted:
+    dataReady = true
+  action dataChanged(channel: string):
+    if channel == "unavailable":
+      dataUnavailable = true
+    if channel == "previews":
+      refresh previews
+    if channel == "previewSignal":
+      refresh previewSignal
+    if channel == "native":
+      refresh native
+    if channel == "chat":
+      refresh chat
+    if channel == "expo":
+      refresh expo
   resource time = exactTime() as shape Time
   resource host = exactPage() as shape Host
   resource viewport = exactViewport() as shape Viewport
   // Each tab shows one project, named in its address (`/?project=<key>`), so tabs on different projects stay apart and
   // reload where they were. A tab without one opens the project this browser opened last.
   derive linkProject = match first(stack(nav)) { case some(e) => searchParam(e, "project"), case none => "" }
-  resource doc = document(linkProject) with time.epochAtZero as shape Document else empty(name="Untitled")
+  resource doc = document(linkProject, time.epochAtZero) when dataReady as shape Document else empty(name="Untitled")
   state discoveryRevision = 0
   // The native preview drawer shows the active screen as the app's native iOS build renders it, beside the editable
   // web canvas. It asks the helper only while open. Each press sends a fresh run token. nativeCapture lists the screen
@@ -611,7 +738,7 @@ component Studio:
   state nativeRun = ""
   state nativeCapture = ""
   state nativeSeen = ""
-  resource native = native((nativeOpen ? doc.nativeScreens : ""), nativeDevice, nativeAppearance, nativeRun, nativeCapture) as shape NativeStatus else empty()
+  resource native = native((nativeOpen ? doc.nativeScreens : ""), nativeDevice, nativeAppearance, nativeRun, nativeCapture) when dataReady as shape NativeStatus else empty()
   derive nativeShot = match first(native.frames.filter(f => f.id == doc.screenId)) { case some(f) => f, case none => NativeShot(id=doc.screenId, state="empty", shot="", width=0, height=0, capturedAt=0, error="") }
   derive nativeFrameError = native.error != "" ? native.error : nativeShot.error
   derive nativeSize = match first(doc.nativeDevices.filter(d => d.slug == nativeDevice)) { case some(d) => d, case none => DeviceOption(name="iPhone 17", slug="native-iphone-17", kind="phone", width=402, height=874, label="", remote="iPhone 17") }
@@ -619,7 +746,7 @@ component Studio:
   // device controls, actions, the Expo Simulators section and padding (about 302px, plus room for a status or error line).
   derive nativeFit = min(288 / nativeSize.width, max(120, viewport.height - (rightOpen ? 12 : 64) - (viewport.width >= 1000 ? 64 : 120) - 302 - (expoWorking ? 128 : expo.running ? 44 : 0) - (nativeFrameError != "" || native.state == "working" || nativeDone ? 36 : 0) - (nativeDrafts > 0 ? 52 : 0)) / nativeSize.height)
   // Read again when editing ends, since finishing saves the session's drafts without applying them.
-  resource savedDrafts = savedDrafts(((nativeOpen || chatOpen || timelineOpen) && !editing ? doc.projectKey : "")) as shape SavedDrafts else empty()
+  resource savedDrafts = savedDrafts(((nativeOpen || chatOpen || timelineOpen) && !editing ? doc.projectKey : "")) when dataReady as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
   derive nativeBusy = native.state == "working" || native.state == "unavailable"
   action toggleNative:
@@ -653,7 +780,7 @@ component Studio:
   state typing = false
   // The menu's checked row, held once so its rows need not search the models.
   state marked = ""
-  resource chat = chat(((chatOpen || chatMounted) ? doc.projectUrl : "")) as shape ChatStatus else empty()
+  resource chat = chat(((chatOpen || chatMounted) ? doc.projectUrl : "")) when dataReady as shape ChatStatus else empty()
   mutation acted as shape ChatReply queue then afterAct
   mutation recorded as shape ChatReply then afterRecord
   mutation compared as shape ChatReply queue
@@ -740,20 +867,20 @@ component Studio:
       startEditing()
   derive chatSelected = match designChanged { case some(r) => editing ? r.selectedLabel : "", case none => "" }
   derive chatSource = match designChanged { case some(r) => editing && r.selectedLabel != "" ? r.source : "", case none => "" }
-  resource previews = previews(doc.previewRequests) as shape PreviewSizes else empty()
-  resource renderedScene = scene(doc.projectKey, doc.drawing, previews.signature) with time.epochAtZero as shape Document else empty()
+  resource previews = previews(doc.previewRequests) when dataReady as shape PreviewSizes else empty()
+  resource renderedScene = scene(doc.projectKey, doc.drawing, previews.signature, time.epochAtZero) when dataReady as shape Document else empty()
   derive scene = renderedScene.active != "" ? renderedScene : doc
-  resource discovered = discover(doc.projectUrl, doc.groups.map(g => g.route), discoveryRevision) as shape Discovery else empty()
-  resource history = history(doc.projectKey) as shape History else empty()
+  resource discovered = discover(doc.projectUrl, doc.groups.map(g => g.route), discoveryRevision) when dataReady as shape Discovery else empty()
+  resource history = history(doc.projectKey) when dataReady as shape History else empty()
   // Expo Simulators runs the app's latest saved source on a cloud iPhone. The helper builds it, uploads it to the project's
   // one session (started on first use, reused after) and opens the active screen. Each press sends a fresh run token with
   // its action. The access token goes to the helper once, from the setup dialog, and never comes back.
   state expoRun = ""
   state expoAction = "test"
   state expoToken = ""
-  resource expo = expo((nativeOpen ? doc.projectUrl : ""), nativeDevice, doc.route, expoRun, expoAction) as shape ExpoStatus else empty()
+  resource expo = expo((nativeOpen ? doc.projectUrl : ""), nativeDevice, doc.route, expoRun, expoAction) when dataReady as shape ExpoStatus else empty()
   mutation expoSaved as shape ExpoReply refreshes expo then afterExpoSetup
-  derive expoSetupError = match expoSaved { case some(r) => r.error, case none => "" }
+  state expoSetupError = ""
   derive expoWorking = expo.state == "working"
   derive expoDeviceName = match first(doc.nativeDevices.filter(d => d.slug == expo.device)) { case some(d) => d.name, case none => "iPhone" }
   action testRemotely:
@@ -766,7 +893,7 @@ component Studio:
     if editing:
       finishEditing()
     expoToken = ""
-    expoSaved = none
+    expoSetupError = ""
     nav = go(nav, path("expo"))
   action expoTokenInput(value: string):
     expoToken = value
@@ -777,6 +904,7 @@ component Studio:
     send expoSaved = expoSetup(doc.projectUrl, "")
   derive expoSaveOk = match expoSaved { case some(r) => r.ok, case none => false }
   action afterExpoSetup:
+    expoSetupError = match expoSaved { case some(r) => r.error, case none => "" }
     if expoSaveOk:
       expoToken = ""
       if top(nav).name == "expo":
@@ -812,7 +940,7 @@ component Studio:
   mutation libraryChanged as shape Reply queue refreshes doc, history then afterLibrary
   mutation designChanged as shape DesignReply queue then afterDesign
   mutation hoverChanged as shape DesignReply queue
-  resource previewSignal = previewSignal(designSession) as shape PreviewSignal else empty()
+  resource previewSignal = previewSignal(designSession) when dataReady as shape PreviewSignal else empty()
   derive spacingMeasured = editing ? some(previewSignal.measurement) : none
   // The preview's measurement of the current selection only: one from the previous selection can still be current.
   derive selectionMeasured = match designChanged { case some(r) => editing && previewSignal.measurement.id != "" && previewSignal.measurement.id == r.spacingId && previewSignal.measurement.frame == r.spacingFrame && previewSignal.measurement.plan == r.spacingPlan, case none => false }
@@ -1155,7 +1283,10 @@ component Studio:
   // the dialog right when it opens while a connection is still refreshing the document.
   state screenKindChoice = ""
   derive screenKind = screenKindChoice != "" ? screenKindChoice : (doc.projectUrl == "" ? "blank" : "add")
-  derive libraryError = match libraryChanged { case some(r) => r.error, case none => "" }
+  // Dismiss feedback independently of the queued reply. Switching projects
+  // can send a camera save in the same action.
+  state showLibraryReply = false
+  derive libraryError = match libraryChanged { case some(r) => (showLibraryReply ? r.error : ""), case none => "" }
   action follow(url: string):
     nav = go(nav, url)
   action closeLibrary:
@@ -1168,7 +1299,7 @@ component Studio:
     projectMode = "edit"
     projectNameChanged = false
     projectUrlChanged = false
-    libraryChanged = none
+    showLibraryReply = false
     nav = go(nav, path("project"))
   action newProject:
     if editing:
@@ -1178,7 +1309,7 @@ component Studio:
     projectUrl = ""
     projectNameChanged = true
     projectUrlChanged = true
-    libraryChanged = none
+    showLibraryReply = false
     nav = go(nav, path("project"))
   // Projects: each keeps its own screens, layout, camera, drafts and timeline. Switching leaves the current one as it is,
   // saving where its camera was, and opens the other where it was left.
@@ -1197,7 +1328,7 @@ component Studio:
       historySelected = ""
       nativeRun = ""
       hoveredRow = ""
-      libraryChanged = none
+      showLibraryReply = false
       nav = replace(nav, projectLocation(key, collage))
   // The camera this browser last showed belongs to `cameraProject`. Opening another project restores that project's
   // saved camera, or fits its screens when it has none; a reload of the same project keeps the camera as it was.
@@ -1232,7 +1363,7 @@ component Studio:
     after(1, nameProject)
   // Which app answers at the project's address, checked when the project or its address changes and on Retry.
   state connectionRevision = 0
-  resource linked = connection(doc.projectKey, doc.projectUrl, connectionRevision) as shape Connection else empty()
+  resource linked = connection(doc.projectKey, doc.projectUrl, connectionRevision) when dataReady as shape Connection else empty()
   derive linkState = linked.key == doc.projectKey && linked.url == doc.projectUrl ? linked.state : ""
   // Editing writes source and the route list shapes the screens, so both wait until the app at the address is this
   // project's.
@@ -1290,7 +1421,7 @@ component Studio:
     // New screens start with the workspace's narrowest device, such as the iPhone Pro Max onboarding chose.
     screenPreset = match first(doc.workspaceDevices) { case some(d) => d.name, case none => "Phone" }
     screenKindChoice = ""
-    libraryChanged = none
+    showLibraryReply = false
     nav = go(nav, path("addScreen"))
   action projectNameInput(value: string):
     projectName = value
@@ -1314,7 +1445,7 @@ component Studio:
   state onboardFocus = ""
   state onboardDevices: ChosenDevice[] = []
   // Onboarding and the Screens panel share one revision, so a refresh in either reads the app again for both.
-  resource onboarding = discover(onboardUrl, doc.groups.map(g => g.route), discoveryRevision) as shape Discovery else empty()
+  resource onboarding = discover(onboardUrl, doc.groups.map(g => g.route), discoveryRevision) when dataReady as shape Discovery else empty()
   derive onboardReady = onboarding.owner == onboardUrl && onboardUrl != "" && !pending(onboarding)
   derive onboardRoutes = onboarding.routes.filter(r => !r.dynamic)
   derive onboardPatterns = onboarding.routes.filter(r => r.dynamic).length
@@ -1359,7 +1490,7 @@ component Studio:
     onboardShowing = []
     discoveryRevision = discoveryRevision + 1
     onboardDevices = doc.devices.map(d => ChosenDevice(name=d.name, slug=d.slug, kind=d.kind, width=d.width, height=d.height, chosen=(d.name == (viewports == "" ? "iPhone Pro Max" : viewports) || doc.deviceSets.filter(set => set.name == viewports).map(set => set.members).flat().includes(d.name))))
-    libraryChanged = none
+    showLibraryReply = false
     // From the Project dialog, onboarding takes its place, so finishing returns to the canvas.
     nav = top(nav).name == "editor" ? go(nav, path("onboard")) : replace(nav, path("onboard"))
   // Onboarding again for the connected project, to review its screens, test data and devices.
@@ -1440,7 +1571,7 @@ component Studio:
   action chooseScreen(name: string, route: string):
     screenName = name
     screenPath = route
-    libraryChanged = none
+    showLibraryReply = false
   action saveProject:
     submitProject("")
   // A first connection opens onboarding: the request opens the app's own workspace without adding screens, and says
@@ -1574,7 +1705,7 @@ component Studio:
     after(1, trackBoot)
   task bootStall when booting && bootSeen == previews.loaded && previews.total > 0:
     after(4000, finishBoot)
-  task bootTimeout when booting:
+  task bootTimeout when booting && (dataReady || dataUnavailable):
     after(15000, finishBoot)
   derive addableScreens = discovered.routes.filter(r => !r.added && !r.dynamic && !r.covered).length
   // A setup link (`/?connect=<app url>&name=<name>&viewports=<set or device>&show=<screens>`) opens that app's own
@@ -1615,11 +1746,12 @@ component Studio:
     setupError = ""
     setupDismissed = true
   // A failed setup (the app not started yet) runs again on the next load, unless its error was dismissed.
-  task autoSetup when setupUrl != "" && setupError == "" && !setupDismissed && !setupRunning && choiceOp == "" && !pending(doc) && !pending(libraryChanged):
+  task autoSetup when dataReady && doc.projectKey != "" && setupUrl != "" && setupError == "" && !setupDismissed && !setupRunning && choiceOp == "" && !pending(doc) && !pending(libraryChanged):
     after(1, runSetup)
-  derive dialogChoice = match libraryChanged { case some(r) => (requestOp == "dialog" ? r.choice : ""), case none => "" }
+  derive dialogChoice = match libraryChanged { case some(r) => (showLibraryReply && requestOp == "dialog" ? r.choice : ""), case none => "" }
   derive dialogOptions = match libraryChanged { case some(r) => r.options, case none => "" }
   action afterLibrary:
+    showLibraryReply = true
     match libraryChanged:
       some(r):
         let fromLink = setupRunning
@@ -1947,6 +2079,9 @@ component Studio:
     clicks = clicks + 1
   view:
     main hatch="preview-engines" data-canvas-editing=editing data-preview-blur=(previewBlur ? "on" : "off") data-preview-animations=(previewAnimations ? "on" : "off") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body":
+      studio-data load=dataStarted message=dataChanged position="absolute" width=0 height=0
+      if dataUnavailable:
+        text "Studio could not open local storage. Reload in a browser with service workers enabled."
       // Theme colours come first, so a pick follows the app's light and dark values; a custom value stays available.
       column id="color-picker" popover="auto" role="dialog" aria-label="Choose a color" class=Menu width=248 padding=10 gap=10 testId="color-picker":
         row align-items="center" gap=8:

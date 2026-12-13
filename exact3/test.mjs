@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
+import { studioData } from './tests/studio-data.mjs';
 import { publishedData, sharedJournal } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -258,6 +259,11 @@ async function publication() {
   return site;
 }
 try {
+  if (matches('studio data publication')) {
+    await studioData(browser, studio, helper);
+    console.log('PASS Studio data on the official Exact3 web publisher');
+    passed++;
+  }
   if (matches('published Ember graphics')) {
     await checkGraphics(browser, await publication());
     console.log('PASS published Ember live rings, hourly bars and responsive tabs');

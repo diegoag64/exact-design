@@ -29,6 +29,7 @@
       "macos": "0"
     }
   },
+  "modules": ["studio-data"],
   "hatches": {
     "preview-engines": [
       "web",

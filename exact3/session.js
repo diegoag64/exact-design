@@ -1,34 +1,10 @@
 // The browser presenter consumes Exact3 syntax as data. Action reads use the
 // pre-turn snapshot, including reads through other actions and derived values.
-import { eventMessages } from '../tools/event-stream';
 const bind = (scope, keys, values) =>
   Object.create(
     scope,
     Object.fromEntries(keys.map((k, i) => [k, { value: values[i], writable: true, configurable: true }])),
   );
-const storage = {
-  fs: {
-    async mkdir() {},
-    async readdir(dir) {
-      return [
-        ...new Set(
-          Object.keys(localStorage)
-            .filter((k) => k.startsWith(dir + '/'))
-            .map((k) => k.slice(dir.length + 1).split('/')[0]),
-        ),
-      ];
-    },
-    async readFile(key) {
-      const data = localStorage.getItem(key);
-      if (data === null) throw Object.assign(Error('Missing file'), { code: 'ENOENT' });
-      return new TextEncoder().encode(data);
-    },
-    async atomicWriteFile(key, bytes) {
-      localStorage.setItem(key, new TextDecoder().decode(bytes));
-    },
-  },
-};
-
 function navigation(routes) {
   let id = 0;
   const replacements = new WeakSet();
@@ -332,7 +308,7 @@ export function session(app, root, answer, render, record) {
     const [refresh, then, mode] = def.mutations[k];
     pending.add(k);
     const commit = async (inputs) => {
-      const result = await answer(source, inputs, {}, storage, {});
+      const result = await answer(source, inputs);
       if (mode !== 'Queue' && queues.get(k) !== job) return;
       state[k] = result;
       refresh.forEach(invalidate);
@@ -360,7 +336,12 @@ export function session(app, root, answer, render, record) {
     requests.get(k)?.controller.abort();
     requests.delete(k);
   }
-  function resource(k, [source, inputs]) {
+  function resource(k, [source, inputs, , , gate]) {
+    if (gate && !value(gate)) {
+      invalidate(k);
+      pending.delete(k);
+      return;
+    }
     if (source === 'exactTime') {
       state[k] = clock;
       return;
@@ -393,18 +374,8 @@ export function session(app, root, answer, render, record) {
       update();
     }
     Promise.resolve()
-      .then(async () => {
-        const result = await answer(source, args, {}, storage, {});
-        if (!result?.stream) return publish(result);
-        const { url, options } = result.stream;
-        try {
-          const response = await fetch(url, { ...options, signal });
-          if (!response.ok) throw Error(response.statusText);
-          for await (const msg of eventMessages(response.body)) publish(options.exactStream(msg));
-        } catch (error) {
-          if (!signal.aborted) publish(options.exactStream({ type: 'error' }));
-        }
-      })
+      .then(() => answer(source, args, signal))
+      .then(publish)
       .catch((error) => {
         if (!signal.aborted) {
           console.error(source, error);
