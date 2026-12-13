@@ -4,6 +4,30 @@ The root [package.json](../package.json) defines the development commands. [tool
 
 Before migrating an existing app, stop its Tamber server. If the app has `.exact/tamber.journal`, resolve the unfinished write and its temporary files before renaming theme files, then remove the journal. Remove the stale `.exact/tamber.lock` after stopping the server. Forma refuses to start while either file exists; these ignored files can remain in the studio and Ember folders after updating the checkout.
 
+## Exact3 web migration
+
+Run the two web apps side by side with the existing studio. Use Bun 1.4.5, Node.js, rustup and Git. The test runner uses Chrome on macOS and Playwright Chromium elsewhere. Set `CHROME_CHANNEL` to select an installed channel.
+
+```sh
+bun run setup:exact3
+bun run dev:exact3
+```
+
+Open [Studio with Ember](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) or [Ember alone](http://127.0.0.1:5274/). The helper listens on 5275. Set `DESIGN_PORT` to change the first of the three consecutive loopback ports. Workspace data is stored in the browser under this origin. Existing workspaces on 5173 stay separate.
+
+[Setup](../exact3/setup.ts) checks the pinned Exact3 revision in `$EXACT3` or a sibling `../exact3` checkout. Without either it clones into `.exact/exact3-sdk`. It installs the SDK dependencies if needed and builds the compiler and syntax adapter into `.exact/exact3-target`. Rerun setup after editing [the Rust adapter](../exact3/presenter.rs).
+
+- Edit the Slate contracts and Forma themes under [exact3/studio](../exact3/studio/app.contract) and [exact3/ember](../exact3/ember/app.contract). **Apply writes to this Ember copy.** The launcher rebuilds changed contracts and themes. Reload Studio to see its changes. Restart the launcher after JavaScript or TypeScript changes.
+- The browser host shares the existing [Studio model and data sources](../studio/app.ts), [browser controls](../studio/modules/web/index.js), [Ember data sources](../examples/ember/app.ts) and icon assets. It uses Exact3 compiler maps to associate rendered instances with source. Drafts are checked against file digests and the full staged batch is compiled before Apply.
+- `bun run build:exact3` compiles the plans and source maps and writes browser build artifacts to `.exact/exact3-web`. Use the launcher for routes, assets, live inspection and the helper.
+- `bun run check:exact3` runs the SDK's `exact check web` in both apps and exits nonzero if either fails. Use this to track readiness for the official publisher separately from the project host. The first failures can mask later ones.
+- `bun run test:exact3` checks Apply and theme proposals on a scratch app, then runs the existing Studio and Ember scenario files in isolated browser contexts on ports 5373–5375 and temporary fixture ports. Use `CASE='ember|onboarding'` to filter by app or title. Native, Expo and chat scenarios use local fixtures.
+- With both versions already running, `bun run compare:exact3` takes matched screenshots of Studio and Ember in fresh browser contexts. Review the PNG pairs under `.exact/exact3-visuals`. The reported percentage counts pixels where any RGB channel differs by more than eight levels. Use `CASE=diary` to compare one screen.
+
+The migration is experimental. [Exact3's web publisher rejects iframe previews](https://github.com/expo/exact3/issues/1114). The [project web host](../exact3/run.ts) validates the apps with the Exact3 compiler and projects its syntax tree into [browser behavior](../exact3/session.js) and [DOM elements](../exact3/dom.js). This is an app-specific implementation of the features used here. Official web publication, the macOS studio and real iOS and Expo builds remain outside this path. The existing commands below continue to target the original SDK.
+
+The publisher currently stops at [Studio's live chat rows](../exact3/studio/chat.contract). Markdown in a component's changing list requires runtime rendering. Removing the formatting in a scratch copy exposes the next source, `camera`. Ember stops at `addFood`. Both apps use shared TypeScript dispatchers outside their app directories. Follow the [Exact3 web data guide](https://github.com/expo/exact3/blob/aeed32b8dbdca55a9014ecae7d974b673e6c5f92/web/DATA.md) to port pure computations to named exports in each app, service requests to declared sources and durable records to collections. Copying the old dispatchers into the apps leaves their mutable state and file access unresolved.
+
 ## Develop on Windows with WSL2
 
 Run the studio and its helper in Ubuntu on WSL2. Open the studio in your Windows browser. The pinned SDK's compiler and source-editing server fail on native Windows. The compiler can overflow its stack, and the editing server requires Unix filesystem operations. The root launchers stop with these instructions before starting a native Windows build or helper.

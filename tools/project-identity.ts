@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {createHash} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {isAbsolute} from 'node:path';
@@ -16,6 +17,8 @@ export async function identifyApp(value:string,request:typeof fetch=fetch,resolv
   const origin=projectUrl(value),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))return {state:'unverified',identity:'',name:'',error:'Only apps on this computer can be identified.'};
   const name=await manifestName(origin,request);
+  const local=exact3Builds.get(origin);
+  if(local)return {state:'verified',identity:await folderIdentity(local.dir,resolveDir),name:name.value,error:''};
   let token='';
   try{
     const r=await request(`${origin}/__forma/token`,{redirect:'error',signal:AbortSignal.timeout(3000)});

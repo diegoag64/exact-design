@@ -1,0 +1,28 @@
+{
+  "name": "Ember",
+  "app": {
+    "id": "dev.exactdesign.ember",
+    "name": "Ember"
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+ember",
+      "url": "/open?u=%s"
+    }
+  ],
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": [
+        "iphone",
+        "ipad"
+      ]
+    }
+  },
+  "deploy": {
+    "store": {
+      "ios": "0"
+    }
+  }
+}

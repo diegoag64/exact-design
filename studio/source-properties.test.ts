@@ -56,3 +56,9 @@ test('new attributes and code overrides keep their distinct source intent when d
   expect(previewValue('opacity','75%')).toEqual({author:'0.75',css:'0.75'});
   expect(previewValue('rotate','45').css).toBe('45deg');
 });
+test('Slate block delimiters stay outside an attribute replacement or insertion',()=>{
+  const row='column width=(wide ? 50 : 20): // block';
+  expect(attributeRange(row,{line:1,col:8,property:'width'})?.raw).toBe('(wide ? 50 : 20)');
+  expect(elementInsertion(row,{line:1,col:1,property:'gap'})).toBe(row.lastIndexOf(':'));
+  expect(elementInsertion('row:',{line:1,col:1,property:'gap'})).toBe(3);
+});

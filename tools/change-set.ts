@@ -2,6 +2,7 @@ import {mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/prom
 import {tmpdir} from 'node:os';
 import {dirname,relative,resolve,sep} from 'node:path';
 import {brotliCompressSync,brotliDecompressSync,constants} from 'node:zlib';
+import {builds as exact3Builds} from './exact3-inspection';
 import {checkLayout,replaceSource} from './layout-source';
 
 /** One file's text before and after a change. `null` means the file does not exist on that side. */
@@ -36,6 +37,8 @@ export async function appFile(app:string,file:string,write=false){
   while(!real){real=await realpath(dir).catch(()=>'');if(!real)dir=dirname(dir);}
   if(!inside(real))throw new Error(`${file} is outside this app.`);
   if(!/\.(contract|forma|ts)$/.test(rel)||(write&&!writable(rel)))throw new Error(write?`Only .contract files, .forma files and app.ts can be edited, not ${file}.`:`${file} is not a readable source file.`);
+  if(write&&[...exact3Builds.values()].some(build=>build.dir===root)&&(!/^[\w.-]+\.(contract|forma)$/.test(rel)))
+    throw new Error('The Exact3 preview edits top-level Contract and Forma files. Its TypeScript data source is shared.');
   return {root,path:wanted,rel};
 }
 export const readSource=async(path:string)=>readFile(path,'utf8').catch((e:NodeJS.ErrnoException)=>{if(e.code==='ENOENT')return null;throw e;});

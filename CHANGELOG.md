@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- An opt-in [Exact3 web studio and Ember demo](docs/development.md#exact3-web-migration) with separate local workspaces and a shared launcher. The original studio and demo commands are unchanged.
+
 - **Chat**. Ask for a change in words, from the selected element to a new theme for the whole app, and watch every screen update. Codex or Claude makes the change on your own sign-in, and each answer can be undone, redone or compared with the app without it. Every answer is one entry in the timeline, marked Applied or Reverted, and **Revert** there takes it back even after a new chat or a restart of `bun run dev`; undoing and redoing change that entry's state and never add entries. The number beside the send button is the tokens the conversation has used, with an estimated price for Claude. Open it with the speech bubble in the bottom toolbar, or press C.
 - A native macOS studio. Run `bun run dev` and your app, then `bun run mac`. It has the web studio's canvas, live previews, app editing, plan view, regions, tooltips and number fields, with native menus and dialogs. It keeps its own workspaces, and changes made to an app's data in its previews last until you quit.
 - Projects. Each app you connect has its own workspace, with its own screens, layout, camera, drafts and timeline. The project menu under the project name lists them: choose one to switch, **Project settings…** to change the shown project's connection, or **Connect another app…** to open another app in its own workspace. Each tab's address names its project, so two tabs can edit two apps side by side.

@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {appFile,readSource,sourceFiles,type SourceChange} from './change-set';
@@ -116,6 +117,15 @@ export const agentTools:Tool[]=[
     async run(app,i){
       const names=(Array.isArray(i.names)?i.names:[]).map((n:unknown)=>text(n,60)).filter((n:string)=>/^[\w:@.-]+$/.test(n)&&!n.startsWith('-')).slice(0,12),docs=text(i.docs,120).split(/\s+/).filter(w=>/^[\w'.,-]+$/.test(w)&&!w.startsWith('-'));
       const parts:string[]=[];
+      const build=[...exact3Builds.values()].find(b=>b.dir===app.dir);
+      if(build){
+        if(names.length)parts.push(await command([build.compiler,'vocab',...names],build.sdk));
+        if(docs.length){
+          const guide=await readFile(resolve(build.sdk,'contract/reference/docs/reference.md'),'utf8');
+          parts.push(guide.split(/(?=^##+ )/m).filter(section=>docs.every(w=>section.split('\n')[0].toLowerCase().includes(w.toLowerCase()))).join('\n').slice(0,20000)||'No matching section.');
+        }
+        return {text:parts.join('\n\n')};
+      }
       if(names.length)parts.push(await command([resolve(sdk,'target/debug/contract'),'vocab',...names],sdk));
       if(docs.length)parts.push(await command([process.execPath,resolve(import.meta.dir,'../studio/exact.mjs'),'docs',...docs],resolve(import.meta.dir,'../studio')));
       return {text:parts.join('\n\n')||'Give names or docs.'};
@@ -131,8 +141,9 @@ export async function runTool(app:AgentApp,name:string,input:any):Promise<ToolRe
 }
 
 /** How the model should work here. The Contract card teaches the language; the rest is what the studio needs of it. */
-export async function instructions(){
-  const card=await readFile(resolve(sdk,'docs/card.md'),'utf8').catch(()=>'');
+export async function instructions(dir?:string){
+  const local=[...exact3Builds.values()].some(b=>b.dir===dir);
+  const card=local?'Use Exact3 Slate syntax. Limit edits to top-level Contract and Forma files. The shared TypeScript data module lives outside this folder. Follow app.contract for indentation and block delimiters. Check the Contract vocabulary when unsure.':await readFile(resolve(sdk,'docs/card.md'),'utf8').catch(()=>'');
   return `You are the design partner inside Exact Design, a canvas that shows every screen of the person’s app live, at several sizes. They ask for changes in words and watch the canvas. You change the app’s source with your tools, and the canvas updates a moment after each save.
 
 # The app

@@ -1,0 +1,59 @@
+forma editor
+
+theme
+  accent = #0d99ff scheme=fixed
+  surface.panel = light-dark(#ffffff, #2c2c2c)
+  surface.field = light-dark(#f5f5f5, #383838)
+  surface.raised = light-dark(#ffffff, #4a4a4a)
+  surface.canvas = light-dark(#f5f5f5, #1e1e1e)
+  surface.hover = light-dark(#f0f0f0, #383838)
+  surface.hover-wash = light-dark(#00000014, #ffffff12)
+  surface.pressed = light-dark(#e5e5e5, #444444)
+  surface.action = #0877c9 scheme=fixed
+  surface.action-pressed = #055a99 scheme=fixed
+  surface.selected = light-dark(#e5f4ff, #164b70)
+  surface.selected-pressed = light-dark(#cfe8fc, #0f3a59)
+  surface.notice = light-dark(#f2f9ff, #1f3242)
+  surface.scrim = #00000059 scheme=fixed
+  surface.diff-add = light-dark(#e7f7ec, #1c3324)
+  surface.diff-remove = light-dark(#fdeeee, #3d2326)
+  line.subtle = light-dark(#e6e6e6, #3e3e3e)
+  line.strong = light-dark(#d4d4d4, #505050)
+  line.hover = light-dark(#b8b8b8, #7a7a7a)
+  ink.primary = light-dark(#242424, #f5f5f5)
+  ink.secondary = light-dark(#595959, #bfbfbf)
+  ink.muted = light-dark(#6c6c6c, #a5a5a5)
+  ink.selected = light-dark(#075c9a, #e5f4ff)
+  ink.inverse = light-dark(#ffffff, #2c2c2c)
+  ink.on-action = #ffffff scheme=fixed
+  ink.danger = light-dark(#bd2828, #ff9b9b)
+  ink.diff-add = light-dark(#146c34, #86e3a6)
+  ink.diff-remove = light-dark(#b42318, #ffa8a8)
+  paper = #ffffff scheme=fixed
+  spacing.padding = #22c55e1f scheme=fixed
+  spacing.padding-strong = #22c55e40 scheme=fixed
+  spacing.padding-edge = #16a34a73 scheme=fixed
+  spacing.padding-ink = light-dark(#15803d, #86efac)
+  spacing.margin = #f973161f scheme=fixed
+  spacing.margin-strong = #f9731640 scheme=fixed
+  spacing.margin-edge = #ea580c73 scheme=fixed
+  spacing.margin-ink = light-dark(#c2410c, #fdba74)
+  spacing.gap = #d946ef14 scheme=fixed
+  spacing.gap-strong = #d946ef38 scheme=fixed
+  spacing.gap-edge = #c026d373 scheme=fixed
+  spacing.gap-ink = light-dark(#a21caf, #efabf5)
+  measure.line = #f24822 scheme=fixed
+  measure.ink = #ffffff scheme=fixed
+  canvas.title = #8c8c8c scheme=fixed
+  canvas.handle = #ffffff scheme=fixed
+  radius.control: length = 5px
+  radius.panel: length = 8px
+  radius.menu: length = 12px
+  shadow.menu: box-shadow = 0px 8px 32px #00000030
+  shadow.toolbar: box-shadow = 0px 4px 16px #00000026
+  shadow.raised: box-shadow = 0px 1px 3px #00000024
+  type.body = 12px/1.4 system-ui
+  type.caption = 11px/1.4 system-ui
+  type.frame-size = 9.5px/1.4 system-ui
+  type.heading = 13px/1.4 system-ui
+  type.mono = 11px/1.5 ui-monospace

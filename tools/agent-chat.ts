@@ -1,3 +1,4 @@
+import {builds as exact3Builds,propose} from './exact3-inspection';
 import {readFile} from 'node:fs/promises';
 import {isAbsolute,resolve} from 'node:path';
 import {projectUrl} from '../studio/project';
@@ -24,6 +25,8 @@ export type OpenedApp={dir:string;plan:AgentApp['plan']};
 export async function openApp(url:string,request:typeof fetch=fetch):Promise<OpenedApp>{
   const origin=projectUrl(url),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw new Error('The chat can only change apps running on this computer.');
+  const build=exact3Builds.get(origin);
+  if(build)return {dir:build.dir,plan:ops=>propose(build,ops)};
   const offline=()=>{throw new Error('The app’s server isn’t running. Start it, then try again.');};
   const token=String((await request(`${origin}/__forma/token`,{redirect:'error',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null))?.token??'')||offline();
   const call=async(body:object)=>{
@@ -92,7 +95,7 @@ export class AgentChat{
         if(!chosen)throw new Error('Choose a model first.');
         // Only the program this conversation is using now is heard; one that was stopped stays quiet.
         const owner={};this.owner=owner;
-        const line=await chosen.open({model:rest.join('/'),instructions:await instructions(),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
+        const line=await chosen.open({model:rest.join('/'),instructions:await instructions(this.app.dir),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
         if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
         this.spent=addUsage(this.spent,this.spending);this.spending=unused;
         this.line=line;this.lineModel=model;this.primed=false;
