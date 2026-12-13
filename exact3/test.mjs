@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { publishedData, sharedJournal } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
 const browser = await chromium.launch({
@@ -221,6 +222,16 @@ async function projectTabs() {
   }
 }
 try {
+  if (!process.env.CASE || new RegExp(process.env.CASE).test('ember data publication')) {
+    await publishedData(browser);
+    console.log('PASS Ember data on the official Exact3 web publisher');
+    passed++;
+  }
+  if (!process.env.CASE || new RegExp(process.env.CASE).test('ember shared journal')) {
+    await sharedJournal(browser, ember);
+    console.log('PASS Ember v1 journal, simultaneous appends and reloads');
+    passed++;
+  }
   if (!process.env.CASE || new RegExp(process.env.CASE).test('connection')) {
     await connection();
     console.log('PASS Studio connection, Ember source selection and shared water log');

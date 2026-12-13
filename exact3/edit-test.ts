@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { builds, propose, type Build } from '../tools/exact3-inspection';
@@ -51,6 +51,11 @@ export async function checkEditing(build: Build) {
       },
     };
     await assert.rejects(checkLayout(dir, 'app.contract', before + '\ninvalid syntax\n'));
+    const module = resolve(dir, 'app.ts');
+    const original = await readFile(module, 'utf8');
+    await writeFile(module, original.replace('export function addFood', 'function addFood'));
+    await assert.rejects(checkLayout(dir, 'app.contract', before), /addFood/);
+    await writeFile(module, original);
     assert.equal(await read(), before);
     await applyDesignDraft(dir, [patch]);
     assert.equal(await read(), before.replace('gap=18:', 'gap=23:'));

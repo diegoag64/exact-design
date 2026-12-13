@@ -14,6 +14,7 @@ const bin = resolve(root, '.exact/exact3-target/debug');
 if (!existsSync(resolve(bin, 'design-presenter')) || !existsSync(resolve(bin, 'contract')))
   throw Error('Run bun run setup:exact3 before starting Exact3.');
 process.env.EXACT_ROOT = sdk;
+process.env.EXACT_TS_TOOLS_DIR ||= resolve(root, '.exact/exact3-target/ts-tools');
 // Keep both diagnostics visible even when the first app fails publication.
 if (process.argv.includes('--check-web')) {
   let failed = false;
@@ -25,10 +26,16 @@ if (process.argv.includes('--check-web')) {
     failed ||= !check.success;
     console.log(`${name} web publication: ${check.success ? 'ok' : 'failed'}`);
     const report = JSON.parse(check.stdout.toString());
+    const groups = new Map<string, Set<string>>();
     for (const { severity, range, id, message } of report.findings) {
       if (severity !== 'error') continue;
-      const at = range ? `${range.file}:${range.line}:${range.column} ` : '';
-      console.error(`  ${at}[${id}] ${message}`);
+      const key = `[${id}] ${message}`;
+      if (!groups.has(key)) groups.set(key, new Set());
+      if (range) groups.get(key)!.add(`${range.file}:${range.line}:${range.column}`);
+    }
+    for (const [message, sites] of groups) {
+      console.error('  ' + message);
+      if (sites.size) console.error('    ' + [...sites].join(', '));
     }
   }
   process.exit(failed ? 1 : 0);
@@ -42,10 +49,12 @@ const previous = new Map<string, string>();
 async function compile(name: string, dir: string, stage = false) {
   const files = readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
   const sources = [...files, 'app.forma', 'app.json'];
+  if (name === 'ember') sources.push('app.ts');
   const before = await digests(dir, sources);
-  const plan = stage
-    ? resolve(dir, 'preview.plan')
-    : resolve(root, '.exact', name + '-' + process.pid + '.plan');
+  // The driver writes fixed-name TypeScript sidecars beside the plan.
+  const output = stage ? dir : resolve(root, '.exact/exact3-plans', String(process.pid), name);
+  await mkdir(output, { recursive: true });
+  const plan = resolve(output, 'app.plan');
   const proc = Bun.spawn(
     [bin + '/contract', 'build', 'app.contract', '--target', 'web', '--errors-only', '--map', '-o', plan],
     { cwd: dir, env: { ...process.env, EXACT_ROOT: sdk }, stderr: 'inherit', stdout: 'inherit' },
@@ -230,7 +239,7 @@ if (!buildOnly) {
     servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: (req) => current(req) }));
     if (testing) continue;
     watch(resolve(import.meta.dir, name), (_, file) => {
-      if (!file || !file.match(/\.(contract|forma|json)$/)) return;
+      if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         queue = queue

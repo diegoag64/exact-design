@@ -117,6 +117,7 @@ type Weigh = {
 }
 
 type Board = {
+  today: string,
   profile: Profile,
   label: string,
   eaten: number,
@@ -138,6 +139,7 @@ type Board = {
 }
 
 type Reply = {
+  journal: string,
   ok: bool,
   error: string,
 }
@@ -261,7 +263,11 @@ style Eyebrow:
 // text after the scheme, with any authority slashes folded into one leading slash.
 fn linkPath(u: string) -> string = u.startsWith("web+ember:") ? folded(u.slice(10)) : "/"
 fn folded(rest: string) -> string = rest.startsWith("///") ? rest.slice(2) : rest.startsWith("//") ? `/${rest.slice(2)}` : rest.startsWith("/") ? rest : `/${rest}`
-fn num(n: number) -> string = formatNumber(round(n), "decimal")
+// Group from the right, keeping the minus sign outside the first group.
+fn digitGroup(digits: string, end: number) -> string = digits.slice(max(0, end - 3), end)
+fn grouped(digits: string) -> string =
+  range(ceil(digits.length / 3)).map(i => digitGroup(digits, digits.length - (ceil(digits.length / 3) - i - 1) * 3)).join(",")
+fn num(n: number) -> string = round(n) < 0 ? `-${grouped((-round(n)).toFixed(0))}` : grouped(round(n).toFixed(0))
 fn frac(part: number, whole: number) -> number = whole <= 0 ? 0 : max(0, min(1, part / whole))
 fn pct(part: number, whole: number) -> string = `${round(frac(part, whole) * 100)}%`
 fn hourOf(ms: number, offset: number) -> number = floor(ms / 3600000 + offset / 60) - 24 * floor((ms / 3600000 + offset / 60) / 24)
@@ -292,17 +298,20 @@ component App:
   resource viewport = exactViewport() as shape Viewport
   resource time = exactTime() as shape Time
   state now = 0
-  derive today = formatDate(time.epochAtZero + now, time.utcOffset, "iso")
+  // A successful mutation replaces the entire v1 journal in one turn.
+  state journal = "" persist
+  derive localDay = floor((time.epochAtZero + now + time.utcOffset * 60000) / 86400000)
+  derive today = board.today
   state pickedDay = ""
   derive diaryDay = pickedDay == "" ? today : pickedDay
-  resource board = loadBoard(today) as shape Board else empty()
-  resource day = loadDay(today, diaryDay) as shape Day else empty()
+  resource board = loadBoard(journal, localDay) as shape Board else empty()
+  resource day = loadDay(journal, localDay, pickedDay) as shape Day else empty()
   state query = ""
   resource foods = searchFoods(query) as shape Food[] else empty()
-  mutation logged as shape Reply queue refreshes board, day then afterLog
-  mutation changed as shape Reply queue refreshes board, day
-  mutation trained as shape Reply queue refreshes board, day then afterTrain
-  mutation saved as shape Reply queue refreshes board, day then afterSave
+  mutation logged as shape Reply queue then afterLog
+  mutation changed as shape Reply queue then afterChange
+  mutation trained as shape Reply queue then afterTrain
+  mutation saved as shape Reply queue then afterSave
   state meal = "dinner"
   state addDay = ""
   state kind = "run"
@@ -355,14 +364,26 @@ component App:
   action search(v: string):
     query = v
   action add(id: string):
-    send logged = addFood(today, (addDay == "" ? today : addDay), meal, id)
+    send logged = addFood(journal, today, (addDay == "" ? today : addDay), meal, id)
   action afterLog:
-    if logError == "":
-      nav = back(nav)
+    match logged:
+      some(r):
+        if r.ok:
+          journal = r.journal
+          nav = back(nav)
+      none:
+        refresh board
+  action afterChange:
+    match changed:
+      some(r):
+        if r.ok:
+          journal = r.journal
+      none:
+        refresh board
   action remove(id: string):
-    send changed = removeEntry(today, id)
+    send changed = removeEntry(journal, today, id)
   action drink(glasses: number):
-    send changed = setWater(today, today, glasses)
+    send changed = setWater(journal, today, today, glasses)
   action openLog:
     kind = "run"
     minutes = 30
@@ -372,10 +393,15 @@ component App:
   action nudgeMinutes(by: number):
     minutes = max(5, min(240, minutes + by))
   action train:
-    send trained = logWorkout(today, kind, minutes, formatTime(time.epochAtZero + performanceNow(), time.utcOffset, "short"))
+    send trained = logWorkout(journal, today, kind, minutes, formatTime(time.epochAtZero + performanceNow(), time.utcOffset, "short"))
   action afterTrain:
-    if trainError == "":
-      nav = back(nav)
+    match trained:
+      some(r):
+        if r.ok:
+          journal = r.journal
+          nav = back(nav)
+      none:
+        refresh board
   action welcome:
     nav = go(nav, path("welcome"))
   action begin:
@@ -410,12 +436,17 @@ component App:
   action chooseLevel(l: string):
     level = l
   action finish:
-    send saved = saveProfile(today, name, goal, weight, target, height, age, level, kcalPlan, proteinPlan, carbsPlan, fatPlan)
+    send saved = saveProfile(journal, today, name, goal, weight, target, height, age, level, kcalPlan, proteinPlan, carbsPlan, fatPlan)
   action afterSave:
-    if saveError == "":
-      nav = select(select(nav, nav.tab), "today")
+    match saved:
+      some(r):
+        if r.ok:
+          journal = r.journal
+          nav = select(select(nav, nav.tab), "today")
+      none:
+        refresh board
   action reset:
-    send changed = resetDemo(today)
+    send changed = resetDemo(journal, today)
   view:
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" display="flex" flex-direction="column" background-color="page" color="ink" font-family="system-ui" testId="app":
       column flex=1 min-height=0 position="relative":

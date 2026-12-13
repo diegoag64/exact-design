@@ -116,7 +116,7 @@ const binary = {
   Ge: (a, b) => a >= b,
 };
 
-export function session(app, root, answer, render) {
+export function session(app, root, answer, render, record) {
   const def = app.components[root],
     nav = navigation(app.routes);
   const constants = Object.assign(Object.create(null), ops, nav);
@@ -139,7 +139,7 @@ export function session(app, root, answer, render) {
     typeof BroadcastChannel === 'function'
       ? new BroadcastChannel('ember:' + app.digest)
       : null;
-  const shared = (key) => key !== 'now' && Object.hasOwn(def.state, key);
+  const shared = (key) => key !== 'now' && key !== record?.slot && Object.hasOwn(def.state, key);
   if (sync) {
     const id = crypto.randomUUID();
     let joined = false;
@@ -221,8 +221,14 @@ export function session(app, root, answer, render) {
               ? ''
               : Object.fromEntries(Object.entries(app.types[t]).map(([k, type]) => [k, empty(type)]));
   state.nav = nav.start();
-  for (const [k, [init, persist]] of Object.entries(def.state))
-    state[k] = (persist ? JSON.parse(localStorage.getItem('state:' + k)) : null) ?? value(init);
+  for (const [k, [init, persist]] of Object.entries(def.state)) {
+    if (persist && k === record?.slot) state[k] = record.read();
+    else state[k] = (persist ? JSON.parse(localStorage.getItem('state:' + k)) : null) ?? value(init);
+  }
+  if (record) record.subscribe(() => {
+    state[record.slot] = record.read();
+    update();
+  });
   for (const [k, [, , type, defaults]] of Object.entries(def.resources)) {
     state[k] = empty(type);
     if (defaults?.length) Object.assign(state[k], Object.fromEntries(defaults.map((x) => value(x))));
@@ -292,8 +298,11 @@ export function session(app, root, answer, render) {
     try {
       callback();
       for (const [k, v] of Object.entries(changes)) {
+        if (def.state[k]?.[1]) {
+          if (k === record?.slot) record.write(v);
+          else localStorage.setItem('state:' + k, JSON.stringify(v));
+        }
         state[k] = v;
-        if (def.state[k]?.[1]) localStorage.setItem('state:' + k, JSON.stringify(v));
         if (k === 'nav') {
           const url = nav.top(v).url;
           if (nav.replaces(v) || url === location.pathname + location.search)
@@ -322,14 +331,18 @@ export function session(app, root, answer, render) {
   function send(k, source, args) {
     const [refresh, then, mode] = def.mutations[k];
     pending.add(k);
+    const commit = async (inputs) => {
+      const result = await answer(source, inputs, {}, storage, {});
+      if (mode !== 'Queue' && queues.get(k) !== job) return;
+      state[k] = result;
+      refresh.forEach(invalidate);
+      cache.clear();
+      if (then) state[then]();
+    };
     const run = async () => {
       try {
-        const result = await answer(source, args, {}, storage, {});
-        if (mode !== 'Queue' && queues.get(k) !== job) return;
-        state[k] = result;
-        refresh.forEach(invalidate);
-        cache.clear();
-        if (then) state[then]();
+        if (record) await record.mutate(args, commit);
+        else await commit(args);
       } catch (error) {
         console.error(source, error);
       } finally {

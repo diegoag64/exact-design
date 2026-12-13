@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const revision = 'aeed32b8dbdca55a9014ecae7d974b673e6c5f92';
@@ -28,7 +28,27 @@ if (head.stdout.toString().trim() !== revision)
   throw Error('Set EXACT3 to an Exact3 checkout at ' + revision);
 if (!existsSync(resolve(sdk, 'node_modules/playwright-core/index.mjs')))
   run(['bun', 'install', '--frozen-lockfile'], sdk);
-run(['cargo', 'build', '--locked', '-p', 'exact-cli', '-p', 'contract', '--bins'], sdk);
+run(['cargo', 'build', '--locked', '-p', 'exact-cli', '-p', 'contract', '-p', 'exact-js-ts-build', '--bins'], sdk);
+// Match the native driver versions in the pinned SDK's js/ts-build.
+if (!process.env.EXACT_TS_TOOLS_DIR) {
+  const tools = resolve(target, 'ts-tools');
+  const platform = process.platform + '-' + process.arch;
+  const bundler = '@esbuild/' + platform;
+  const checker = '@typescript/typescript-' + platform;
+  mkdirSync(resolve(tools, 'bin'), { recursive: true });
+  await Bun.write(resolve(tools, 'package.json'), JSON.stringify({
+    private: true, dependencies: { [bundler]: '0.28.2', [checker]: '7.0.2' },
+  }));
+  run(['bun', 'install', '--ignore-scripts'], tools);
+  for (const [name, source] of [
+    ['bin/exact-ts-build', resolve(target, 'debug/exact-ts-build')],
+    ['bin/esbuild', resolve(tools, 'node_modules', bundler, 'bin/esbuild')],
+    ['lib', resolve(tools, 'node_modules', checker, 'lib')],
+  ]) {
+    if (!existsSync(source)) throw Error('Missing Exact3 TypeScript dependency ' + source);
+    if (!existsSync(resolve(tools, name))) symlinkSync(source, resolve(tools, name));
+  }
+}
 const manifest = resolve(target, 'Cargo.toml');
 await Bun.write(
   manifest,

@@ -119,8 +119,6 @@ function seed(today: string): Data {
 }
 
 let cache: Data | undefined;
-// Another Exact3 preview of this app wrote the shared board.
-export function invalidateBoard() { cache = undefined; }
 async function load(storage: Storage, today: string): Promise<Data> {
   if (cache) return cache;
   try {
