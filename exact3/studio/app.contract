@@ -1514,7 +1514,7 @@ component Studio:
   action resumeOnboarding:
     preparedPreview = false
     prepareUrl = resumePreview
-    prepareName = searchParam(top(nav), "name")
+    prepareName = setupName
     prepareViewports = searchParam(top(nav), "viewports")
     onboardWaiting = true
     nameProject()

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -208,7 +209,10 @@ async function connection() {
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
     const views = page.locator('iframe[src*="/?__ed_frame="]');
-    await views.nth(1).waitFor({ state: 'attached' });
+    // A newly attached iframe can still have an empty URL. Wait for the
+    // two previews used below to load before capturing their frame handles.
+    await Promise.all([0, 1].map(i =>
+      views.nth(i).contentFrame().getByTestId('water-count').first().waitFor({ state: 'attached' })));
     const today = await views.elementHandles();
     if (builtin) {
       assert.ok(await today[0].evaluate(el => el.getRootNode().host?.matches('exact-preview[data-exact-preview]')));
@@ -384,6 +388,48 @@ async function sharedCharts() {
     await page.context().close();
   }
 }
+async function recoverDiscovery() {
+  // Reserve the same address throughout, but fail every connection until
+  // the user starts the app and refreshes the open onboarding dialog.
+  let online = false;
+  const app = createServer((req, res) => {
+    if (!online) return req.socket.destroy();
+    if (req.url === '/routes.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ routes: [{ name: 'home', pattern: '/' }] }));
+    }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><title>Recovered</title><p>Recovered preview</p>');
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(20000);
+  try {
+    await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + app.address().port;
+    const page = await context.newPage();
+    const get = id => page.getByTestId(id);
+    const writes = [];
+    page.on('request', request => {
+      if (request.url() === studio + '/_studio/library') writes.push(request.postDataJSON().op);
+    });
+    await page.goto(studio + '/?connect=' + origin + '&viewports=Phone');
+    await get('onboarding-error').waitFor();
+    assert.equal(await get('onboarding-title').textContent(), 'Set up project');
+    online = true;
+    await get('onboarding-refresh').click();
+    await get('onboarding-frame').locator('iframe').contentFrame().getByText('Recovered preview').waitFor();
+    await get('onboarding-loading').waitFor({ state: 'detached' });
+    assert.equal(await get('onboarding-title').textContent(), 'Set up project');
+    assert.equal(await get('onboarding-summary').textContent(), '1 screen × 1 device');
+    await get('onboarding-finish').click();
+    await page.locator('[data-testid="canvas-stage"] iframe').first().contentFrame().getByText('Recovered preview').waitFor();
+    assert.deepEqual(writes, ['prepare', 'onboard']);
+  } finally {
+    await context.close();
+    app.close();
+  }
+}
+
 async function runtimeDiscovery() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(20000);
@@ -629,6 +675,11 @@ try {
   if (process.env.DISCOVERY_APP && matches('runtime discovery')) {
     await runtimeDiscovery();
     console.log('PASS runtime discovery, onboarding, canvas and reload');
+    passed++;
+  }
+  if (process.env.DISCOVERY_APP && matches('runtime recovery')) {
+    await recoverDiscovery();
+    console.log('PASS offline onboarding refresh, default project name and one prepare');
     passed++;
   }
   if (matches('tabs')) {

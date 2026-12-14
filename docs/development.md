@@ -112,7 +112,9 @@ For trusted local apps, run `bun run dev:exact3 --discover-previews`. This enabl
 
 The development server keeps the approved bridges in memory until restart. Each tab reloads once when it first needs a bridge missing from its document policy. Studio resumes the prepared project and onboarding choices in that tab. Finish transient edits before switching projects. Reopening a saved local project after restart checks its connection again. Standalone builds still require an explicit list.
 
-Run `CASE='^(runtime discovery|tabs|connection)$' bun run test:exact3 --discover-previews` to exercise onboarding, switching from an older tab and connected previews.
+If the app is offline when onboarding opens, start it and click **Refresh screens**. Studio retries preview registration for that workspace. A setup link without a name keeps the default “Set up project” title.
+
+Run `CASE='^(runtime discovery|runtime recovery|tabs|connection)$' bun run test:exact3 --discover-previews` to exercise onboarding, offline recovery, switching from an older tab and connected previews.
 
 [The publisher](https://github.com/expo/exact3/blob/2edbcd1e6070c62709fe42167c0e95b45ada7129/web/AUTHORING.md#preview-another-app) accepts one `web_previews.origin` for bound URLs. The [launcher](../exact3/builtin-previews.ts) stages a temporary Studio copy with Contract `iframe` elements and Ember’s bridge. For additional projects, a publication step writes the same explicit bridge list to the generated `frame-src` policy and the SDK’s `data-preview-origins` attribute on every Studio page. It rejects unexpected markup. The SDK runtime stays unchanged. Use the same `DESIGN_PORT` and flags for publication and the running helper.
 
