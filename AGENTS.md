@@ -17,6 +17,12 @@ Keep drafts separate from source writes. Preserve digest checks and compiler val
 
 Keep workspace and camera state in the existing Contract and model. Browser modules handle browser input and focus without creating a second state model.
 
+## Temporary Exact3 review builds
+
+Reuse read-only publications and logs when the commit, SDK pin, toolchain and flags match and the evidence answers the question. For private builds on Macs with `exact-review-cache`, each reviewer runs `run=$(exact-review-cache start exact-design "$label" --owner "$owner" --base "$base" --head "$head")` with the review label, reviewer and pinned commits. Export only the needed revisions into `$run/base` and `$run/head`. Follow [development setup](docs/development.md) separately for each pin. Keep writable targets private and evidence in `$run/evidence`.
+
+After all consumers finish, stop your temporary servers, leave the exports and run `exact-review-cache finish "$run"`. Report sizes, warnings and unfinished runs. Keep active ports and developer checkouts untouched. Cleanup stays manual and requires explicit authorization.
+
 ## Verify changes
 
 Use the root package scripts to select checks for the changed behavior:
