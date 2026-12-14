@@ -61,8 +61,8 @@ export async function checkEditing(build: Build) {
     );
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');
-    await writeFile(module, original.replace('export function addFood', 'function addFood'));
-    await assert.rejects(checkLayout(dir, 'app.contract', before), /addFood/);
+    await writeFile(module, original.replace('export function proposeEdit', 'function proposeEdit'));
+    await assert.rejects(checkLayout(dir, 'app.contract', before), /proposeEdit/);
     await writeFile(module, original);
     assert.equal(await read(), before);
     await applyDesignDraft(dir, [patch]);

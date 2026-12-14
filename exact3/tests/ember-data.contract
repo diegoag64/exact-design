@@ -1,33 +1,42 @@
 // The publication test prepends Ember's record types and copies its app.ts.
 // Day 20768 is 2026-11-11, matching the seeded dashboard scenario.
 component App:
-  state journal = "" persist
+  state journal = ""
+  state operation = ""
+  state inputs: string[] = []
+  state ticket = 1
+  state ready = false
+  resource proposal = proposeEdit(journal, ticket, operation, inputs) when ready && operation != "" as shape string else empty()
+  action stored(result: string):
+    if result.startsWith("read:"):
+      journal = result.slice(5)
+      ready = true
+    elif result.startsWith("saved:"):
+      journal = result.slice(6)
+      ticket = ticket + 1
+      operation = ""
+  action edit(op: string, args: string[]):
+    operation = op
+    inputs = args
   state index = 20768
   resource board = loadBoard(journal, index) as shape Board else empty()
   resource day = loadDay(journal, index, "") as shape Day else empty()
   resource foods = searchFoods("pizza") as shape Food[] else empty()
-  mutation changed as shape Reply queue then afterChange
-  action afterChange:
-    match changed:
-      some(r):
-        if r.ok:
-          journal = r.journal
-      none:
-        refresh board
   action drink:
-    send changed = setWater(journal, board.today, board.today, 7)
+    edit("water", [board.today, "7"])
   action add:
-    send changed = addFood(journal, board.today, board.today, "dinner", "pizza")
+    edit("add", [board.today, board.today, "dinner", "pizza"])
   action remove:
-    send changed = removeEntry(journal, board.today, "2026-11-11-dinner-pizza-1")
+    edit("remove", [board.today, "2026-11-11-dinner-pizza-1"])
   action train:
-    send changed = logWorkout(journal, board.today, "walk", 10, "9:00 AM")
+    edit("train", [board.today, "walk", "10", "9:00 AM"])
   action profile:
-    send changed = saveProfile(journal, board.today, "Alex", "maintain", 74, 74, 178, 31, "moderate", 2200, 150, 240, 70)
+    edit("profile", [board.today, "Alex", "maintain", "74", "74", "178", "31", "moderate", "2200", "150", "240", "70"])
   action reset:
-    send changed = resetDemo(journal, board.today)
+    edit("reset", [board.today])
   view:
     column:
+      ember-storage message=stored proposal=proposal ticket=ticket width=0 height=0
       text board.label testId="label"
       text board.profile.name testId="name"
       text (board.water.toFixed(0)) testId="water"

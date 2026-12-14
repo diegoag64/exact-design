@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
 import { studioInteractions, emberInteractions } from './tests/interactions.mjs';
-import { publishedData, sharedJournal } from './tests/ember-data.mjs';
+import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
 const browser = await chromium.launch({
@@ -285,13 +285,19 @@ try {
     passed++;
   }
   if (matches('ember data publication')) {
-    await publishedData(browser);
-    console.log('PASS Ember data on the official Exact3 web publisher');
+    await publishedData(browser, await publication());
+    console.log('PASS Ember data across two Exact3 publications');
     passed++;
   }
-  if (matches('ember shared journal')) {
-    await sharedJournal(browser, ember);
-    console.log('PASS Ember v1 journal, simultaneous appends and reloads');
+  for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
+    if (!matches(name + ' shared journal')) continue;
+    await sharedJournal(browser, origin, name === 'published' ? await publication() : null);
+    console.log('PASS', name, 'v1 journal, simultaneous appends, queued changes and reloads');
+    passed++;
+  }
+  if (matches('published storage migration')) {
+    await storageMigration(browser, await publication());
+    console.log('PASS published storage migration, large diaries and failure recovery');
     passed++;
   }
   if (matches('connection')) {
