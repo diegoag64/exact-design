@@ -12,7 +12,7 @@ const units =
   /^(?:width|height|min-width|max-width|min-height|max-height|gap|row-gap|column-gap|inset|left|right|top|bottom|margin.*|padding.*|border.*(?:radius|width)|font-size|letter-spacing|flex-basis)$/;
 const tags = { row: 'div', column: 'div', scroll: 'div', text: 'span', image: 'span', link: 'a' };
 const svg = 'http://www.w3.org/2000/svg';
-export function presenter(app, draw, hatch, views = {}) {
+export function presenter(app, draw, views = {}) {
   const root = document.getElementById('exact-root');
   const sheet = document.createElement('style');
   document.head.append(sheet);
@@ -298,8 +298,7 @@ export function presenter(app, draw, hatch, views = {}) {
     const focused = document.activeElement;
     const topKey = String(constants.top(state.nav).id);
     let top;
-    const canvas = [],
-      mounted = [];
+    const canvas = [];
     function children(parent, body, s, slot, owner, instances, sv = false, callers = '') {
       const old = objects.get(parent)?.children ?? new Map(),
         next = new Map();
@@ -376,7 +375,6 @@ export function presenter(app, draw, hatch, views = {}) {
               // row keys. Keep their caller path in the instance identity.
               objects.get(el).caller = chain;
             }
-            if (props.hatch) mounted.push(el);
           }
           if (props.navigationPresentation && props.navigationKey === topKey) top = el;
           objects.get(el).keys = keys;
@@ -405,7 +403,6 @@ export function presenter(app, draw, hatch, views = {}) {
       main.dataset.canGoBack = String(constants.stack(state.nav).length > 1);
       record.back = state[record.props.navigationBack];
     }
-    for (const el of mounted) hatch?.({ element: el, hatch: objects.get(el).props.hatch });
     for (const el of canvas) {
       const width = el.clientWidth,
         height = el.clientHeight,

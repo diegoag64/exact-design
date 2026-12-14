@@ -1,9 +1,8 @@
 import { session } from './session';
 import { presenter } from './dom';
-import { create } from './studio/modules/web/index';
+import { create, destroy } from './studio/modules/web/index';
 import { renderReply } from './studio/modules/web/reply';
 import { render } from '../studio/render';
-import { element } from '../studio/modules/web/index';
 
 const app = await (await fetch('/contract.json')).json();
 const draw = (_surface, args, ctx, frame) => render(args, ctx, frame);
@@ -30,6 +29,7 @@ const views = {
   'studio-data'(node, props) {
     if (node.isConnected) return;
     create('studio-data', node, '{}', (event, ...args) => props[event](null, ...args));
+    addEventListener('pagehide', (event) => { if (!event.persisted) destroy(node); });
   },
 };
-session(app, 'Studio', answer, presenter(app, draw, element, views));
+session(app, 'Studio', answer, presenter(app, draw, views));

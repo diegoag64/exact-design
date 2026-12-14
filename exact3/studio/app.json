@@ -33,7 +33,6 @@
   "modules": ["studio-data", "studio-reply"],
   "hatches": {
     "preview-engines": [
-      "web",
       "macos"
     ],
     "canvas": [
@@ -58,6 +57,7 @@
     "plan-boxes",
     "plan-text",
     "plan-view",
+    "press-tone",
     "preview-animations",
     "preview-blur",
     "screen-theme",

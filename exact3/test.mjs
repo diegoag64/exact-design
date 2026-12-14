@@ -189,6 +189,12 @@ async function connection() {
       .frames()
       .filter((f) => f.url().includes('__ed_frame=') && new URL(f.url()).pathname === '/');
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
+    if (await page.evaluate(() => typeof SharedWorker === 'function')) {
+      const engine = page.locator('iframe[title="Project data runtime"]');
+      await engine.first().waitFor({ state: 'attached' });
+      assert.equal(await engine.count(), 1, 'All project frames must share one preview engine');
+      assert.equal(new URL(await engine.getAttribute('src')).origin, new URL(frames[0].url()).origin);
+    }
     const [a, b] = frames;
     await a
       .getByTestId('water-more')

@@ -36,6 +36,38 @@ export async function studioData(browser, studio, helper) {
     await context.route(helper + '/agent/action', (route) => route.fulfill({ json: { records: [] } }));
     await page.goto(url);
     await expect('Add screen');
+    // The native hatch is inert in this publication. The root web module
+    // must pin the scheme and keep selected presses in their colour family.
+    const pressed = async (name, background, ink) => {
+      const control = page.getByRole('button', { name, exact: true });
+      await control.hover();
+      await page.mouse.down();
+      try {
+        const paint = await control.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [style.backgroundColor, style.color];
+        });
+        assert.equal(paint[0], background, name + ' pressed fill');
+        if (ink) assert.equal(paint[1], ink, name + ' pressed text');
+      } finally {
+        await page.mouse.up();
+      }
+    };
+    const scheme = (value) => page.waitForFunction((expected) =>
+      getComputedStyle(document.documentElement).colorScheme === expected, value);
+    await scheme('light');
+    await pressed('Layer', 'rgb(245, 245, 245)');
+    await scheme('dark');
+    await pressed('Layer', 'rgb(15, 58, 89)');
+    await scheme('light');
+    await pressed('Pan', 'rgb(229, 229, 229)');
+    await scheme('dark');
+    await pressed('Pan', 'rgb(5, 90, 153)');
+    await scheme('light');
+    await pressed('Point', 'rgb(229, 229, 229)', 'rgb(36, 36, 36)');
+    await scheme('dark');
+    await pressed('Point', 'rgb(15, 58, 89)');
+    await scheme('light');
     const mixed = page.getByTestId('mixed');
     const reference = page.getByTestId('reference');
     const answer = page.getByTestId('chat-text-answer');
@@ -99,6 +131,11 @@ export async function studioData(browser, studio, helper) {
     await expect('loaded 1 of 1');
     assert.equal(subscriptions, 1, 'Refreshing a snapshot must not start another preview subscription');
     assert.equal(operations.size, 18, [...operations].join(', '));
+    // Retiring the module must release the document-wide theme override.
+    await scheme('light');
+    await press('Close editor');
+    await page.locator('studio-data').waitFor({ state: 'detached' });
+    await page.locator('#ed-scheme-pin').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
   } catch (error) {
     console.log(errors, await page.locator('body').innerText());

@@ -139,6 +139,11 @@ async function build(name: string) {
       define: {
         STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
         STUDIO_SOURCES: JSON.stringify(app.sources),
+        STUDIO_PRESS: JSON.stringify({
+          selected: app.tokens['surface.selected-pressed'],
+          action: app.tokens['surface.action-pressed'],
+          ink: app.tokens['ink.primary'],
+        }),
       },
     });
     if (!bundle.success) throw new AggregateError(bundle.logs);
