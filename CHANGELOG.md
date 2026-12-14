@@ -49,6 +49,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Updated the opt-in Exact3 SDK to `2edbcd1e6`. Rerun `bun run setup:exact3` and restart the launcher. Studio keeps its [preview adapter](docs/development.md#published-studio-previews) so projects can use different origins.
+
 - Exact3 development, builds and tests now use the SDK web publisher for both apps. Rerun `bun run setup:exact3` and restart the launcher. The original SDK commands are unchanged.
 
 - Exact3 Studio draws frame labels, selection handles and snap guides through a shared web module. It redraws them when the canvas changes size, fonts load or the window moves between displays.
