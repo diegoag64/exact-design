@@ -9,8 +9,17 @@ function mountContextMenu(root, signal) {
   const place = () => {
     if (!point || !menu.matches(':popover-open')) return;
     const { width, height } = menu.getBoundingClientRect();
-    menu.style.left = Math.max(0, Math.min(point.x, innerWidth - width)) + 'px';
-    menu.style.top = Math.max(0, Math.min(point.y, innerHeight - height)) + 'px';
+    // Match Studio's context-point fallbacks. Flip around the pointer first.
+    // If neither vertical side fits, dock in the nearer right-hand corner.
+    const { x, y } = point;
+    const right = Math.max(0, innerWidth - width - 8);
+    const bottom = Math.max(0, innerHeight - height - 8);
+    const left = x >= 0 && x + width <= innerWidth ? x
+      : x >= width && x <= innerWidth ? x - width : right;
+    const top = y >= 0 && y + height <= innerHeight ? y
+      : y >= height && y <= innerHeight ? y - height : null;
+    menu.style.left = (top === null ? right : left) + 'px';
+    menu.style.top = (top ?? (y > innerHeight / 2 ? bottom : 8)) + 'px';
   };
   const open = () => {
     if (!pending) return;
@@ -46,6 +55,12 @@ function mountContextMenu(root, signal) {
     if (!event.buttons) release();
   };
   root.addEventListener('contextmenu', request, { capture: true, signal });
+  window.addEventListener('keydown', (event) => {
+    if (!pending || event.key !== 'Escape') return;
+    cancel();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true, signal });
   window.addEventListener('mouseup', release, { capture: true, signal });
   window.addEventListener('pointerup', release, { capture: true, signal });
   window.addEventListener('pointercancel', cancel, { capture: true, signal });
@@ -172,9 +187,10 @@ export function mountEditor(node, signal) {
   const root = node.closest('main');
   if (!root) throw Error('The Studio module must be mounted inside the editor');
   const context = { element: root, hatch: 'preview-engines' };
+  // Pending menus must consume Escape before the canvas capture listener.
+  mountContextMenu(root, signal);
   element(context);
   mountDrawers(root, signal);
-  mountContextMenu(root, signal);
 
   // Exact3 emits literal :active rules with !important. Only override the
   // selected variants and the timeline's neutral ink, using compiled Forma.
@@ -187,7 +203,7 @@ export function mountEditor(node, signal) {
       position: fixed;
       inset: 0 auto auto 0;
       margin: 0;
-      max-height: 100vh;
+      max-height: calc(100dvh - 16px);
       overflow-y: auto;
     }
     main [data-center="x"] { translate: -50% 0; }

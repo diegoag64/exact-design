@@ -70,7 +70,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Exact3 Studio keeps right-click menus on screen when the available actions change. Escape returns focus to the source button or canvas.
+- Exact3 Studio flips right-click menus near window edges and keeps them on screen as actions change. Escape cancels a held right-click without exiting Edit mode and returns focus to the source button or canvas when a menu is open.
 
 - Exact3 Studio keeps your place when you scroll up during a streaming reply. Sending or queuing a message brings the latest reply back into view. **Copy Contract** now uses Exact3’s clipboard adapter.
 - Exact3 Studio can select individual rows in reused preview components, even when two copies use the same row keys. The first click after entering Edit mode waits for the preview's layer tree.

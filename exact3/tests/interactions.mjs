@@ -111,12 +111,16 @@ export async function studioInteractions(browser, studio) {
     assert.ok(await focused(button('Description')));
     await page.mouse.click(1170, 890, { button: 'right' });
     await menu.waitFor();
-    const { x, y, width, height } = await menu.boundingBox();
-    assert.ok(x >= 0 && y >= 0 && x + width <= desktop.width && y + height <= desktop.height);
+    // Selection updates the available actions asynchronously. Allow the
+    // resize observer to reposition the menu after the new rows render.
+    await page.waitForFunction(() => {
+      const box = document.getElementById('studio-menu').getBoundingClientRect();
+      return box.left === 1170 && box.bottom === 890;
+    });
     await page.setViewportSize({ width: 1024, height: 640 });
     await page.waitForFunction(() => {
       const box = document.getElementById('studio-menu').getBoundingClientRect();
-      return box.width > 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+      return box.width > 0 && box.right === innerWidth - 8 && box.bottom === innerHeight - 8;
     });
     await page.mouse.click(10, 10);
     await menu.waitFor({ state: 'hidden' });
@@ -132,6 +136,14 @@ export async function studioInteractions(browser, studio) {
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     assert.ok(await focused(stage));
+    await stage.evaluate((el) => el.dispatchEvent(new PointerEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: 990, clientY: 600,
+    })));
+    await menu.waitFor();
+    await page.waitForFunction(() => {
+      const box = document.getElementById('studio-menu').getBoundingClientRect();
+      return box.right === 990 && box.bottom === 600;
+    });
   } finally {
     await page.close();
   }
