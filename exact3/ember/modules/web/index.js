@@ -48,6 +48,33 @@ function mountIcons(root, signal) {
   probe.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/%3E';
 }
 
+// The publisher moves focus with Left/Right. Keep one Tab stop while
+// exploring the strip, leaving route selection to the normal press action.
+function mountTabs(root, signal) {
+  const tabs = root.querySelector('[role="tablist"]');
+  if (!tabs) return;
+  const buttons = [...tabs.querySelectorAll('button[role="tab"]')];
+  function setStop(stop) {
+    for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+  }
+  tabs.addEventListener('focusin', event => {
+    if (buttons.includes(event.target)) setStop(event.target);
+  }, { signal });
+  tabs.addEventListener('focusout', event => {
+    // Once focus leaves, re-enter on the selected screen, even after exploring another tab.
+    if (tabs.contains(event.relatedTarget)) return;
+    const selected = buttons.find(button => button.getAttribute('aria-selected') === 'true');
+    if (selected) setStop(selected);
+  }, { signal });
+  tabs.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    if (event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    buttons.at(event.key === 'Home' ? 0 : -1)?.focus();
+  }, { signal });
+}
+
 // Contract owns the selected value and tab stop. Route arrow keys through
 // the same button press as a pointer so shared previews update together.
 function moveRadio(event) {
@@ -82,6 +109,7 @@ export function create(tag, element, raw, send) {
       const root = element.closest('main');
       if (!root || lifetime.signal.aborted) return;
       root.addEventListener('keydown', moveRadio, { signal: lifetime.signal });
+      mountTabs(root, lifetime.signal);
       mountIcons(root, lifetime.signal);
     });
     return {

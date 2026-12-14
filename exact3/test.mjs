@@ -10,8 +10,9 @@ import { checkGraphics, mountPublication, publishedOrigin } from './tests/public
 import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
+import { emberInput, studioTouch } from './tests/web-input.mjs';
 
-const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
+const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
 });
@@ -432,6 +433,24 @@ async function publication() {
   return site;
 }
 try {
+  if (matches('web input')) {
+    async function checkInput(engine) {
+      await emberInput(engine, ember);
+      await emberInput(engine, publishedOrigin, await publication());
+      await studioTouch(engine, studio, ember);
+      console.log('PASS', engine.browserType().name(), 'Ember keyboard and touch input and Studio touch selection');
+      passed++;
+    }
+    await checkInput(browser);
+    if (process.env.EXACT3_WEBKIT === '1') {
+      const webkitBrowser = await webkit.launch();
+      try {
+        await checkInput(webkitBrowser);
+      } finally {
+        await webkitBrowser.close();
+      }
+    }
+  }
   if (matches('studio interactions')) {
     await studioInteractions(browser, studio);
     console.log('PASS Studio modal focus, shortcuts and menu placement');
