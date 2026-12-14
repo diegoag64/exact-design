@@ -31,7 +31,7 @@
     }
   },
   "grants": ["clipboard.write"],
-  "modules": ["studio-data", "studio-reply", "studio-marks"],
+  "modules": ["studio-data", "studio-reply", "studio-marks", "studio-frame"],
   "hatches": {
     "preview-engines": [
       "macos"
@@ -43,9 +43,6 @@
       "macos"
     ],
     "control": [
-      "macos"
-    ],
-    "preview": [
       "macos"
     ]
   },

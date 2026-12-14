@@ -35,7 +35,7 @@ export async function checkTranscript(page, update) {
   const port = page.getByTestId('chat-transcript');
   const gap = () => port.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   const atEnd = () => page.waitForFunction(() => {
-    const el = document.getElementById('chat-scroll');
+    const el = document.querySelector('[data-testid="chat-transcript"]');
     return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
   });
   await update(24);
@@ -83,7 +83,7 @@ export async function checkTranscript(page, update) {
   await port.hover();
   await page.mouse.wheel(0, -180);
   await page.waitForFunction(() => {
-    const el = document.getElementById('chat-scroll');
+    const el = document.querySelector('[data-testid="chat-transcript"]');
     return el.scrollHeight - el.clientHeight - el.scrollTop > 100;
   });
   const reading = await port.evaluate((el) => el.scrollTop);

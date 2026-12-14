@@ -58,17 +58,6 @@ export function presenter(app, views = {}) {
     }
     return rules.get(rule);
   }
-  addEventListener('message', (e) => {
-    for (const f of root.querySelectorAll('iframe')) {
-      if (
-        f.contentWindow === e.source &&
-        f.src &&
-        new URL(f.src).origin === e.origin &&
-        typeof e.data === 'string'
-      )
-        objects.get(f)?.message?.(e.data);
-    }
-  });
   const openers = new WeakMap();
   const covered = new Set();
   let presentation;
@@ -163,8 +152,9 @@ export function presenter(app, views = {}) {
       case 'submit':
       case 'keydown':
         break;
+      case 'load':
       case 'message':
-        objects.get(el).message = (data) => run(null, data);
+        // Module events are delivered by the view, not by its wrapper.
         break;
       case 'pointerdown':
         el.onpointerdown = (e) => {

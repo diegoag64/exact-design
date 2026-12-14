@@ -1,8 +1,8 @@
 // Regions measure everything inside a rectangle dragged with Shift. The preview owns the
 // region and draws it; this module relays input for frames that do not take the pointer
 // (outside app editing), Alt+A and Escape while the studio has focus, and Copy clicks.
-import {canvasAvailable,canvasFrame} from './canvas-navigation.js';
-const FRAMES='#canvas-stage > [data-testid^="frame-"] iframe';
+import {CANVAS_STAGE,CANVAS_FRAME,canvasAvailable,canvasFrame} from './canvas-navigation.js';
+const FRAMES=CANVAS_FRAME+' iframe';
 
 export function installPlanRegions(root){
   const states=new Map(); // iframe → {region, copy, text}, as each preview reports it
@@ -30,7 +30,7 @@ export function installPlanRegions(root){
   // Window capture runs before Exact's own handlers, so a region never also starts a frame drag.
   const press=e=>{
     prune();
-    if(e.button!==0||!root.contains(e.target)||!e.target.closest?.('#canvas-stage')||e.target.closest?.('button,input,select,textarea,[role="menu"],[role="menuitem"]'))return;
+    if(e.button!==0||!root.contains(e.target)||!e.target.closest?.(CANVAS_STAGE)||e.target.closest?.('button,input,select,textarea,[role="menu"],[role="menuitem"]'))return;
     const frame=frameAt(e.clientX,e.clientY);if(frame)lastFrame=frame;
     if(e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!hand()&&canvasAvailable(root)&&frame){
       const at=local(frame,e.clientX,e.clientY);

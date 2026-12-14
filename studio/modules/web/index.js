@@ -1,18 +1,18 @@
 // Browser-owned DOM work belongs in an Exact hatch, outside data sources.
 // The data runtime survives changes to the visible canvas and Preview frames.
-import {installCanvasNavigation,canvasFrame} from './canvas-navigation.js';
+import {CANVAS_STAGE,CANVAS_FRAME as FRAME,installCanvasNavigation,canvasFrame} from './canvas-navigation.js';
 import {installMenus} from './menus.js';
 import {installTooltips} from './tooltips.js';
 import {installNumberFields} from './number-fields.js';
 import {installPlanRegions} from './plan-regions.js';
 const hosts=new WeakMap();
-const FRAME='#canvas-stage > [data-testid^="frame-"]',DETAIL='exact-design:preview-detail';
+const DETAIL='exact-design:preview-detail';
 // Chrome's will-change transform hint keeps a layer's texture scale but never lets it fall below the device
 // scale from 25% zoom up. At 32% zoom that is ten times the pixels the canvas shows: with many screens in
 // view it exceeds the browser's tile budget, and tiles of the previews and of the studio itself go blank.
 // Exact adds that hint to a moving frame, so the studio outranks it and keeps each frame on a layer of
 // its own with a flat 3D transform instead. A pan then moves textures drawn for the current zoom.
-const PAINT=`${FRAME}{will-change:auto!important;transform:translateZ(0)}[data-region-ready] #canvas-stage,[data-region-ready] #canvas-stage *{cursor:crosshair!important}`;
+const PAINT=`${FRAME}{will-change:auto!important;transform:translateZ(0)}[data-region-ready] ${CANVAS_STAGE},[data-region-ready] ${CANVAS_STAGE} *{cursor:crosshair!important}`;
 // A zoom would draw every preview again at each step. While a compositor animation runs on a frame, Chrome
 // keeps its textures and draws again only when the zoom passes 1.5 times their scale, with no device-scale
 // floor. This one moves the frame along Z, which without perspective changes nothing on screen; keyframes
