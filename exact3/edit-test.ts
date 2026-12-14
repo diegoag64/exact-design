@@ -114,13 +114,15 @@ export async function checkEditing(build: Build) {
     await assert.rejects(checkLayout(dir, 'app.contract', before + '\ninvalid syntax\n'));
     const greeting = (expr: string) => before.replace('${board.profile.name}', '${' + expr + '}');
     await checkLayout(dir, 'app.contract', greeting('board.profile.name.split(" ").slice(0, 1).join("")'));
-    // Valid Contract syntax can still fail the official web publisher.
-    const unsupported = before.replace(/^( +)Hourly\(.*\)$/m, '$1iframe src="https://example.com/" title="Preview"');
-    assert.notEqual(unsupported, before);
+    // Web previews are supported, but Apply still needs a literal sandbox policy.
+    const preview = before.replace(/^( +)Hourly\(.*\)$/m, '$1iframe src="https://example.com/" title="Preview"');
+    assert.notEqual(preview, before);
+    await checkLayout(dir, 'app.contract', preview.replace('iframe src=', 'iframe sandbox="allow-scripts" src='));
     await assert.rejects(
-      writeChanges(dir, [{ file: 'app.contract', before, after: unsupported }]),
-      /WebView projection/,
+      writeChanges(dir, [{ file: 'app.contract', before, after: preview }]),
+      /literal sandbox policy/,
     );
+    assert.equal(await read(), before);
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');
     await writeFile(module, original.replace('export function proposeEdit', 'function proposeEdit'));
