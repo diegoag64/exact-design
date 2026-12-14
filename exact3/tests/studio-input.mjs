@@ -43,6 +43,36 @@ export async function checkTranscript(page, update) {
   await update(36);
   await atEnd();
 
+  // Put the scroll and layout change in one frame, before either the scroll
+  // event or ResizeObserver can run. Waiting between them hides the race.
+  const overlap = await port.evaluate(async (el) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const end = () => el.scrollHeight - el.clientHeight;
+    const reply = el.querySelector('studio-reply');
+    await frame();
+    const bottom = end();
+    el.scrollTop -= 180;
+    const reading = el.scrollTop;
+    reply.append('\nMore of the same reply.\nAnother line.');
+    await frame();
+    const grew = end() > bottom;
+    const keptPlace = el.scrollTop === reading;
+
+    // Start above the end independently, even if the first check failed.
+    el.scrollTop = reading;
+    await frame();
+    const previousEnd = end();
+    const height = el.style.height;
+    el.scrollTop = previousEnd;
+    el.style.height = '80px'; // A queued follow-up takes room below the transcript.
+    await frame();
+    const resumed = end() > previousEnd && end() - el.scrollTop <= 1;
+    el.style.height = height;
+    await frame();
+    return { grew, keptPlace, resumed };
+  });
+  assert.deepEqual(overlap, { grew: true, keptPlace: true, resumed: true });
+
   // A real wheel gesture must scroll the drawer without moving its parent.
   await port.hover();
   await page.mouse.wheel(0, -180);

@@ -3,27 +3,20 @@ import { element, elementEnded } from '../studio/modules/web/index';
 // Streaming text, Markdown layout and composer resizing can all move the end.
 // While reading older messages, leave the browser's scroll anchor alone.
 function followTranscript(port, content) {
-  let following = true;
-  let height, viewport;
-  const atEnd = () => port.scrollHeight - port.clientHeight - port.scrollTop <= 1;
-  const remember = () => {
-    // A scroll event can arrive before ResizeObserver settles a layout change.
-    if (height === port.scrollHeight && viewport === port.clientHeight) following = atEnd();
-  };
+  let previousEnd;
   const observer = new ResizeObserver(() => {
     if (!port.clientHeight) return; // The drawer stays mounted when hidden.
-    height = port.scrollHeight;
-    viewport = port.clientHeight;
-    if (following) port.scrollTop = height - viewport;
-    following = atEnd();
+    // A wheel gesture or the send action can move the viewport in the same
+    // frame as a reply grows. The scroll event may still be pending.
+    const end = port.scrollHeight - port.clientHeight;
+    if (previousEnd === undefined || Math.abs(port.scrollTop - previousEnd) <= 1) {
+      port.scrollTop = end;
+    }
+    previousEnd = end;
   });
   observer.observe(port);
   observer.observe(content);
-  port.addEventListener('scroll', remember);
-  return () => {
-    observer.disconnect();
-    port.removeEventListener('scroll', remember);
-  };
+  return () => observer.disconnect();
 }
 
 // Stop bubbling at the drawer. Keep the browser's default scroll and the

@@ -15,8 +15,11 @@ export async function studioChat(browser, studio, fixture) {
     await page.getByTestId('chat-model').filter({ hasText: 'Test model' }).waitFor();
     // A question makes the scripted model stream a reply without editing the app.
     const question = 'A question about **blue**\n' + 'Show the palette.\n'.repeat(64).trim();
-    await page.getByTestId('chat-composer').fill(question);
-    await page.getByTestId('chat-send').click();
+    const send = async (text) => {
+      await page.getByTestId('chat-composer').fill(text);
+      await page.getByTestId('chat-send').click();
+    };
+    await send(question);
     const transcript = page.getByTestId('chat-transcript');
     const user = transcript.getByTestId(/^chat-user-/);
     assert.equal(await user.innerText(), question);
@@ -33,19 +36,32 @@ export async function studioChat(browser, studio, fixture) {
       const el = document.getElementById('chat-scroll');
       return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
     });
-    await end();
-    const before = await camera();
-    await transcript.hover();
-    await page.mouse.wheel(0, -200);
-    await page.waitForFunction(() => {
-      const el = document.getElementById('chat-scroll');
-      return el.scrollHeight - el.clientHeight - el.scrollTop > 100;
-    });
-    assert.deepEqual(await camera(), before);
+    const scrollUp = async () => {
+      await end();
+      const before = await camera();
+      await transcript.hover();
+      await page.mouse.wheel(0, -200);
+      await page.waitForFunction(() => {
+        const el = document.getElementById('chat-scroll');
+        return el.scrollHeight - el.clientHeight - el.scrollTop > 100;
+      });
+      assert.deepEqual(await camera(), before);
+    };
     // Sending from higher in the conversation explicitly rejoins the end.
-    await page.getByTestId('chat-composer').fill('One more question');
-    await page.getByTestId('chat-send').click();
+    await scrollUp();
+    await send('One more question');
     await reply.nth(1).waitFor();
+    await end();
+    // The scripted provider holds a slow turn until stopped. Queuing a
+    // follow-up shrinks the transcript before the next answer arrives.
+    await send('A slow question');
+    await page.getByTestId('chat-stop').waitFor();
+    await scrollUp();
+    await send('Queued question');
+    await page.getByTestId('chat-queued').waitFor();
+    await end();
+    await page.getByTestId('chat-stop').click();
+    await reply.nth(2).waitFor();
     await end();
     await page.getByTestId('toggle-native').click();
     const drawer = page.getByTestId('native-drawer');
