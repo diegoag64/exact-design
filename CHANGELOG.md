@@ -84,6 +84,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Full-screen Preview in Exact3 Studio now keeps keyboard focus out of the editor. Escape from Close Preview dismisses the dialog and returns focus to Preview.
+
 - Reopening Exact3 Studio at its root address after restarting `--discover-previews` keeps the live preview when Studio restores the saved project key and layout, including Collage.
 
 - Onboarding previews now use the same bridge as the canvas when a local app address includes an explicit HTTP port 80 or leading zeros in the port.

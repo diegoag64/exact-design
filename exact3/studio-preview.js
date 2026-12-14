@@ -110,9 +110,10 @@ function followTranscript(port, content) {
 
 // Stop bubbling at the drawer. Keep the browser's default scroll and the
 // controls inside the drawer intact, including when there is no overflow.
-function mountDrawers(root, signal) {
+function mountPanels(root, signal) {
   const stop = (event) => event.stopPropagation();
   let chat, native, content, release;
+  let preview;
   function bind(previous, next) {
     if (previous !== next) {
       previous?.removeEventListener('wheel', stop);
@@ -121,6 +122,20 @@ function mountDrawers(root, signal) {
     return next;
   }
   function sync() {
+    // The two toolbars live in separate component copies. Present the
+    // single Contract dialog once, when its live contents are mounted.
+    const dialog = root.querySelector('dialog[data-testid="studio-preview"]');
+    if (dialog !== preview) {
+      preview = dialog;
+      if (dialog) {
+        dialog.showModal();
+      } else if (document.activeElement === document.body) {
+        // Removing a dialog via the close button skips native focus return.
+        // The visible toolbar may have changed while Preview was open.
+        const buttons = root.querySelectorAll('[data-testid="preview"]');
+        [...buttons].find(button => button.getClientRects().length)?.focus({ preventScroll: true });
+      }
+    }
     chat = bind(chat, root.querySelector('[data-testid="chat-drawer"]'));
     native = bind(native, root.querySelector('[data-testid="native-drawer"]'));
     const port = chat?.querySelector('[data-testid="chat-transcript"]');
@@ -204,7 +219,7 @@ export function mountEditor(node, signal) {
   // Pending menus must consume Escape before the canvas capture listener.
   mountContextMenu(root, signal);
   element(context);
-  mountDrawers(root, signal);
+  mountPanels(root, signal);
 
   // Exact3 emits literal :active rules with !important. Only override the
   // selected variants and the timeline's neutral ink, using compiled Forma.

@@ -68,3 +68,48 @@ export async function studioTouch(browser, studio, ember) {
     await page.close();
   }
 }
+
+export async function studioPreviewFocus(browser, studio, ember) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15000);
+  const get = id => page.getByTestId(id);
+  const dialog = page.getByRole('dialog', { name: /^Preview · .+/ });
+  async function open() {
+    await get('preview').focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    assert.ok(await dialog.evaluate(el => el.matches(':modal')));
+    assert.ok(await get('close-preview').evaluate(el => el.matches(':focus')));
+  }
+  async function closed() {
+    await get('live-screen').waitFor({ state: 'detached' });
+    await page.locator('[data-testid="preview"]:focus').waitFor();
+  }
+  try {
+    await page.goto(studio + '/?connect=' + ember + '&name=Ember&viewports=Phone&show=Today&skip=1');
+    await get('edit-app').waitFor();
+    await get('canvas-loading').waitFor({ state: 'detached' });
+    await open();
+    await get('preview').evaluate(el => el.focus());
+    assert.ok(await get('close-preview').evaluate(el => el.matches(':focus')));
+    await page.keyboard.press('Escape');
+    await closed();
+
+    await open();
+    const frame = get('live-screen').locator('iframe[title="Live app preview"]').contentFrame();
+    await frame.getByTestId('water-count').filter({ hasText: '5 of 8' }).first().waitFor();
+    await frame.getByTestId('water-more').first().focus();
+    await page.keyboard.press('Enter');
+    await frame.getByTestId('water-count').filter({ hasText: '6 of 8' }).first().waitFor();
+    await frame.getByTestId('add-dinner').first().focus();
+    await page.keyboard.press('Enter');
+    await frame.getByTestId('add-cancel').waitFor();
+    await page.keyboard.press('Escape');
+    await frame.getByTestId('add-cancel').waitFor({ state: 'detached' });
+    assert.ok(await dialog.isVisible());
+    await get('close-preview').click();
+    await closed();
+  } finally {
+    await page.close();
+  }
+}

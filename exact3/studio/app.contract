@@ -2092,9 +2092,11 @@ component Studio:
     codeOpen = !codeOpen
   action copyCode:
     copyText(doc.code)
-  action togglePreview:
-    preview = !preview
+  action openPreview:
     clicks = 0
+    preview = true
+  action closePreview:
+    preview = false
   action previewClick:
     clicks = clicks + 1
   view:
@@ -3064,7 +3066,7 @@ component Studio:
                         undo=command("undo", ""),
                         redo=command("redo", ""),
                         save=command("save", ""),
-                        preview=togglePreview,
+                        preview=openPreview,
                         exportCode=toggleCode,
                         toggle=toggleRight
                       )
@@ -3538,7 +3540,7 @@ component Studio:
                       undo=command("undo", ""),
                       redo=command("redo", ""),
                       save=command("save", ""),
-                      preview=togglePreview,
+                      preview=openPreview,
                       exportCode=toggleCode,
                       toggle=toggleRight
                     )
@@ -4510,50 +4512,51 @@ component Studio:
                 none:
                   column display="none"
             if preview:
-              column position="absolute" inset=0 z-index=10 background-color="surface.canvas" align-items="center" justify-content="center" gap=16 padding=24 box-sizing="border-box":
-                row width="90%" max-width=720 align-items="center" gap=8:
-                  column color="ink.secondary":
-                    Icon(name="play", size=14, angle=0)
-                  text doc.screenName font-weight=600 flex=1
-                  if clicks > 0:
-                    text `Clicked ${clicks}` font="type.caption"
-                      color="ink.secondary"
-                      padding="2px 8px"
-                      border-radius=10
-                      background-color="surface.field"
-                      testId="preview-clicks"
-                  IconButton(
-                    icon="x",
-                    label="Close preview",
-                    hint="Close preview",
-                    shortcut="",
-                    selected=false,
-                    disabled=editing,
-                    testId="close-preview",
-                    press=togglePreview
-                  )
-                scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu":
-                  column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen":
-                    if doc.route != "" && (missingRoutes.includes(doc.route) || linkState == "mismatch" || appOffline):
-                      column position="absolute" inset=0 align-items="center" justify-content="center" gap=12 padding=32 box-sizing="border-box" background-color="surface.panel" color="ink.secondary" text-align="center" testId="preview-unavailable":
-                        Icon(name="circle-alert", size=28, angle=0)
-                        text (linkState == "mismatch" || appOffline ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem"
-                          font-weight=600
-                          color="ink.primary"
-                    else:
-                      ScreenView(
-                        zoom=0,
-                        width=doc.width,
-                        height=doc.previewHeight,
-                        source=doc.previewSource,
-                        layers=doc.layers,
-                        prefix="preview",
-                        selected="",
-                        dx=0,
-                        dy=0,
-                        resizing=false,
-                        activate=previewClick
-                      )
+              dialog testId="studio-preview" aria-label=`Preview · ${doc.screenName}` close=closePreview width="100%" height="100%" max-width="100%" max-height="100%" margin=0 padding=0 border-width=0 color="ink.primary" background-color="surface.canvas":
+                column position="absolute" inset=0 z-index=10 background-color="surface.canvas" align-items="center" justify-content="center" gap=16 padding=24 box-sizing="border-box":
+                  row width="90%" max-width=720 align-items="center" gap=8:
+                    column color="ink.secondary":
+                      Icon(name="play", size=14, angle=0)
+                    text doc.screenName font-weight=600 flex=1
+                    if clicks > 0:
+                      text `Clicked ${clicks}` font="type.caption"
+                        color="ink.secondary"
+                        padding="2px 8px"
+                        border-radius=10
+                        background-color="surface.field"
+                        testId="preview-clicks"
+                    IconButton(
+                      icon="x",
+                      label="Close preview",
+                      hint="Close preview",
+                      shortcut="",
+                      selected=false,
+                      disabled=editing,
+                      testId="close-preview",
+                      press=closePreview
+                    )
+                  scroll width="100%" max-width=doc.width height=doc.previewHeight max-height="80%" overflow-x="scroll" border-radius="radius.panel" box-shadow="shadow.menu":
+                    column position="relative" width=doc.width height=doc.previewHeight overflow="hidden" background-color=(doc.previewSource == "" ? "paper" : "transparent") testId="live-screen":
+                      if doc.route != "" && (missingRoutes.includes(doc.route) || linkState == "mismatch" || appOffline):
+                        column position="absolute" inset=0 align-items="center" justify-content="center" gap=12 padding=32 box-sizing="border-box" background-color="surface.panel" color="ink.secondary" text-align="center" testId="preview-unavailable":
+                          Icon(name="circle-alert", size=28, angle=0)
+                          text (linkState == "mismatch" || appOffline ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem"
+                            font-weight=600
+                            color="ink.primary"
+                      else:
+                        ScreenView(
+                          zoom=0,
+                          width=doc.width,
+                          height=doc.previewHeight,
+                          source=doc.previewSource,
+                          layers=doc.layers,
+                          prefix="preview",
+                          selected="",
+                          dx=0,
+                          dy=0,
+                          resizing=false,
+                          activate=previewClick
+                        )
         if entry.name == "project" || entry.name == "addScreen":
           column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=420:
