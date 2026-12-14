@@ -319,6 +319,22 @@ export async function emberInteractions(browser, origin, site) {
     await page.keyboard.press('Escape');
     await path('/activity');
     await page.setViewportSize({ width: 390, height: 844 });
+    // Returning from a sheet and then switching tabs must keep the tab's
+    // own scroll frame. A generic inert wrapper loses that association.
+    await tap('tab-diary');
+    const diary = page.locator('#panel-diary [id^="content-"]').first();
+    await diary.waitFor();
+    await diary.evaluate(el => { el.scrollTop = 200; });
+    const saved = await diary.evaluate(el => el.scrollTop);
+    assert.ok(saved > 0);
+    await tap('fab-diary');
+    await id('add-cancel').waitFor();
+    await page.keyboard.press('Escape');
+    await path('/diary');
+    await tap('tab-activity');
+    await tap('tab-diary');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await diary.evaluate(el => el.scrollTop), saved);
     await tap('tab-profile');
     await tap('reset');
     const reset = id('confirm-reset');
