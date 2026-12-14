@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {scopePreviewIdentity} from './preview-identity';
 import {eventMessages} from './event-stream';
 import {sharedBundle,sharedRuntimeChunk,quietFrameSampler} from './shared-runtime';
@@ -284,7 +285,12 @@ export class ElementBridge {
     if(target.origin!==this.target)return new Response(null,{status:400});
     // An earlier build's page: the same route, from the files the dev server still holds for that build.
     const before=url.searchParams.get('__ed_before')??'';
-    if(before){if(!/^[a-f0-9]{32}$/.test(before))return new Response(null,{status:400});target.pathname=`/.exact/gen/${before}/index.html`;}
+    if(before){
+      if(!/^[a-f0-9]{32}$/.test(before))return new Response(null,{status:400});
+      // Published Ember has a different entry document for each route.
+      if(exact3Builds.get(this.target)?.published)target.searchParams.set('__ed_before',before);
+      else target.pathname=`/.exact/gen/${before}/index.html`;
+    }
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);
     if(origin)headers.set('origin',this.target);
     headers.delete(FIXTURE_HEADER);if(state)headers.set(FIXTURE_HEADER,fixtureHeader(state));

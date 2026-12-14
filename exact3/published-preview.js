@@ -1,0 +1,68 @@
+// Development-only bridge. Exact3 owns rendering, actions and navigation.
+(() => {
+  const { plan, version } = document.currentScript.dataset;
+  const params = new URLSearchParams(location.search);
+  const held = params.has('__ed_before');
+  // The router accepts only declared parameters. Keep the original URL for
+  // the proxy's deferred clients, even after in-app navigation.
+  const route = new URL(location.href);
+  for (const name of params.keys()) if (name.startsWith('__ed_')) route.searchParams.delete(name);
+  if (route.href !== location.href) {
+    window.__exactDesignEntry = location.href;
+    history.replaceState(history.state, '', route);
+  }
+  window.__exactDesignBuild = crypto.randomUUID();
+  function instanceOf(element) {
+    // A shared declaration can occur under several callers and keyed rows.
+    const path = [];
+    for (let node = element; node; node = node.parentElement)
+      if (node.dataset.k) path.unshift(node.dataset.k);
+    return path;
+  }
+  function connectControls(send) {
+    if (held || !params.has('__ed_frame') || window.__exactDesignPreviewState || !window.BroadcastChannel) return;
+    const channel = new BroadcastChannel('ember-controls:' + plan);
+    const id = crypto.randomUUID();
+    let current, joined = false, receiving = false;
+    channel.onmessage = ({ data }) => {
+      if (data.request) {
+        channel.postMessage({ to: data.request, values: current });
+        return;
+      }
+      if (data.to && (data.to !== id || joined)) return;
+      joined = true;
+      // Exact3 dispatches each module event in a microtask. Keep updating
+      // our baseline, but never broadcast a partially applied peer edit.
+      receiving = true;
+      for (const [name, value] of Object.entries(data.values)) {
+        if (!Object.hasOwn(current, name) || current[name] === value) continue;
+        send('message', name + ':' + value);
+      }
+      queueMicrotask(() => { receiving = false; });
+    };
+    channel.postMessage({ request: id });
+    return {
+      update(props) {
+        if (current && !receiving) {
+          const changes = Object.entries(props).filter(([name, value]) => current[name] !== value);
+          if (changes.length) {
+            joined = true;
+            channel.postMessage({ values: Object.fromEntries(changes) });
+          }
+        }
+        current = props;
+      },
+      destroy() { channel.close(); },
+    };
+  }
+  Object.assign(window.exact ??= {}, { plan, designHost: true, instanceOf, connectControls });
+  addEventListener('click', (event) => {
+    if (!document.getElementById('exact-inspect')) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, true);
+  if (!held) setInterval(async () => {
+    const reply = await fetch('/__dev/digest').catch(() => null);
+    if (reply?.ok && (await reply.text()) !== version) location.replace(window.__exactDesignEntry || location.href);
+  }, 2000);
+})();

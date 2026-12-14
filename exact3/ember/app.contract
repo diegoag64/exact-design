@@ -396,6 +396,54 @@ component App:
   // A link opens `/open` first, cold or warm; this leaves it for the route it names.
   task deepLink when top(nav).name == "opening":
     after(1, followLink)
+  // Only unsaved form values cross preview frames. Routes and pending writes stay local.
+  action sharedControl(packet: string):
+    if packet.startsWith("sharedPickedDay:"):
+      pickedDay = packet.slice(16)
+    elif packet.startsWith("sharedQuery:"):
+      query = packet.slice(12)
+    elif packet.startsWith("sharedMeal:"):
+      meal = packet.slice(11)
+    elif packet.startsWith("sharedAddDay:"):
+      addDay = packet.slice(13)
+    elif packet.startsWith("sharedKind:"):
+      kind = packet.slice(11)
+    elif packet.startsWith("sharedMinutes:"):
+      match parseNumber(packet.slice(14)):
+        some(n):
+          minutes = n
+        none:
+          minutes = minutes
+    elif packet.startsWith("sharedName:"):
+      name = packet.slice(11)
+    elif packet.startsWith("sharedGoal:"):
+      goal = packet.slice(11)
+    elif packet.startsWith("sharedWeight:"):
+      match parseNumber(packet.slice(13)):
+        some(n):
+          weight = n
+        none:
+          weight = weight
+    elif packet.startsWith("sharedTarget:"):
+      match parseNumber(packet.slice(13)):
+        some(n):
+          target = n
+        none:
+          target = target
+    elif packet.startsWith("sharedHeight:"):
+      match parseNumber(packet.slice(13)):
+        some(n):
+          height = n
+        none:
+          height = height
+    elif packet.startsWith("sharedAge:"):
+      match parseNumber(packet.slice(10)):
+        some(n):
+          age = n
+        none:
+          age = age
+    elif packet.startsWith("sharedLevel:"):
+      level = packet.slice(12)
   action step:
     now = performanceNow()
   action follow(url: string):
@@ -476,6 +524,20 @@ component App:
   view:
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" display="flex" flex-direction="column" background-color="page" color="ink" font-family="system-ui" testId="app":
       ember-storage message=stored proposal=proposal ticket=ticket choice=choice position="absolute" width=0 height=0
+      ember-controls message=sharedControl position="absolute" width=0 height=0
+        sharedPickedDay=pickedDay
+        sharedQuery=query
+        sharedMeal=meal
+        sharedAddDay=addDay
+        sharedKind=kind
+        sharedMinutes=minutes
+        sharedName=name
+        sharedGoal=goal
+        sharedWeight=weight
+        sharedTarget=target
+        sharedHeight=height
+        sharedAge=age
+        sharedLevel=level
       if !storageReady:
         scroll position="absolute" inset=0 z-index=30 background-color="page":
           column width="100%" max-width=480 box-sizing="border-box" padding=24 margin-left="auto" margin-right="auto" gap=12:

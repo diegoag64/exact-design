@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { builds, propose, type Build } from '../tools/exact3-inspection';
@@ -16,6 +16,7 @@ export async function checkEditing(build: Build) {
   const local = { ...build, dir };
   try {
     for (const file of Object.keys(build.files)) await copyFile(resolve(build.dir, file), resolve(dir, file));
+    if (build.published) await cp(resolve(build.dir, 'modules'), resolve(dir, 'modules'), { recursive: true });
     await symlink(resolve(build.dir, 'assets'), resolve(dir, 'assets'), 'dir');
     builds.set(key, local);
     const read = () => readFile(resolve(dir, 'app.contract'), 'utf8');
