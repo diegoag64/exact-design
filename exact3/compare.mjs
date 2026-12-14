@@ -12,6 +12,11 @@ const site = process.env.EMBER_SITE;
 const out = resolve('.exact/exact3-visuals', site ? 'published' : '');
 const pairs = [
   ['studio', '/', 'zoom', 1440, 900, 'light'],
+  ['studio-dark', '/', 'zoom', 1440, 900, 'dark'],
+  ['studio-narrow', '/', 'zoom', 900, 800, 'light'],
+  ['studio-layer', '/', 'layer-title', 1440, 900, 'light'],
+  ['studio-connected', '/', 'edit-app', 1440, 900, 'light'],
+  ['studio-connected-dark', '/', 'edit-app', 1440, 900, 'dark'],
   ['today', '/', 'water-more', 1440, 900, 'light'],
   ['phone', '/', 'water-more', 390, 844, 'light'],
   ['dark', '/', 'water-more', 390, 844, 'dark'],
@@ -54,7 +59,8 @@ async function compare(images) {
 try {
   await mkdir(out, { recursive: true });
   for (const [name, route, id, width, height, colorScheme] of pairs) {
-    if (site && name === 'studio') continue;
+    const studio = name.startsWith('studio');
+    if (site && studio) continue;
     if (process.env.CASE && !new RegExp(process.env.CASE).test(name)) continue;
     const page = await browser.newPage({
       viewport: { width, height },
@@ -69,11 +75,22 @@ try {
         ['reference', 5173],
         ['exact3', Number(process.env.DESIGN_PORT ?? 5273)],
       ]) {
-        const port = name === 'studio' ? base : base + 1;
+        const port = studio ? base : base + 1;
         const published = site && label === 'exact3';
         if (published) await mountPublication(page, site);
-        await page.goto((published ? publishedOrigin : 'http://127.0.0.1:' + port) + route);
+        const connected = name.startsWith('studio-connected');
+        const setup = connected ? '?connect=http://127.0.0.1:' + (base + 1) + '&name=Ember&viewports=Phone&show=Today&skip=1' : '';
+        await page.goto((published ? publishedOrigin : 'http://127.0.0.1:' + port) + route + setup);
         await page.getByTestId(id).first().waitFor({ timeout: 15000 });
+        if (connected) {
+          const frame = page.locator('iframe[title="Live app preview"]').first().contentFrame();
+          await frame.getByTestId('water-count').first().waitFor({ timeout: 15000 });
+          await page.getByTestId('canvas-loading').waitFor({ state: 'detached', timeout: 15000 });
+        }
+        if (name === 'studio-layer') {
+          await page.getByTestId(id).click();
+          await page.getByTestId('text-content').waitFor();
+        }
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(600);
         const path = resolve(out, name + '-' + label + '.png');

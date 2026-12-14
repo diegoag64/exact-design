@@ -168,6 +168,47 @@ export async function studioInteractions(browser, studio) {
   }
 }
 
+export async function emberRadios(browser, origin, site) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  try {
+    if (site) await mountPublication(page, site);
+    await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
+    for (const [route, name] of [
+      ['/diary', 'Day'], ['/diary/add', 'Meal'], ['/activity/log', 'Workout type'],
+      ['/onboarding', 'Goal'], ['/onboarding/body', 'Activity'],
+    ]) {
+      await page.goto(origin + route);
+      const group = page.getByRole('radiogroup', { name, exact: true });
+      const buttons = group.getByRole('radio');
+      const selected = group.getByRole('radio', { checked: true });
+      // Wait for journal hydration and the route's initial focus before
+      // exercising the keyboard from the checked control.
+      await selected.click();
+      const count = await buttons.count();
+      assert.ok(count > 1, name);
+      let index = await buttons.evaluateAll(nodes => nodes.indexOf(document.activeElement));
+      assert.ok(index >= 0, name + ' did not receive focus');
+      const check = async () => {
+        const states = await buttons.evaluateAll(nodes =>
+          nodes.map(n => [n.tabIndex, n.getAttribute('aria-checked'), n === document.activeElement]));
+        assert.deepEqual(states, states.map((_, i) => i === index ? [0, 'true', true] : [-1, 'false', false]), name);
+      };
+      await check();
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        index = (index + (key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1) + count) % count;
+        await page.keyboard.press(key);
+        await buttons.nth(index).and(selected).waitFor();
+        await check();
+      }
+      await page.keyboard.press('Tab');
+      assert.equal(await group.evaluate(el => el.contains(document.activeElement)), false, name);
+    }
+  } finally {
+    await page.context().close();
+  }
+}
+
 export async function emberInteractions(browser, origin, site) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce', colorScheme: 'dark' });
   page.setDefaultTimeout(6000);

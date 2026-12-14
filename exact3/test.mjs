@@ -8,7 +8,7 @@ import { publishedCanvas, sharedControls, studioSettings } from './tests/publish
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
-import { studioChat, studioInteractions, emberInteractions } from './tests/interactions.mjs';
+import { studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -424,6 +424,11 @@ try {
     passed++;
   }
   for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
+    if (matches(name + ' radio navigation')) {
+      await emberRadios(browser, origin, origin === publishedOrigin ? await publication() : null);
+      console.log('PASS', name, 'radio focus, selection, wrapping and Tab order');
+      passed++;
+    }
     if (!matches(name + ' interactions')) continue;
     await emberInteractions(browser, origin, origin === publishedOrigin ? await publication() : null);
     console.log('PASS', name, 'sheet dismissal, keyboard containment, history and reset confirmation');

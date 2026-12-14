@@ -78,6 +78,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- In Exact3 Ember, Tab visits each radio group once and the arrow keys move focus and selection together. Studio's preview selectors and Ember's tab dividers now match the original web controls more closely.
+
 - Exact3 Studio carries camera position, themes and other preferences across the renderer upgrade. Rebuilding Ember keeps each live preview on its current screen.
 
 - Published Ember previews keep Auto height for every list sample and preserve canvas settings in **Before**. Opening another meal clears the previous search across viewports.
