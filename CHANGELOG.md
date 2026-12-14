@@ -6,7 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- Run `bun run dev:exact3 --builtin-previews` to use [SDK-managed previews](docs/development.md#published-studio-previews) for the paired Ember app. Omit the flag when switching between projects.
+- Run `bun run dev:exact3 --builtin-previews` to use [SDK-managed previews](docs/development.md#published-studio-previews) for the paired Ember app. Add `--preview-project=http://127.0.0.1:5174` for each additional local app you want to preview and switch between.
 
 - Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
 
@@ -81,6 +81,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Below 15% zoom, canvas previews pause looping animations as well as dropping backdrop blur. Each animation waits at its current frame and continues from it once you zoom above 18%, so a zoomed-out canvas no longer keeps the GPU drawing every frame: with 30 Ember previews at rest, the browser's GPU process went from about half a processor core to idle. Animations that end by themselves still finish, and full-screen Preview is unchanged.
 
 ### Fixed
+
+- Onboarding previews now use the same bridge as the canvas when a local app address includes an explicit HTTP port 80 or leading zeros in the port.
 
 - Opening an Exact3 Ember link to Add Food or Log Workout now focuses the sheet title once the journal loads. Embedded previews leave focus in Studio.
 - Exact3 Studio waits for the workspace before accepting input. If storage is unavailable, the editor shows a readable error instead of an empty project. Rerun `bun run setup:exact3` and restart the launcher for the updated SDK.

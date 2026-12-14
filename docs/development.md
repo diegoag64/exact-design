@@ -98,13 +98,21 @@ Exact3 scopes element IDs inside repeated editors. Use the stable `data-testid` 
 
 `bun run publish:exact3:studio` writes the SDK output, data adapter, service worker and reader to a fresh directory under `.exact/exact3-published`. Set `STUDIO_SITE` to choose a new output path. The build uses the pinned syntax adapter for source argument order and pressed colors. Serve at the origin root on loopback with the matching helper at `DESIGN_PORT + 2`. Use the launcher for local editing. This output depends on local services.
 
-Run `bun run dev:exact3 --builtin-previews` and open the printed connection link to use [Exact3's sandboxed iframes](https://github.com/expo/exact3/issues/1114) in onboarding, the canvas and full-screen Preview. **This mode is for the paired Ember project only.** Other projects' frames cannot load. Restart without the flag for multi-project work. Both modes use the same workspace on the same Studio origin.
+Run `bun run dev:exact3 --builtin-previews` for [Exact3's sandboxed iframes](https://github.com/expo/exact3/issues/1114) in onboarding, the canvas and full-screen Preview. Ember is included. To switch between Ember and another local app, start that app and pass its exact HTTP origin at launch.
 
-For bound URLs, [the publisher](https://github.com/expo/exact3/blob/2edbcd1e6070c62709fe42167c0e95b45ada7129/web/AUTHORING.md#preview-another-app) requires one `web_previews.origin` and sets the document's `frame-src` accordingly. The [launcher](../exact3/builtin-previews.ts) stages a temporary Studio copy with Contract `iframe` elements and the paired project's bridge origin. The bridge also serves the hidden project data frame. Use the same `DESIGN_PORT` and flag for publication and the running helper. The default [frame module](../exact3/studio/modules/web/frame.js) supports project and bridge origins discovered at runtime.
+```sh
+bun run dev:exact3 --builtin-previews --preview-project=http://127.0.0.1:5174
+```
+
+Open the printed link for Ember. Connect the second app through Projects using the same address you declared. Repeat `--preview-project` for more apps. Each app gets a separate loopback bridge and storage origin. Studio rejects conflicting ports. Use a separate port for each app and match the hostname exactly, including `localhost` versus `127.0.0.1`.
+
+Only declared bridge origins can load. Connecting an undeclared app does not grant it preview access. Restart with its origin or omit both flags to use the default [frame module](../exact3/studio/modules/web/frame.js) for projects discovered at runtime. Both modes use the same workspace on the same Studio origin.
+
+[The publisher](https://github.com/expo/exact3/blob/2edbcd1e6070c62709fe42167c0e95b45ada7129/web/AUTHORING.md#preview-another-app) accepts one `web_previews.origin` for bound URLs. The [launcher](../exact3/builtin-previews.ts) stages a temporary Studio copy with Contract `iframe` elements and Ember’s bridge. For additional projects, a publication step writes the same explicit bridge list to the generated `frame-src` policy and the SDK’s `data-preview-origins` attribute on every Studio page. It rejects unexpected markup. The SDK runtime stays unchanged. Use the same `DESIGN_PORT` and flags for publication and the running helper.
 
 Both modes allow scripts, forms and same-origin storage on a separate origin. [Canvas navigation](../studio/modules/web/canvas-navigation.js) and [preview controls](../studio/modules/web/index.js) use the iframe inside the SDK's open shadow root. [State previews](../tools/preview-states.ts) check the parent window and editor origin before replying over the SDK's `exact-preview-connect` port. The default module checks the active frame window and origin on each readiness message.
 
-Run `bun run check:exact3 --builtin-previews` and `bun run build:exact3 --builtin-previews` to verify publication. Run `CASE='^connection' bun run test:exact3 --builtin-previews` for connected browser coverage.
+Run `bun run check:exact3 --builtin-previews` and `bun run build:exact3 --builtin-previews` to verify publication. Pass the same project flags to both commands. Run `CASE='^(connection|tabs)$' bun run test:exact3 --builtin-previews` to check connected previews, switching in both directions and isolation across two tabs. The test launcher declares its own discovery fixture as the second project.
 
 The native host still needs a matching frame view. Track native behavior, the publisher’s early input warning and editing with published Ember in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 

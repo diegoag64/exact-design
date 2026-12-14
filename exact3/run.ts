@@ -1,4 +1,4 @@
-import { stagePreviews } from './builtin-previews';
+import { previewProjects, publishPreviewPolicy, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
@@ -26,6 +26,12 @@ const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
 const paired = process.argv.includes('--builtin-previews');
 const project = 'http://127.0.0.1:' + (port + 1);
+const extras = process.argv.filter(arg => arg.startsWith('--preview-project=')).map(arg => arg.slice('--preview-project='.length));
+if (process.argv.includes('--preview-project') || (extras.length && !paired))
+  throw Error('Use --builtin-previews --preview-project=http://127.0.0.1:5174');
+const fixture = testing ? (await import('../tools/discovery-fixture')).startDiscoveryFixture(0) : null;
+if (fixture) extras.push('http://127.0.0.1:' + fixture.port);
+const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
 const buildOnly = process.argv.includes('--build');
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
@@ -106,19 +112,19 @@ async function compile(name: string, dir: string, stage = false) {
   app.version = createHash('sha256').update(JSON.stringify(after)).digest('hex');
   return { app, map, ir, after };
 }
-async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>, pairedProject = project): Promise<T> {
+async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>): Promise<T> {
   const dir = resolve(import.meta.dir, name);
   if (!paired || name !== 'studio') return run(dir);
   const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
   try {
-    return await run(await stagePreviews(dir, temp, pairedProject));
+    return await run(await stagePreviews(dir, temp, projects.get(project)!));
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
 }
 
-function build(name: string, pairedProject = project) {
-  return withSource(name, dir => publish(name, dir), pairedProject);
+function build(name: string) {
+  return withSource(name, dir => publish(name, dir));
 }
 
 async function publish(name: string, dir: string) {
@@ -152,6 +158,7 @@ async function publish(name: string, dir: string) {
         stdout: 'inherit', stderr: 'inherit',
       });
       if (await proc.exited) throw Error('Studio publication failed');
+      if (paired) await publishPreviewPolicy(site, projects);
       // The local data service and Markdown reader live at the worker's root.
       await Bun.write(resolve(site, 'studio-data.js'), await bundleData());
       await copyFile(resolve(import.meta.dir, 'studio-worker.js'), resolve(site, 'studio-worker.js'));
@@ -263,25 +270,18 @@ if (publishStudio) { await build('studio'); process.exit(0); }
 const [studio, ember] = await Promise.all([build('studio'), build('ember')]);
 if (!buildOnly) {
   if (paired) {
-    bridgeFor(project).previewEditor = 'http://127.0.0.1:' + port;
-    console.log('Built-in previews are restricted to ' + project + '. Restart without --builtin-previews for other projects.');
+    for (const origin of projects.keys()) bridgeFor(origin).previewEditor = 'http://127.0.0.1:' + port;
+    console.log('Built-in preview projects:', ...projects.keys());
   }
   if (!studio || !ember) throw Error('Missing development site');
   const service = startDiscoveryServer(helper, port);
   const servers = [service];
-  let fixtureStudio: typeof studio;
   for (const [index, initial] of [studio, ember].entries()) {
     const name = index ? 'ember' : 'studio';
     let current = initial,
       queue = Promise.resolve(),
       timer;
-    servers.push(Bun.serve({
-      hostname: '127.0.0.1', port: port + index,
-      fetch(req) {
-        if (!index && fixtureStudio && req.headers.has('x-design-test-fixture')) return fixtureStudio(req);
-        return current(req);
-      },
-    }));
+    servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: req => current(req) }));
     if (testing) continue;
     watch(resolve(import.meta.dir, name), (_, file) => {
       if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
@@ -296,16 +296,8 @@ if (!buildOnly) {
       }, 150);
     });
   }
-  if (testing) {
+  if (fixture) {
     const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
-    const fixture = (await import('../tools/discovery-fixture')).startDiscoveryFixture(0);
-    // Discovery scenarios use a different app. Publish their own single-origin
-    // document so both sets of tests run under the real SDK frame policy.
-    if (paired) {
-      const origin = 'http://127.0.0.1:' + fixture.port;
-      bridgeFor(origin).previewEditor = 'http://127.0.0.1:' + port;
-      fixtureStudio = await build('studio', origin);
-    }
     const manual = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
