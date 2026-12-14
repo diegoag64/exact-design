@@ -94,6 +94,7 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
         throw new Error(message||err.trim().slice(0,300)||'Exact refused this layout change.');
       }
     } finally {clearTimeout(timer);}
+    build?.validate(stage);
   } finally {await rm(stage,{recursive:true,force:true});}
 }
 export type SourceInverse={file:string;before:string;after:string};

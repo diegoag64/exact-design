@@ -27,7 +27,7 @@ fn expr(e: &Expr) -> V {
         Unary(op, e, _) => json!([format!("{op:?}"), expr(e)]),
         Binary(op, a, b, _) => json!([format!("{op:?}"), expr(a), expr(b)]),
         Ternary(c, a, b, _) => json!(["if", expr(c), expr(a), expr(b)]),
-        Call(name, xs, _) => json!(["call", name, args(xs)]),
+        Call(name, xs, span) => json!(["call", name, args(xs), span.line, span.col]),
         NamedArg(n, x, _) => json!(["named", n, expr(x)]),
         RecordUpdate { base, fields, .. } => json!(["update", expr(base), args(fields)]),
         Match {
@@ -138,12 +138,13 @@ fn statements(xs: &[Stmt]) -> Vec<V> {
                 statements(&some.1),
                 statements(none)
             ]),
-            Command { name, args: a, .. }
+            Command { name, args: a, span }
             | Call {
                 action: name,
                 args: a,
+                span,
                 ..
-            } => json!(["call", name, args(a)]),
+            } => json!(["call", name, args(a), span.line, span.col]),
             _ => panic!("unsupported action {s:?}"),
         })
         .collect()

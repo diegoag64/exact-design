@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { builds, propose, type Build } from '../tools/exact3-inspection';
 import { applyDesignDraft, bindingTargets, bindingKey } from '../tools/design-drafts';
 import { checkLayout } from '../tools/layout-source';
+import { writeChanges } from '../tools/change-set';
 
 // Exercise the same compiler map and digest-gated writer used by the inspector,
 // with a private app folder. Never write a test edit to the running demo.
 export async function checkEditing(build: Build) {
-  const dir = await mkdtemp(resolve(tmpdir(), 'design-exact3-'));
+  // The writer resolves the project root before looking up its compiler.
+  const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-exact3-')));
   const key = 'test:' + dir;
   const local = { ...build, dir };
   try {
@@ -51,6 +53,12 @@ export async function checkEditing(build: Build) {
       },
     };
     await assert.rejects(checkLayout(dir, 'app.contract', before + '\ninvalid syntax\n'));
+    const greeting = (expr: string) => before.replace('${board.profile.name}', '${' + expr + '}');
+    await checkLayout(dir, 'app.contract', greeting('board.profile.name.split(" ").slice(0, 1).join("")'));
+    await assert.rejects(
+      writeChanges(dir, [{ file: 'app.contract', before, after: greeting('board.profile.name.indexOf(" ")') }]),
+      /app\.contract:\d+:\d+: .*preview does not support indexOf/,
+    );
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');
     await writeFile(module, original.replace('export function addFood', 'function addFood'));

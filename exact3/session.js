@@ -8,34 +8,36 @@ const bind = (scope, keys, values) =>
 function navigation(routes) {
   let id = 0;
   const replacements = new WeakSet();
+  const pops = new WeakSet();
   const entry = (r, url = r.path) => ({ id: ++id, name: r.name, url });
   const tabs = routes.filter((r) => r.tab);
   if (!tabs.length) tabs.push(routes[0]);
   const initial = () => ({ tab: tabs[0].name, tabs: tabs.map((t) => ({ name: t.name, stack: [entry(t)] })) });
   const stack = (n) => n.tabs.find((t) => t.name === n.tab).stack;
-  function change(n, url, replace = false) {
+  function change(n, url, mode) {
     const path = new URL(url, location.href).pathname;
     const route = routes.find((r) => r.path === path) ?? routes[0];
     const next = structuredClone(n);
     if (route.tab) next.tab = route.name;
-    else if (route.parent != null) next.tab = routes[route.parent].name;
+    else if (mode === 'open' && route.parent != null) next.tab = routes[route.parent].name;
     const rows = stack(next);
     if (route.tab || route === routes[0]) rows.length = 0;
-    else if (replace && rows.length > 1) rows.pop();
-    if (replace) replacements.add(next);
+    else if (mode === 'replace' && rows.length > 1) rows.pop();
+    if (mode === 'replace') replacements.add(next);
     rows.push(entry(route, url));
     return next;
   }
-  const start = () => change(initial(), location.pathname + location.search);
+  const start = () => change(initial(), location.pathname + location.search, 'open');
   return {
     start,
     replaces: (next) => replacements.has(next),
+    pops: (next) => pops.has(next),
     stack,
     top: (n) => stack(n).at(-1),
     path: (name) => routes.find((r) => r.name === name).path,
     go: change,
-    open: change,
-    replace: (n, url) => change(n, url, true),
+    open: (n, url) => change(n, url, 'open'),
+    replace: (n, url) => change(n, url, 'replace'),
     select(n, tab) {
       const next = structuredClone(n);
       if (next.tab === tab) stack(next).length = 1;
@@ -44,7 +46,10 @@ function navigation(routes) {
     },
     back(n) {
       const next = structuredClone(n);
-      if (stack(next).length > 1) stack(next).pop();
+      if (stack(next).length > 1) {
+        stack(next).pop();
+        pops.add(next);
+      }
       return next;
     },
     searchParam: (e, k) => new URL(e.url, location.href).searchParams.get(k) ?? '',
@@ -73,7 +78,7 @@ const ops = {
   sum: (v) => v.reduce((a, b) => a + b, 0),
   sortBy: (xs, f, order) => xs.toSorted((a, b) => (f(a) - f(b)) * (order === 'desc' ? -1 : 1)),
   ...Object.fromEntries(
-    'at concat endsWith filter flat includes join map replaceAll slice startsWith toLowerCase toUpperCase toFixed trim'
+    'at concat endsWith filter flat includes join map replaceAll slice split startsWith toLowerCase toUpperCase toFixed trim'
       .split(' ')
       .map((k) => [k, (v, ...args) => v[k](...args)]),
   ),
@@ -91,6 +96,46 @@ const binary = {
   Gt: (a, b) => a > b,
   Ge: (a, b) => a >= b,
 };
+
+function browserCommands(currentEvent) {
+  return {
+    preventDefault: () => currentEvent()?.preventDefault(),
+    stopPropagation: () => currentEvent()?.stopPropagation(),
+    focus: (id) => requestAnimationFrame(() => document.getElementById(id)?.focus()),
+    selectText: (id) => requestAnimationFrame(() => document.getElementById(id)?.select()),
+    scrollIntoView: (id, ...options) =>
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView(Object.fromEntries(options))),
+    copyText: (text) => navigator.clipboard.writeText(text),
+    setScheme: (v) => (document.documentElement.style.colorScheme = v),
+  };
+}
+
+// The compiler accepts more built-ins than the comparison host implements.
+// Check even dormant branches before an edit can replace working source.
+export function validatePresenter(app) {
+  const supported = new Set([
+    ...Object.keys(ops), ...Object.keys(navigation(app.routes)), ...Object.keys(browserCommands()),
+    ...Object.keys(app.functions), ...Object.keys(app.types), 'pending', 'design',
+  ]);
+  function check(node, file, local) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node) && node[0] === 'call' && Array.isArray(node[2])) {
+      const [, name, , line, column] = node;
+      if (!supported.has(name) && !local?.has(name))
+        throw Error(`${file}:${line}:${column}: the Exact3 comparison preview does not support ${name}().`);
+    }
+    for (const child of Object.values(node)) check(child, file, local);
+  }
+  for (const component of Object.values(app.components)) {
+    const local = new Set(Object.keys(component.actions));
+    for (const [name, type] of Object.entries(component.params))
+      if (type === 'action') local.add(name);
+    check(component, component.file, local);
+  }
+  check(app.functions, 'app.contract');
+  check(app.styles, 'app.contract');
+  check(app.frames, 'app.contract');
+}
 
 export function session(app, root, answer, render, record) {
   const def = app.components[root],
@@ -225,16 +270,7 @@ export function session(app, root, answer, render, record) {
       queueMicrotask(paint);
     }
   }
-  const commands = {
-    preventDefault: () => event?.preventDefault(),
-    stopPropagation: () => event?.stopPropagation(),
-    focus: (id) => requestAnimationFrame(() => document.getElementById(id)?.focus()),
-    selectText: (id) => requestAnimationFrame(() => document.getElementById(id)?.select()),
-    scrollIntoView: (id, ...options) =>
-      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView(Object.fromEntries(options))),
-    copyText: (text) => navigator.clipboard.writeText(text),
-    setScheme: (v) => (document.documentElement.style.colorScheme = v),
-  };
+  const commands = browserCommands(() => event);
   function execute(rows, scope) {
     const s = Object.create(scope),
       read = (x) => value(x, s);
@@ -278,13 +314,17 @@ export function session(app, root, answer, render, record) {
           if (k === record?.slot) record.write(v);
           else localStorage.setItem('state:' + k, JSON.stringify(v));
         }
-        state[k] = v;
         if (k === 'nav') {
-          const url = nav.top(v).url;
-          if (nav.replaces(v) || url === location.pathname + location.search)
-            history.replaceState(v, '', url);
-          else history.pushState(v, '', url);
+          const { url, id } = nav.top(v);
+          // Only traverse an entry pushed by this session for this pane.
+          // A cold deep link or an embedded preview must not leave its host.
+          if (nav.pops(v) && window === window.top && history.state?.previous === id)
+            history.back();
+          else if (nav.pops(v) || nav.replaces(v) || url === location.pathname + location.search)
+            history.replaceState({ nav: v, previous: history.state?.previous }, '', url);
+          else history.pushState({ nav: v, previous: nav.top(state.nav).id }, '', url);
         }
+        state[k] = v;
       }
       if (sync) {
         const values = Object.fromEntries(Object.entries(changes).filter(([key]) => shared(key)));
@@ -406,9 +446,9 @@ export function session(app, root, answer, render, record) {
     }
     render({ state, value, handler, transaction, bind, constants, def, pending });
   }
-  history.replaceState(state.nav, '');
+  history.replaceState({ nav: state.nav }, '');
   addEventListener('popstate', (e) => {
-    state.nav = e.state ?? nav.start();
+    state.nav = e.state?.nav ?? nav.start();
     update();
   });
   addEventListener('resize', update);

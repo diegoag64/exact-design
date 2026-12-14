@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
+import { validatePresenter } from './session.js';
 import { builds, digests } from '../tools/exact3-inspection';
 import { readdirSync, existsSync, watch } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
@@ -55,8 +56,21 @@ const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
 const buildOnly = process.argv.includes('--build');
 const previous = new Map<string, string>();
+const contractFiles = (dir: string) =>
+  readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
+function project(dir: string, files = contractFiles(dir)) {
+  const result = Bun.spawnSync([bin + '/design-presenter', ...files], {
+    cwd: dir,
+    env: { ...process.env, EXACT_ROOT: sdk },
+    stderr: 'inherit',
+  });
+  if (!result.success) throw Error('The comparison preview cannot project this Contract.');
+  const app = JSON.parse(result.stdout.toString());
+  validatePresenter(app);
+  return app;
+}
 async function compile(name: string, dir: string, stage = false) {
-  const files = readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
+  const files = contractFiles(dir);
   const sources = [...files, 'app.forma', 'app.json'];
   if (name === 'ember') sources.push('app.ts');
   const before = await digests(dir, sources);
@@ -69,13 +83,7 @@ async function compile(name: string, dir: string, stage = false) {
     { cwd: dir, env: { ...process.env, EXACT_ROOT: sdk }, stderr: 'inherit', stdout: 'inherit' },
   );
   if (await proc.exited) throw Error(name + ' compilation failed');
-  const result = Bun.spawnSync([bin + '/design-presenter', ...files], {
-    cwd: dir,
-    env: { ...process.env, EXACT_ROOT: sdk },
-    stderr: 'inherit',
-  });
-  if (!result.success) throw Error(name + ' projection failed');
-  const app = JSON.parse(result.stdout.toString());
+  const app = project(dir, files);
   const map = await Bun.file(plan + '.map.json').json();
   app.digest = map.digest;
   app.testing = testing;
@@ -181,7 +189,7 @@ async function build(name: string) {
     files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));
   }
   if (name === 'ember')
-    builds.set(origin, { dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold });
+    builds.set(origin, { dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold, validate: project });
   if (buildOnly) {
     const out = resolve(root, '.exact/exact3-web', name);
     await mkdir(out, { recursive: true });
