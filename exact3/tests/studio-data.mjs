@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkCopy, checkTranscript, stubClipboard } from './studio-input.mjs';
 
 export async function studioData(browser, studio, helper) {
   const context = await browser.newContext();
@@ -38,8 +39,10 @@ export async function studioData(browser, studio, helper) {
     await context.route(helper + '/expo/setup', (route) =>
       route.fulfill({ json: { ok: true, account: 'Fixture account' } }));
     await context.route(helper + '/agent/action', (route) => route.fulfill({ json: { records: [] } }));
+    await stubClipboard(page);
     await page.goto(url);
     await expect('Add screen');
+    await checkCopy(page);
     // The native hatch is inert in this publication. The root web module
     // must pin the scheme and keep selected presses in their colour family.
     const pressed = async (name, background, ink) => {
@@ -120,6 +123,13 @@ export async function studioData(browser, studio, helper) {
     assert.equal(await mixed.getByText('**literal**').count(), 0);
     await mixed.getByText(entries[2].text, { exact: true }).waitFor();
     assert.equal(await mixed.locator('a, img').count(), 0);
+    await checkTranscript(page, async (count) => {
+      entries = [reply('stream', '**Streaming**\n\n' + 'A long answer.\n\n'.repeat(count) + 'Part ' + count)];
+      await press('Refresh replies');
+      await mixed.getByText('Part ' + count, { exact: false }).last().waitFor();
+      await mixed.getByText('Streaming', { exact: true }).waitFor();
+    });
+    entries = [stable];
     const key = await page.getByTestId('key').innerText();
     assert.match(key, /^p-/);
     await expect('screens 1');
@@ -168,11 +178,14 @@ export async function studioData(browser, studio, helper) {
     await expect('loaded 1 of 1');
     assert.equal(subscriptions, 1, 'Refreshing a snapshot must not start another preview subscription');
     assert.equal(operations.size, 18, [...operations].join(', '));
-    // Retiring the module must release the document-wide theme override.
+    // Retiring the module releases the theme override and both wheel listeners.
     await scheme('light');
     await press('Close editor');
     await page.locator('studio-data').waitFor({ state: 'detached' });
     await page.locator('#ed-scheme-pin').waitFor({ state: 'detached' });
+    for (const id of ['chat-drawer', 'native-drawer'])
+      await page.locator('#' + id).dispatchEvent('wheel', { bubbles: true, cancelable: true, deltaY: 60 });
+    await expect('pans 2');
     assert.deepEqual(errors, []);
   } catch (error) {
     console.log(errors, await page.locator('body').innerText());

@@ -48,13 +48,17 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 **Browser controls.** Keep `studio-data` inside the editor's `main`. On both web hosts it [mounts the preview controls](../exact3/studio-preview.js) there and releases them when the module is destroyed. Only macOS uses the `preview-engines` hatch. The web publisher needs a single literal `:active` value across a control's class choices. Keep the neutral press in Contract and use `data-press-tone` with the existing selection state for selected colors. The launcher supplies those colors from the compiled Forma theme.
 
-Run `CASE='^studio data publication|^studio interactions|^connection$' bun run test:exact3` to check pressed colors and theme switching in the published fixture, plus keyboard controls, the project iframe count, and sharing of both unsaved food searches and saved water entries across Ember previews.
+Both hosts use Exact3’s clipboard adapter for **Copy Contract**. Studio declares only `clipboard.write` in [app.json](../exact3/studio/app.json). The comparison launcher serves the adapter from the pinned SDK. The published fixture serves the publisher’s copy. Tests replace the browser clipboard so the adapter runs without reading or changing your clipboard.
+
+The editor attaches passive wheel listeners to `#chat-drawer` and `#native-drawer`. Keep the transcript inside `#chat-scroll` with one content column that can grow beyond the viewport. When either size changes, the editor keeps following unless the reader has scrolled more than one pixel above the previous bottom. This lets a scroll up or a send take effect even when a reply grows in the same frame. Sending a message scrolls to `#chat-end` and resumes following, including when the message queues. Native Studio will need equivalent drawer and transcript handling.
+
+Run `CASE='^studio data publication|^studio interactions|^studio chat rendering|^connection$' bun run test:exact3` to check copying, drawer scrolling, camera isolation, chat updates, theme switching, keyboard controls and shared Ember previews.
 
 **Dynamic styles.** Contract computes layer dimensions in screen pixels, before canvas zoom. Pass the same screen width to the layer and its selection outline. Keep icon angles and pulse delays as literal choices. The editor’s [web module](../exact3/studio-preview.js) handles percentage translations, progress transitions and the layer and swatch values supplied through declared data attributes. Browsers without typed CSS `attr()` use scoped CSS variables. The published data screen renders the real `ScreenLayer` and exercises both paths. The connection test checks that the canvas accepts input during the loading fade.
 
 Before enabling the Exact3 macOS Studio, implement and verify native equivalents for the web module’s floating bar and label centering, swatch colors, layer text colors and sizes, corner radii, and progress offsets and transitions. The macOS host does not run the web module.
 
-Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, and chat scroll following. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114) and context menus. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

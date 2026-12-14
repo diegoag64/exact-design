@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mountPublication } from './publication.mjs';
+import { checkCopy, stubClipboard } from './studio-input.mjs';
 
 const desktop = { width: 1440, height: 900 };
 
@@ -13,9 +14,12 @@ export async function studioChat(browser, studio, fixture) {
     await page.getByTestId('toggle-chat').click();
     await page.getByTestId('chat-model').filter({ hasText: 'Test model' }).waitFor();
     // A question makes the scripted model stream a reply without editing the app.
-    const question = 'A question about **blue**';
-    await page.getByTestId('chat-composer').fill(question);
-    await page.getByTestId('chat-send').click();
+    const question = 'A question about **blue**\n' + 'Show the palette.\n'.repeat(64).trim();
+    const send = async (text) => {
+      await page.getByTestId('chat-composer').fill(text);
+      await page.getByTestId('chat-send').click();
+    };
+    await send(question);
     const transcript = page.getByTestId('chat-transcript');
     const user = transcript.getByTestId(/^chat-user-/);
     assert.equal(await user.innerText(), question);
@@ -24,6 +28,50 @@ export async function studioChat(browser, studio, fixture) {
     await blue.waitFor();
     assert.equal(await reply.innerText(), 'I’ll try a cooler blue palette.');
     assert.ok(await blue.evaluate((el) => Number(getComputedStyle(el).fontWeight) >= 600), 'Expected bold blue');
+    const camera = () => page.evaluate(() => {
+      const { px, py, zoom } = window.exact.read();
+      return [px, py, zoom];
+    });
+    const end = () => page.waitForFunction(() => {
+      const el = document.getElementById('chat-scroll');
+      return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    });
+    const scrollUp = async () => {
+      await end();
+      const before = await camera();
+      await transcript.hover();
+      await page.mouse.wheel(0, -200);
+      await page.waitForFunction(() => {
+        const el = document.getElementById('chat-scroll');
+        return el.scrollHeight - el.clientHeight - el.scrollTop > 100;
+      });
+      assert.deepEqual(await camera(), before);
+    };
+    // Sending from higher in the conversation explicitly rejoins the end.
+    await scrollUp();
+    await send('One more question');
+    await reply.nth(1).waitFor();
+    await end();
+    // The scripted provider holds a slow turn until stopped. Queuing a
+    // follow-up shrinks the transcript before the next answer arrives.
+    await send('A slow question');
+    await page.getByTestId('chat-stop').waitFor();
+    await scrollUp();
+    await send('Queued question');
+    await page.getByTestId('chat-queued').waitFor();
+    await end();
+    await page.getByTestId('chat-stop').click();
+    await reply.nth(2).waitFor();
+    await end();
+    await page.getByTestId('toggle-native').click();
+    const drawer = page.getByTestId('native-drawer');
+    await drawer.waitFor();
+    const nativeCamera = await camera();
+    const wheel = { bubbles: true, cancelable: true, deltaY: 50, ctrlKey: true };
+    await drawer.dispatchEvent('wheel', wheel);
+    assert.deepEqual(await camera(), nativeCamera);
+    await page.getByTestId('canvas-stage').dispatchEvent('wheel', wheel);
+    assert.notEqual((await camera())[2], nativeCamera[2]);
   } finally {
     await page.context().close();
   }
@@ -35,8 +83,15 @@ export async function studioInteractions(browser, studio) {
   const button = (name) => page.getByRole('button', { name, exact: true }).first();
   const focused = (el) => el.evaluate((node) => node === document.activeElement);
   try {
+    await stubClipboard(page);
     await page.goto(studio);
     await button('Description').waitFor();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.getByTestId('export').click();
+    await checkCopy(page);
+    await page.getByTestId('close-export').click();
+    assert.deepEqual(errors, []);
     await button('New screen').click();
     await page.getByTestId('close-library').waitFor();
     assert.ok(await page.getByTestId('add-rectangle').evaluate((node) => !!node.closest('[inert]')));

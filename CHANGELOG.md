@@ -70,6 +70,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Studio keeps your place when you scroll up during a streaming reply. Sending or queuing a message brings the latest reply back into view. **Copy Contract** now uses Exact3’s clipboard adapter.
 - Exact3 Studio can select individual rows in reused preview components, even when two copies use the same row keys. The first click after entering Edit mode waits for the preview's layer tree.
 - Exact3 Ember keeps replacement meals safe from stale deletes in other tabs. The import screen highlights differences between similar journals, and save errors stay on the screen where the change started.
 - In the Exact3 preview, sheets prevent edits to the screen behind them. Ember returns to the tab that opened a sheet, keeps dismissed sheets out of Back navigation and separates the Reset and Cancel controls.

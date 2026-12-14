@@ -190,6 +190,8 @@ Each save compiles before it is written, then the previews update. When an answe
 - **Show code** lists the changed lines.
 - **Before** and **After** switch every screen between the app without that answer and the app now, without changing your code. On an earlier answer, **Before** takes out only that answer and keeps the ones after it; the studio builds that version first, which takes a few seconds. Press B to flip the latest one when you aren't typing. The first switch takes a moment to load; after that it is immediate. Sending a message, undoing or closing the chat returns to the current app.
 
+Chat follows the latest reply as it arrives. Scroll up to read earlier messages without moving the canvas. Scroll to the bottom or send another message to resume following.
+
 While the model works, you can send the next message, which waits its turn, or stop the answer. Anything already saved stays, with its **Undo** button. **New chat** clears the conversation and leaves the app as it is.
 
 Every answer that changed the app is also one entry in the [timeline](#inspect-the-timeline). The entry outlasts the conversation: after **New chat**, or after `bun run dev` restarts, select it there and click **Revert** to take the change back.

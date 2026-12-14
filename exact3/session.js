@@ -106,7 +106,7 @@ const binary = {
   Ge: (a, b) => a >= b,
 };
 
-function browserCommands(currentEvent) {
+function browserCommands(currentEvent, clipboard) {
   return {
     preventDefault: () => currentEvent()?.preventDefault(),
     stopPropagation: () => currentEvent()?.stopPropagation(),
@@ -114,7 +114,7 @@ function browserCommands(currentEvent) {
     selectText: (id) => requestAnimationFrame(() => document.getElementById(id)?.select()),
     scrollIntoView: (id, ...options) =>
       requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView(Object.fromEntries(options))),
-    copyText: (text) => navigator.clipboard.writeText(text),
+    copyText: (text) => clipboard?.writeText({ text }),
     setScheme: (v) => (document.documentElement.style.colorScheme = v),
   };
 }
@@ -146,7 +146,7 @@ export function validatePresenter(app) {
   check(app.frames, 'app.contract');
 }
 
-export function session(app, root, answer, render, local) {
+export function session(app, root, answer, render, { local, clipboard } = {}) {
   const def = app.components[root],
     nav = navigation(app.routes, app.digest);
   const constants = Object.assign(Object.create(null), ops, nav);
@@ -275,7 +275,7 @@ export function session(app, root, answer, render, local) {
       queueMicrotask(paint);
     }
   }
-  const commands = browserCommands(() => event);
+  const commands = browserCommands(() => event, clipboard);
   function execute(rows, scope) {
     const s = Object.create(scope),
       read = (x) => value(x, s);

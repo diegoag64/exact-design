@@ -32,7 +32,7 @@ const present = presenter(app, undefined, {
 // Only transient controls are shared by Studio frames. Each frame owns its
 // queue and reads the committed journal from the same origin database.
 const local = new Set(['journal', 'storageReady', 'storageError', 'edits', 'ticket', 'choices', 'choice']);
-session(app, 'App', (source, args) => sources[source](...args), present, local);
+session(app, 'App', (source, args) => sources[source](...args), present, { local });
 if (!compare)
   setInterval(async () => {
     const reply = await fetch('/__dev/digest').catch(() => null);

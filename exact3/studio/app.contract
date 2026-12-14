@@ -817,9 +817,6 @@ component Studio:
     send compared = chatAct(doc.projectKey, doc.projectUrl, op, "", "", "", id)
   action showAfter:
     compare("after", chat.before)
-  // The drawer sits on the canvas, which would otherwise take its scrolling.
-  action keepScroll:
-    stopPropagation()
   action afterAct:
     match acted:
       some(r):
@@ -1957,9 +1954,6 @@ component Studio:
       dragging = false
       dx = 0
       dy = 0
-  // A drawer sits on the canvas, which would otherwise take its scrolling.
-  action keepDrawerScroll:
-    stopPropagation()
   action wheel(e: WheelEvent):
     let wasCameraZoom = cameraZoom
     let wasCameraX = cameraX
@@ -3076,7 +3070,6 @@ component Studio:
                     act=act,
                     compare=compare,
                     showAfter=showAfter,
-                    keepScroll=keepScroll,
                     toggleDiff=toggleDiff,
                     summoned=chatMounted,
                     covered=panelOverlay,
@@ -3098,7 +3091,7 @@ component Studio:
                     close=toggleChat
                   )
                 if nativeOpen && doc.projectUrl != "":
-                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") wheel=keepDrawerScroll role="complementary" aria-label="Native preview" testId="native-drawer":
+                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") id="native-drawer" role="complementary" aria-label="Native preview" testId="native-drawer":
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle":
                       column color="ink.secondary" flex-shrink=0:
                         Icon(name="smartphone", size=14, angle=0)
