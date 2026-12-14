@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { probe } from './tests/studio-probes.mjs';
-import { publishedCanvas, sharedControls } from './tests/published-preview.mjs';
+import { publishedCanvas, sharedControls, studioSettings } from './tests/published-preview.mjs';
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
@@ -416,6 +416,11 @@ try {
   if (matches('studio interactions')) {
     await studioInteractions(browser, studio);
     console.log('PASS Studio modal focus, shortcuts and menu placement');
+    passed++;
+  }
+  if (matches('studio settings migration')) {
+    await studioSettings(browser, studio);
+    console.log('PASS Studio imports previous preferences and keeps newer choices');
     passed++;
   }
   for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
