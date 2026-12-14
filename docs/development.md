@@ -48,7 +48,7 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 **Browser controls.** Keep `studio-data` inside the editor's `main`. On both web hosts it [mounts the preview controls](../exact3/studio-preview.js) there and releases them when the module is destroyed. Only macOS uses the `preview-engines` hatch. The web publisher needs a single literal `:active` value across a control's class choices. Keep the neutral press in Contract and use `data-press-tone` with the existing selection state for selected colors. The launcher supplies those colors from the compiled Forma theme.
 
-Run `CASE='^studio data publication|^studio interactions|^connection$' bun run test:exact3` to check pressed colors and theme switching in the published fixture, plus keyboard controls and a shared project runtime in the comparison host.
+Run `CASE='^studio data publication|^studio interactions|^connection$' bun run test:exact3` to check pressed colors and theme switching in the published fixture, plus keyboard controls, the project iframe count, and sharing of both unsaved food searches and saved water entries across Ember previews.
 
 Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms, animations and other dynamic styles. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
