@@ -90,9 +90,19 @@ async function compile(name: string, dir: string, stage = false) {
   app.digest = map.digest;
   app.testing = testing;
   app.sites = {};
+  app.sharedSites = {};
+  const rootComponent = name === 'ember' ? 'App' : 'Studio';
   const address = ({ file, line, col }: { file: string; line: number; col: number }) =>
     [basename(file), line, col].join(':');
   map.nodes.forEach((node: any, i: number) => {
+    // Compiled-once bodies have a declaration but no caller chain. A nested
+    // inline expansion can leave multiple sites at one address (exact3#1235).
+    // Never choose an arbitrary edit target in that case.
+    if (!node.chain.length && node.component !== rootComponent) {
+      const key = address(node);
+      app.sharedSites[key] = Object.hasOwn(app.sharedSites, key) ? null : i;
+      return;
+    }
     const key = [node, ...node.chain].map(address).join('/');
     app.sites[key] ??= i;
   });
@@ -250,7 +260,6 @@ async function build(name: string) {
   };
 }
 const [studio, ember] = await Promise.all(['studio', 'ember'].map(build));
-if (testing) await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
 if (!buildOnly) {
   const service = startDiscoveryServer(helper, port);
   const servers = [service];
@@ -274,6 +283,7 @@ if (!buildOnly) {
     });
   }
   if (testing) {
+    const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
     const fixture = (await import('../tools/discovery-fixture')).startDiscoveryFixture(0);
     const manual = Bun.serve({
       hostname: '127.0.0.1',
@@ -286,9 +296,10 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
+    charts.release();
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);
   }
