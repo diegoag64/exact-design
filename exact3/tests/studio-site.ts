@@ -23,16 +23,19 @@ export async function studioSite(dir: string, cli: string) {
     await writeFile(resolve(app, 'app.contract'), [styles, icons, ...types, sources[0], fixture, layer[0]].join('\n'));
     for (const file of ['ui.contract', 'icons.contract', 'app.forma'])
       await copyFile(resolve(dir, file), resolve(app, file));
-    const { modules, web_live_markdown, hatches, data } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));
+    const { modules, web_live_markdown, hatches, data, grants } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));
     await writeFile(resolve(app, 'app.json'), JSON.stringify({
       name: 'Studio data', app: { id: 'dev.exactdesign.data', name: 'Studio data' }, modules, web_live_markdown,
-      hatches, data,
+      hatches, data, grants,
     }));
     for (const file of ['index.js', 'reply.js'])
       await copyFile(resolve(dir, 'modules/web', file), resolve(app, 'modules/web', file));
     execFileSync(cli, ['--static-web', 'build', app, '--out', target], { stdio: 'inherit' });
     const files = new Map<string, Blob>();
-    for (const path of ['index.html', 'exact-modules.mjs', 'exact-app-modules/index.js', 'exact-app-modules/reply.js']) {
+    for (const path of [
+      'index.html', 'exact-modules.mjs', 'exact-app-modules/index.js', 'exact-app-modules/reply.js',
+      'exact-pkg/clipboard/clipboard.mjs',
+    ]) {
       const file = Bun.file(resolve(target, path));
       files.set('/data-test/' + path, new Blob([await file.bytes()], { type: file.type }));
     }

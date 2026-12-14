@@ -13,6 +13,12 @@ component App:
   resource replies = transcript() as shape Transcript else empty()
   action reloadReplies:
     refresh replies
+  action copyCode:
+    copyText(doc.code)
+  state pans = 0
+  action pan(e: WheelEvent):
+    preventDefault()
+    pans = pans + 1
   state ready = false
   state watching = false
   action started:
@@ -76,14 +82,21 @@ component App:
         text "Pan"
       button press=toggleSelection class=(selected ? ChipSelected : Chip) aria-pressed=selected data-press-tone="chip":
         text "Point"
-      button "Refresh replies" press=reloadReplies
-      column testId="mixed":
-        for e in replies.entries key=e.id:
-          if e.kind == "text":
-            column white-space="pre-wrap" testId=`chat-text-${e.id}`:
-              studio-reply reply=e.text
-          else:
-            text e.text
+      button "Copy Contract" press=copyCode testId="copy-code"
+      textarea value=doc.code readonly=true aria-label="Contract source" height=32 testId="code"
+      column wheel=pan testId="stage":
+        text `pans ${pans}`
+        column id="native-drawer":
+          button "Refresh replies" press=reloadReplies
+        column id="chat-drawer":
+          column id="chat-scroll" height=120 overflow-y="auto" testId="chat-transcript":
+            column flex-shrink=0 testId="mixed":
+              for e in replies.entries key=e.id:
+                if e.kind == "text":
+                  column white-space="pre-wrap" testId=`chat-text-${e.id}`:
+                    studio-reply reply=e.text
+                else:
+                  text e.text
       column testId="reference":
         for e in replies.entries key=e.id:
           text e.text markup="markdown"

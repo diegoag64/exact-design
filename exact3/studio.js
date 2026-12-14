@@ -3,6 +3,7 @@ import { presenter } from './dom';
 import { create, destroy } from './studio/modules/web/index';
 import { renderReply } from './studio/modules/web/reply';
 import { render } from '../studio/render';
+import { implementation as clipboardSession } from '/exact-pkg/clipboard/clipboard.mjs';
 
 const app = await (await fetch('/contract.json')).json();
 const draw = (_surface, args, ctx, frame) => render(args, ctx, frame);
@@ -32,4 +33,10 @@ const views = {
     addEventListener('pagehide', (event) => { if (!event.persisted) destroy(node); });
   },
 };
-session(app, 'Studio', answer, presenter(app, draw, views));
+// Use the publisher's grant and foreground checks on the comparison host too.
+const clipboard = clipboardSession({
+  grants: STUDIO_GRANTS,
+  foreground: () => document.visibilityState !== 'hidden',
+});
+addEventListener('pagehide', (event) => { if (!event.persisted) clipboard.destroy(); });
+session(app, 'Studio', answer, presenter(app, draw, views), { clipboard });

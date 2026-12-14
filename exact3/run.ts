@@ -135,8 +135,9 @@ async function build(name: string) {
     const bundle = await Bun.build({
       entrypoints: [resolve(import.meta.dir, entry + '.js')],
       target: 'browser',
-      external: ['/studio-data.js'],
+      external: ['/studio-data.js', '/exact-pkg/clipboard/clipboard.mjs'],
       define: {
+        STUDIO_GRANTS: JSON.stringify(manifest.grants ?? []),
         STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
         STUDIO_SOURCES: JSON.stringify(app.sources),
         STUDIO_PRESS: JSON.stringify({
@@ -202,6 +203,7 @@ async function build(name: string) {
     ? await (await import('./tests/studio-site')).studioSite(dir, cli)
     : new Map<string, Blob>();
   if (name === 'studio') {
+    files.set('/exact-pkg/clipboard/clipboard.mjs', Bun.file(resolve(sdk, 'modules/packages/clipboard/web/clipboard.mjs')));
     files.set('/studio-reader.wasm', Bun.file(resolve(target, 'reader.wasm')));
     files.set('/studio-data.js', await bundleJS('studio-data'));
     files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));

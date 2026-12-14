@@ -134,10 +134,9 @@ component ChatDrawer:
     act: action
     compare: action
     showAfter: action
-    keepScroll: action
     toggleDiff: action
   view:
-    column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open && !covered ? "flex" : "none") wheel=keepScroll role="complementary" aria-label="Chat" testId="chat-drawer":
+    column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open && !covered ? "flex" : "none") id="chat-drawer" role="complementary" aria-label="Chat" testId="chat-drawer":
       row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle":
         column color="ink.secondary" flex-shrink=0:
           Icon(name="message-circle", size=14, angle=0)
@@ -172,8 +171,8 @@ component ChatDrawer:
               button press=suggest(idea) class=RowButton height="auto" min-height=32 padding="6px 10px" border="1px solid line.subtle" disabled=(!canAsk) testId="chat-idea":
                 text idea font="type.body" flex=1 min-width=0
       else:
-        column id="chat-scroll" flex=1 min-height=0 overflow-y="auto" scrollFollowEnd=true align-content="end" testId="chat-transcript":
-          column gap=10 padding="14px 14px 6px":
+        column id="chat-scroll" flex=1 min-height=0 overflow-y="auto" align-content="end" testId="chat-transcript":
+          column flex-shrink=0 gap=10 padding="14px 14px 0":
             for e in chat.entries key=e.id:
               if e.kind == "user":
                 column align-self="flex-end" max-width="88%" align-items="flex-end" gap=3 margin-top=6 animation=(still ? "none" : "chatIn 180ms ease-out both"):
@@ -294,7 +293,8 @@ component ChatDrawer:
                 text (chat.elapsed >= 5 ? `${chat.activity} · ${chat.elapsed} s` : chat.activity) font="type.caption"
                   color="ink.secondary"
                   font-variant-numeric="tabular-nums"
-            column id="chat-end" height=1
+            // Include the bottom inset in the send action’s scroll target.
+            column id="chat-end" height=7
       column flex-shrink=0 padding="6px 10px 10px" gap=8:
         if chat.queued != "":
           row gap=8 padding="6px 4px 6px 10px" align-items="center" border-radius="radius.control" background-color="surface.field" testId="chat-queued":

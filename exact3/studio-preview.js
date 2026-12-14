@@ -1,5 +1,65 @@
 import { element, elementEnded } from '../studio/modules/web/index';
 
+// Streaming text, Markdown layout and composer resizing can all move the end.
+// While reading older messages, leave the browser's scroll anchor alone.
+function followTranscript(port, content) {
+  let following = true;
+  let height, viewport;
+  const atEnd = () => port.scrollHeight - port.clientHeight - port.scrollTop <= 1;
+  const remember = () => {
+    // A scroll event can arrive before ResizeObserver settles a layout change.
+    if (height === port.scrollHeight && viewport === port.clientHeight) following = atEnd();
+  };
+  const observer = new ResizeObserver(() => {
+    if (!port.clientHeight) return; // The drawer stays mounted when hidden.
+    height = port.scrollHeight;
+    viewport = port.clientHeight;
+    if (following) port.scrollTop = height - viewport;
+    following = atEnd();
+  });
+  observer.observe(port);
+  observer.observe(content);
+  port.addEventListener('scroll', remember);
+  return () => {
+    observer.disconnect();
+    port.removeEventListener('scroll', remember);
+  };
+}
+
+// Stop bubbling at the drawer. Keep the browser's default scroll and the
+// controls inside the drawer intact, including when there is no overflow.
+function mountDrawers(root, signal) {
+  const stop = (event) => event.stopPropagation();
+  let chat, native, content, release;
+  function bind(previous, next) {
+    if (previous !== next) {
+      previous?.removeEventListener('wheel', stop);
+      next?.addEventListener('wheel', stop, { passive: true });
+    }
+    return next;
+  }
+  function sync() {
+    chat = bind(chat, root.querySelector('#chat-drawer'));
+    native = bind(native, root.querySelector('#native-drawer'));
+    const port = chat?.querySelector('#chat-scroll');
+    const next = port?.firstElementChild;
+    if (next !== content) {
+      release?.();
+      content = next;
+      release = content && followTranscript(port, content);
+    }
+  }
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { childList: true, subtree: true });
+  sync();
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    bind(chat, null);
+    bind(native, null);
+    release?.();
+  }, { once: true });
+}
+
 // Contract owns the values. Only these paint properties need arbitrary numbers
 // or colors that the publisher cannot enumerate as literal alternatives.
 const paints = [
@@ -60,6 +120,7 @@ export function mountEditor(node, signal) {
   if (!root) throw Error('The Studio module must be mounted inside the editor');
   const context = { element: root, hatch: 'preview-engines' };
   element(context);
+  mountDrawers(root, signal);
 
   // Exact3 emits literal :active rules with !important. Only override the
   // selected variants and the timeline's neutral ink, using compiled Forma.
