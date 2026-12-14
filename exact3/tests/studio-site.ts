@@ -15,10 +15,12 @@ export async function studioSite(dir: string, cli: string) {
     const chat = await readFile(resolve(dir, 'chat.contract'), 'utf8');
     const types = (main + '\n' + chat).match(/^type [\s\S]*?^}/gm);
     const sources = main.match(/^source [\s\S]*?(?=^component Studio:)/m);
-    if (!types || !sources) throw Error('Missing Studio source declarations');
+    const layer = main.match(/^component ScreenLayer:[\s\S]*?(?=^component NativeProgress:)/m);
+    if (!types || !sources || !layer) throw Error('Missing Studio declarations');
     const fixture = await readFile(resolve(import.meta.dir, 'studio-data.contract'), 'utf8');
     const styles = 'use TreeRow, TreeRowSelected, Tool, ToolAction, Chip, ChipSelected from "./ui.contract"';
-    await writeFile(resolve(app, 'app.contract'), [styles, ...types, sources[0], fixture].join('\n'));
+    const icons = 'use Icon from "./icons.contract"';
+    await writeFile(resolve(app, 'app.contract'), [styles, icons, ...types, sources[0], fixture, layer[0]].join('\n'));
     for (const file of ['ui.contract', 'icons.contract', 'app.forma'])
       await copyFile(resolve(dir, file), resolve(app, file));
     const { modules, web_live_markdown, hatches, data } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));

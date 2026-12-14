@@ -10,7 +10,7 @@ component Icon:
     size: number
     angle: number
   view:
-    svg width=size height=size rotate=angle viewBox="0 0 24 24" flex-shrink=0 aria-hidden=true pointer-events="none":
+    svg width=size height=size rotate=(angle == 90 ? "90deg" : angle == -90 ? "-90deg" : angle == 180 ? "180deg" : "0deg") viewBox="0 0 24 24" flex-shrink=0 aria-hidden=true pointer-events="none":
       path d=iconPath(name)
         fill="none"
         stroke="currentColor"

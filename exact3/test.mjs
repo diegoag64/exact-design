@@ -168,7 +168,7 @@ async function run(origin, body) {
   }
 }
 async function connection() {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -177,6 +177,13 @@ async function connection() {
     await page.goto(
       studio + '/?connect=' + ember + '&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal',
     );
+    // The exit animation must leave a usable canvas from its first frame.
+    await page.evaluate(() => {
+      document.addEventListener('animationstart', ({ animationName, target }) => {
+        if (animationName === 'veilOut')
+          window.veilExit = [getComputedStyle(target).pointerEvents, target.getAttribute('aria-hidden')];
+      });
+    });
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
     await page.waitForFunction(
@@ -211,6 +218,9 @@ async function connection() {
     }
     await a.getByTestId('food-search').fill('pizza');
     await b.waitForFunction(() => document.querySelector('[data-testid="food-search"]')?.value === 'pizza');
+    await page.waitForFunction(() => window.veilExit);
+    assert.deepEqual(await page.evaluate(() => window.veilExit), ['none', 'true']);
+    await get('canvas-leaving').waitFor({ state: 'detached' });
     for (const frame of [a, b])
       await frame.getByTestId('add-cancel').first().evaluate((el) => el.click());
     await get('edit-app').click();

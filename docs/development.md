@@ -50,7 +50,9 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 Run `CASE='^studio data publication|^studio interactions|^connection$' bun run test:exact3` to check pressed colors and theme switching in the published fixture, plus keyboard controls, the project iframe count, and sharing of both unsaved food searches and saved water entries across Ember previews.
 
-Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms, animations and other dynamic styles. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+**Dynamic styles.** Contract computes layer dimensions in screen pixels, before canvas zoom. Pass the same screen width to the layer and its selection outline. Keep icon angles and pulse delays as literal choices. The editor’s [web module](../exact3/studio-preview.js) handles percentage translations, progress transitions and the layer and swatch values supplied through declared data attributes. Browsers without typed CSS `attr()` use scoped CSS variables. The published data screen renders the real `ScreenLayer` and exercises both paths. The connection test checks that the canvas accepts input during the loading fade.
+
+Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, and chat scroll following. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

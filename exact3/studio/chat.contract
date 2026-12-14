@@ -233,7 +233,7 @@ component ChatDrawer:
                             box-sizing="border-box"
                             border-radius="50%"
                             border="1px solid line.strong"
-                            background-color=s.after
+                            data-swatch=s.after
                             hatch="control"
                             data-tip=s.name
                   row padding="4px 6px" gap=2 border-top="1px solid line.subtle":
@@ -290,7 +290,7 @@ component ChatDrawer:
                       border-radius="50%"
                       background-color="accent"
                       opacity=(still ? 0.6 : 0.25)
-                      animation=(still ? "none" : `chatPulse 1.2s ease-in-out ${i * 140}ms infinite`)
+                      animation=(still ? "none" : i == 0 ? "chatPulse 1.2s ease-in-out 0ms infinite" : i == 1 ? "chatPulse 1.2s ease-in-out 140ms infinite" : "chatPulse 1.2s ease-in-out 280ms infinite")
                 text (chat.elapsed >= 5 ? `${chat.activity} · ${chat.elapsed} s` : chat.activity) font="type.caption"
                   color="ink.secondary"
                   font-variant-numeric="tabular-nums"
@@ -418,7 +418,7 @@ component ChatDrawer:
               press=choose(m.id)
             )
     if chat.before != "" && open:
-      row class=FloatingBar position="absolute" top=12 left="50%" translate="-50% 0" height=32 padding="0 4px 0 12px" gap=8 align-items="center" z-index=2 role="status" testId="chat-comparing":
+      row class=FloatingBar position="absolute" top=12 left="50%" data-center="x" height=32 padding="0 4px 0 12px" gap=8 align-items="center" z-index=2 role="status" testId="chat-comparing":
         text "Showing the app before this change" font="type.caption" white-space="nowrap"
         button press=showAfter class=SecondaryButton height=24 padding="0 8px" testId="chat-show-after":
           text "Show after" font="type.caption"

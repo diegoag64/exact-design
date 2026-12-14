@@ -1078,6 +1078,7 @@ component Studio:
   action startEditing:
     sizeFit = false
     booting = false
+    veilLeaving = false
     hand = false
     collapsedElements = [""]
     clearLayerFocus()
@@ -1689,14 +1690,21 @@ component Studio:
   // It waits for the check of the project's address, so an app whose server is down shows its notice, not error pages.
   // Finishing onboarding, switching projects and an app's server coming back raise it again.
   state booting = true
+  state veilLeaving = false
   state bootSeen = -1
   derive setupPending = setupUrl != "" && setupError == "" && !setupDismissed
   derive still = viewport.prefersReducedMotion
   action startBoot:
+    veilLeaving = false
     booting = true
     bootSeen = -1
   action finishBoot:
+    veilLeaving = !still && previews.total > 0
     booting = false
+  action hideVeil:
+    veilLeaving = false
+  task veilExit when veilLeaving:
+    after(280, hideVeil)
   task bootReady when booting && !pending(doc) && (linkProject == "" || linkProject == doc.projectKey) && !pending(linked) && linkState == doc.connectionState && !pending(libraryChanged) && !setupPending && !setupRunning && previews.ready && previews.requests == doc.previewRequests && !pending(renderedScene):
     after(1, finishBoot)
   action trackBoot:
@@ -2105,8 +2113,8 @@ component Studio:
                 border-width=(colorValue == token.name ? 2 : 1)
                 border-style="solid"
                 border-color=(colorValue == token.name ? "accent" : "line.strong")
-                background-color=token.light
-                background-image=(token.light == token.dark ? "none" : `linear-gradient(135deg, transparent 50%, ${token.dark} 50%)`)
+                data-swatch=token.light
+                data-swatch-dark=(token.light == token.dark ? "" : token.dark)
                 aria-label=token.name
                 aria-pressed=(colorValue == token.name)
                 hatch="control"
@@ -2527,7 +2535,8 @@ component Studio:
                       column padding="0 8px 12px" gap=1:
                         for element, i in elementTree key=element.id:
                           if (focusedLayerId == "" || element.id == focusedLayerId || element.ancestors.includes(focusedLayerId)) && element.ancestors.filter(id => collapsedElements.includes(id) && !focusedLayerAncestors.includes(id)).length == 0:
-                            row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth - focusedLayerDepth, 8) * 12) padding-right=2:
+                            row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=4 padding-right=2:
+                              column width=(min(element.depth - focusedLayerDepth, 8) * 12) flex-shrink=0 aria-hidden=true
                               if element.hasChildren:
                                 button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(!collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`:
                                   Icon(
@@ -2849,8 +2858,8 @@ component Studio:
                             dy=(hand ? 0 : dragY),
                             resizing=doc.resizing
                           )
-                if booting:
-                  column position="absolute" inset=0 z-index=1 display="flex" flex-direction="column" align-items="center" justify-content="center" background-color="surface.canvas" role="status" aria-label="Loading screens" pointerdown=finishBoot testId="canvas-loading" -exact-exit-animation=(still || previews.total == 0 ? "none" : "veilOut 280ms ease-in both"):
+                if booting || veilLeaving:
+                  column position="absolute" inset=0 z-index=1 display="flex" flex-direction="column" align-items="center" justify-content="center" background-color="surface.canvas" role="status" aria-label="Loading screens" pointerdown=finishBoot testId=(booting ? "canvas-loading" : "canvas-leaving") pointer-events=(booting ? "auto" : "none") aria-hidden=veilLeaving animation=(veilLeaving ? "veilOut 280ms ease-in both" : "none"):
                     if previews.total > 0:
                       column align-items="center" gap=14 testId="canvas-loading-indicator" animation=(still ? "none" : "veilIn 240ms ease-out 300ms both"):
                         row align-items="flex-end" gap=5 height=30 aria-hidden=true:
@@ -2861,7 +2870,7 @@ component Studio:
                               border="1.5px solid accent"
                               border-radius=(i == 2 ? 3 : 4)
                               opacity=(still ? 0.6 : 0.25)
-                              animation=(still ? "none" : `framePulse 1.2s ease-in-out ${i * 160}ms infinite`)
+                              animation=(still ? "none" : i == 0 ? "framePulse 1.2s ease-in-out 0ms infinite" : i == 1 ? "framePulse 1.2s ease-in-out 160ms infinite" : "framePulse 1.2s ease-in-out 320ms infinite")
                         column align-items="center" gap=3:
                           text "Loading screens" font="type.heading"
                             font-weight=600
@@ -2876,8 +2885,8 @@ component Studio:
                             flex-shrink=0
                             border-radius=2
                             background-color="accent"
-                            translate=`${(max(0.04, previews.loaded / previews.total) - 1) * 140}px 0px`
-                            transition=(still ? "none" : "translate 320ms ease-out")
+                            translate=`${(max(0.04, previews.loaded / max(1, previews.total)) - 1) * 140}px 0px`
+                            data-slide=(still ? "" : "320")
                 if editing && !hand && !designWriting && !panelOverlay:
                   match designChanged:
                     some(result):
@@ -2909,7 +2918,7 @@ component Studio:
                                     text box.value position="absolute"
                                       left=(cameraX + (v.x + box.labelX) * cameraZoom)
                                       top=(cameraY + (v.y + box.labelY) * cameraZoom)
-                                      translate="-50% -50%"
+                                      data-center="xy"
                                       padding="0.125rem 0.25rem"
                                       border-radius=3
                                       background-color="measure.line"
@@ -2943,7 +2952,7 @@ component Studio:
                                                   text box.value position="absolute"
                                                     left=(cameraX + (v.x + box.labelX) * cameraZoom)
                                                     top=(cameraY + (v.y + box.labelY) * cameraZoom)
-                                                    translate="-50% -50%"
+                                                    data-center="xy"
                                                     font-size="0.625rem"
                                                     font-weight=500
                                                     color=spacingInk(box.property)
@@ -2968,7 +2977,7 @@ component Studio:
                                                         position="absolute"
                                                         left=(cameraX + (v.x + box.labelX) * cameraZoom)
                                                         top=(cameraY + (v.y + box.labelY) * cameraZoom)
-                                                        translate="-50% -50%"
+                                                        data-center="xy"
                                                         width=72
                                                         height=26
                                                         padding=4
@@ -2990,7 +2999,7 @@ component Studio:
                                                       text (spacingValue == "" ? box.value : spacingValue) position="absolute"
                                                         left=(cameraX + (v.x + box.labelX) * cameraZoom)
                                                         top=(cameraY + (v.y + box.labelY) * cameraZoom)
-                                                        translate="-50% -50%"
+                                                        data-center="xy"
                                                         display="flex"
                                                         align-items="center"
                                                         justify-content="center"
@@ -3009,7 +3018,7 @@ component Studio:
                                                         aria-hidden=true
                                                         testId=`spacing-mirror-${box.property}`
                                                     else:
-                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) translate="-50% -50%" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` hatch="control" data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=box.value testId=`spacing-${box.property}`:
+                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) data-center="xy" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` hatch="control" data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=box.value testId=`spacing-${box.property}`:
                                                         text box.value
                         none:
                           column display="none"
@@ -3277,7 +3286,7 @@ component Studio:
                             color="ink.primary"
                             testId="expo-message"
                 if doc.status != "" && doc.status != statusSeen:
-                  row class=FloatingBar position="absolute" bottom=68 left="50%" translate="-50% 0" height=32 padding="0 12px" gap=8 max-width="calc(100% - 32px)" min-width=0 z-index=2 role="status" color=(doc.status == "Saved" ? "ink.secondary" : "ink.danger"):
+                  row class=FloatingBar position="absolute" bottom=68 left="50%" data-center="x" height=32 padding="0 12px" gap=8 max-width="calc(100% - 32px)" min-width=0 z-index=2 role="status" color=(doc.status == "Saved" ? "ink.secondary" : "ink.danger"):
                     Icon(name=(doc.status == "Saved" ? "check" : "circle-alert"), size=14, angle=0)
                     text doc.status testId="save-status"
                       font="type.body"
@@ -3287,13 +3296,13 @@ component Studio:
                       text-overflow="ellipsis"
                       min-width=0
                 if setupRunning:
-                  row class=FloatingBar position="absolute" bottom=108 left="50%" translate="-50% 0" height=36 padding="0 12px" gap=8 z-index=2 role="status" color="ink.secondary" testId="setup-status":
+                  row class=FloatingBar position="absolute" bottom=108 left="50%" data-center="x" height=36 padding="0 12px" gap=8 z-index=2 role="status" color="ink.secondary" testId="setup-status":
                     Icon(name="refresh-cw", size=14, angle=0)
                     text `Setting up ${setupName}…` font="type.body"
                       color="ink.primary"
                       white-space="nowrap"
                 if setupError != "":
-                  row class=FloatingBar position="absolute" bottom=108 left="50%" translate="-50% 0" max-width="calc(100% - 32px)" min-height=36 padding="4px 4px 4px 12px" gap=8 z-index=2 role="alert" testId="setup-error":
+                  row class=FloatingBar position="absolute" bottom=108 left="50%" data-center="x" max-width="calc(100% - 32px)" min-height=36 padding="4px 4px 4px 12px" gap=8 z-index=2 role="alert" testId="setup-error":
                     column color="ink.danger" flex-shrink=0:
                       Icon(name="circle-alert", size=14, angle=0)
                     text `Couldn't set up ${setupName}: ${setupError}` font="type.body"
@@ -3312,7 +3321,7 @@ component Studio:
                       press=dismissSetupError
                     )
                 if choiceOp != "" && !setupRunning && setupError == "":
-                  row class=FloatingBar position="absolute" bottom=108 left="50%" translate="-50% 0" width=560 max-width="calc(100% - 32px)" box-sizing="border-box" min-height=36 padding="6px 4px 6px 12px" gap=8 z-index=2 role="group" aria-label="Choose a workspace" testId="workspace-choice":
+                  row class=FloatingBar position="absolute" bottom=108 left="50%" data-center="x" width=560 max-width="calc(100% - 32px)" box-sizing="border-box" min-height=36 padding="6px 4px 6px 12px" gap=8 z-index=2 role="group" aria-label="Choose a workspace" testId="workspace-choice":
                     column color="ink.secondary" flex-shrink=0:
                       Icon(name="info", size=14, angle=0)
                     text choiceMessage font="type.body"
@@ -3337,7 +3346,7 @@ component Studio:
                 // The app at this project's address is another one, cannot be confirmed, or is not running: its screens stay
                 // paused and editing waits, so nothing of one app reaches another.
                 if choiceOp == "" && !setupRunning && setupError == "" && (linkState == "mismatch" || linkState == "confirm" || linkState == "unconfirmed" || appOffline):
-                  row class=FloatingBar position="absolute" bottom=108 left="50%" translate="-50% 0" width=560 max-width="calc(100% - 32px)" box-sizing="border-box" min-height=36 padding="6px 4px 6px 12px" gap=8 z-index=2 role="status" testId="connection-notice":
+                  row class=FloatingBar position="absolute" bottom=108 left="50%" data-center="x" width=560 max-width="calc(100% - 32px)" box-sizing="border-box" min-height=36 padding="6px 4px 6px 12px" gap=8 z-index=2 role="status" testId="connection-notice":
                     column color=(linkState == "mismatch" || appOffline ? "ink.danger" : "ink.secondary") flex-shrink=0:
                       Icon(
                         name=(linkState == "mismatch" || appOffline ? "circle-alert" : "info"),
@@ -3367,7 +3376,7 @@ component Studio:
                       testId="recheck-connection",
                       press=recheckConnection
                     )
-                row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" bottom=16 left="50%" translate="-50% 0" z-index=2:
+                row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" bottom=16 left="50%" data-center="x" z-index=2:
                   ToolbarButton(
                     icon="mouse-pointer-2",
                     label="Select",
@@ -3840,7 +3849,7 @@ component Studio:
                                                 box-sizing="border-box"
                                                 border-radius=3
                                                 border="1px solid line.strong"
-                                                background-color=property.swatch
+                                                data-swatch=property.swatch
                                                 aria-hidden=true
                                             else:
                                               column color="ink.muted" aria-hidden=true:
@@ -3869,7 +3878,7 @@ component Studio:
                                               box-sizing="border-box"
                                               border-radius=3
                                               border="1px solid line.strong"
-                                              background-color=property.value
+                                              data-swatch=property.value
                                               pointer-events="none"
                                               aria-hidden=true
                                           elif propertyPrefix(property.property) != "" || propertyGlyph(property.property) != "":
@@ -4432,7 +4441,7 @@ component Studio:
                                               border-radius=3
                                               border="1px solid line.strong"
                                               box-sizing="border-box"
-                                              background-color=change.swatchBefore
+                                              data-swatch=change.swatchBefore
                                               aria-hidden=true
                                           text `${change.property}=${change.before}` font="type.mono"
                                             flex=1
@@ -4451,7 +4460,7 @@ component Studio:
                                             border-radius=3
                                             border="1px solid line.strong"
                                             box-sizing="border-box"
-                                            background-color=change.swatchAfter
+                                            data-swatch=change.swatchAfter
                                             aria-hidden=true
                                         text `${change.property}=${change.after}` font="type.mono"
                                           flex=1
@@ -4520,8 +4529,8 @@ component Studio:
                     else:
                       ScreenView(
                         zoom=0,
-                        width=0,
-                        height=0,
+                        width=doc.width,
+                        height=doc.previewHeight,
                         source=doc.previewSource,
                         layers=doc.layers,
                         prefix="preview",
@@ -5424,7 +5433,7 @@ component FrameMarks:
       SelectionBox(x=x, y=y, width=(width * zoom), height=(height * zoom))
       // The frame's size, centred 8px under it. The canvas sets it at 10px divided by the zoom and scales it down, which
       // below 50% zoom gives the system font's tighter display cut; `type.frame-size`, 9.5px, is that size here.
-      row position="absolute" left=(x + width * zoom / 2) top=(y + height * zoom + 8) translate="-50% 0px" height=16 padding="0 5px" align-items="center" border-radius=3 background-color="accent" color="ink.on-action" font="type.frame-size" font-weight=500 line-height="16px" white-space="nowrap":
+      row position="absolute" left=(x + width * zoom / 2) top=(y + height * zoom + 8) data-center="x" height=16 padding="0 5px" align-items="center" border-radius=3 background-color="accent" color="ink.on-action" font="type.frame-size" font-weight=500 line-height="16px" white-space="nowrap":
         text `${round(width)} × ${round(height)}`
 
 // The selected layer of a blank screen, where the canvas renderer's `resolveLayer` puts it.
@@ -5527,6 +5536,7 @@ component ScreenView:
       else:
         for n in layers key=n.id:
           ScreenLayer(
+            room=width,
             n=n,
             prefix=prefix,
             selected=(selected == n.id),
@@ -5538,6 +5548,7 @@ component ScreenView:
 
 component ScreenLayer:
   props:
+    room: number
     n: Layer
     prefix: string
     selected: bool
@@ -5547,7 +5558,7 @@ component ScreenLayer:
     activate: action
   derive x = n.x + (selected && !resizing ? dx : 0)
   derive y = n.y + (selected && !resizing ? dy : 0)
-  derive w = n.widthMode == "fill" ? `max(1px, calc(100% - ${x + n.right - (selected && resizing ? dx : 0)}px))` : `${max(1, n.width + (selected && resizing ? dx : 0))}px`
+  derive w = max(1, (n.widthMode == "fill" ? room - x - n.right : n.width) + (selected && resizing ? dx : 0))
   derive h = max(1, n.height + (selected && resizing ? dy : 0))
   view:
     if n.kind == "text":
@@ -5556,16 +5567,16 @@ component ScreenLayer:
         top=y
         width=w
         height=h
-        color=n.fill
-        font-size=n.fontSize
+        data-layer-ink=n.fill
+        data-layer-font=`${n.fontSize}`
         line-height=1.2
         white-space="pre-wrap"
         overflow="hidden"
         testId=`${prefix}-${n.id}`
     else:
       if n.kind == "button":
-        button press=activate position="absolute" left=x top=y width=w height=h background-color=n.fill color="paper" border-radius=n.radius border-width=0 padding=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box" overflow="hidden" testId=`${prefix}-${n.id}`:
-          text n.text font-size=n.fontSize line-height=1.2
+        button press=activate position="absolute" left=x top=y width=w height=h background-color=n.fill color="paper" data-layer-radius=`${n.radius}` border-width=0 padding=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box" overflow="hidden" testId=`${prefix}-${n.id}`:
+          text n.text data-layer-font=`${n.fontSize}` line-height=1.2
       else:
         column position="absolute"
           left=x
@@ -5573,7 +5584,7 @@ component ScreenLayer:
           width=w
           height=h
           background-color=n.fill
-          border-radius=n.radius
+          data-layer-radius=`${n.radius}`
           testId=`${prefix}-${n.id}`
 
 component NativeProgress:
@@ -5627,8 +5638,8 @@ component NativeProgress:
                     flex-shrink=0
                     border-radius=2
                     background-color="accent"
-                    translate=`${round((max(0.03, status.progress) - 1) * 100)}% 0px`
-                    transition=(still ? "none" : "translate 240ms ease-out")
+                    data-progress-offset=`${round((max(0.03, status.progress) - 1) * 100)}`
+                    data-slide=(still ? "" : "240")
                     testId="native-progress-bar"
                 else:
                   column height=4

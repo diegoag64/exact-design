@@ -49,6 +49,14 @@
     ]
   },
   "data": [
+    "center",
+    "slide",
+    "progress-offset",
+    "layer-font",
+    "layer-ink",
+    "layer-radius",
+    "swatch",
+    "swatch-dark",
     "camera-zoom",
     "canvas-editing",
     "nudge",
