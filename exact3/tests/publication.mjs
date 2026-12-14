@@ -48,25 +48,37 @@ export async function checkGraphics(browser, site) {
     await checkEnergy(1259);
     assert.equal(await proteinPercent(), Math.round(100 * 63 / 148));
     await page.getByTestId('add-dinner').first().click();
-    const mealIcon = () => page.getByTestId('sheet-icon').evaluate((tile) => ({
+    const sheetIcon = () => page.getByTestId('sheet-icon').evaluate((tile) => ({
       background: getComputedStyle(tile).backgroundColor,
       path: tile.querySelector('svg path')?.getAttribute('d'),
     }));
-    const dinner = await mealIcon();
+    const iconPath = (id) => page.getByTestId(id).locator('svg path').first().getAttribute('d');
+    const dinner = await sheetIcon();
     assert.ok(dinner.path);
+    assert.equal(await iconPath('meal-pick-dinner'), dinner.path);
     assert.equal(dinner.background, 'rgb(235, 233, 255)');
     await page.getByTestId('meal-pick-breakfast').click();
-    const breakfast = await mealIcon();
+    const breakfast = await sheetIcon();
     assert.ok(breakfast.path);
+    assert.equal(await iconPath('meal-pick-breakfast'), breakfast.path);
     assert.notEqual(breakfast.path, dinner.path);
     assert.equal(breakfast.background, 'rgb(253, 241, 216)');
     await page.getByTestId('meal-pick-dinner').click();
-    assert.deepEqual(await mealIcon(), dinner);
+    assert.deepEqual(await sheetIcon(), dinner);
+    // The tile and the Add button are separate icons in each library row.
+    const foodPath = (id) => page.getByTestId('food-' + id).evaluate((button) =>
+      button.parentElement.firstElementChild.querySelector('svg path')?.getAttribute('d'));
+    const drink = await foodPath('shake');
+    const pizza = await foodPath('pizza');
+    assert.ok(drink);
+    assert.equal(await foodPath('juice'), drink);
+    assert.ok(pizza);
+    assert.notEqual(pizza, drink);
     await page.getByTestId('food-pizza').first().click();
     await checkEnergy(1799);
     assert.equal(await proteinPercent(), Math.round(100 * (63 + 22) / 148));
     await page.getByTestId('tab-activity').click();
-    const chart = page.getByTestId('hourly').first();
+    const chart = page.getByTestId('hourly');
     for (const [width, height] of [[390, 844], [1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction((wide) => {
@@ -74,6 +86,7 @@ export async function checkGraphics(browser, site) {
         return getComputedStyle(tabs).flexDirection === (wide ? 'column' : 'row');
       }, width >= 900);
       await chart.getByText('12 AM', { exact: true }).waitFor();
+      assert.equal(await chart.locator('[style*="%px"]').count(), 0);
       const heights = await chart.locator('[data-stagger]').evaluateAll((bars) => bars.map((bar) => bar.offsetHeight));
       assert.equal(heights.length, 24);
       assert.equal(heights[0], 4);
@@ -85,6 +98,17 @@ export async function checkGraphics(browser, site) {
       const bar = document.querySelector('[data-testid="hourly"] [data-stagger="140"]');
       return bar && getComputedStyle(bar).animationName === 'lift' && getComputedStyle(bar).animationDelay === '0.14s';
     });
+    await page.getByTestId('log-workout').click();
+    const strength = await iconPath('kind-strength');
+    assert.notEqual(strength, await iconPath('kind-cycle'));
+    for (const kind of ['strength', 'cycle']) {
+      await page.getByTestId('kind-' + kind).click();
+      assert.equal((await sheetIcon()).path, await iconPath('kind-' + kind));
+    }
+    // Build strength and the strength workout share the barbell artwork.
+    await page.goto(publishedOrigin + '/onboarding');
+    assert.equal(await iconPath('goal-gain'), strength);
+    assert.notEqual(await iconPath('goal-lose'), strength);
     assert.deepEqual(errors, []);
   } finally {
     await page.context().close();

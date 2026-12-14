@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export const revision = 'c997fa3dbb922536f1023e1737449a9cc24287a6';
+export const revision = '70d6b13f7b19f64660850f3a26e53dabea3e4bb1';
 const root = resolve(import.meta.dirname, '..');
 const sibling = resolve(root, '../exact3');
 export const cache = resolve(root, '.exact/exact3-sdk-' + revision);
