@@ -57,6 +57,8 @@ if (testing) process.env.EXACT_DESIGN_TEST = '1';
 const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
 const buildOnly = process.argv.includes('--build');
+const publishedStudio = process.argv.includes('--published-studio');
+const publishStudio = process.argv.includes('--publish-studio') || (buildOnly && publishedStudio);
 const previous = new Map<string, string>();
 const contractFiles = (dir: string) =>
   readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
@@ -152,6 +154,44 @@ async function build(name: string) {
   }
 
   const manifest = await Bun.file(dir + '/app.json').json();
+  if (name === 'studio' && (publishedStudio || publishStudio)) {
+    const temp = publishStudio ? null : await mkdtemp(resolve(tmpdir(), 'studio-release-'));
+    const site = temp ? resolve(temp, 'site') :
+      resolve(process.env.STUDIO_SITE || '.exact/exact3-published/studio-' + randomUUID());
+    try {
+      const proc = Bun.spawn([cli, '--static-web', 'build', dir, '--out', site], {
+        stdout: 'inherit', stderr: 'inherit',
+      });
+      if (await proc.exited) throw Error('Studio publication failed');
+      // The local data service and Markdown reader live at the worker's root.
+      await Bun.write(resolve(site, 'studio-data.js'), await bundleJS('studio-data'));
+      await copyFile(resolve(import.meta.dir, 'studio-worker.js'), resolve(site, 'studio-worker.js'));
+      await copyFile(resolve(target, 'reader.wasm'), resolve(site, 'studio-reader.wasm'));
+      if (publishStudio) {
+        console.log('Published Studio at ' + site);
+        process.exit(0);
+      }
+      const files = new Map<string, Blob>();
+      for await (const path of new Bun.Glob('**/*').scan({ cwd: site, onlyFiles: true })) {
+        const file = Bun.file(resolve(site, path));
+        files.set('/' + path, new Blob([await file.bytes()], { type: file.type }));
+      }
+      if (testing) {
+        const fixture = await (await import('./tests/studio-site')).studioSite(dir, cli);
+        for (const [path, file] of fixture) files.set(path, file);
+      }
+      return async (req: Request) => {
+        const { origin, pathname } = new URL(req.url);
+        if (origin !== 'http://127.0.0.1:' + port) return new Response('Forbidden', { status: 403 });
+        const index = pathname.endsWith('/') ? pathname + 'index.html' : pathname + '/index.html';
+        const file = files.get(pathname) ?? files.get(index);
+        if (!file) return new Response('Not found', { status: 404 });
+        return new Response(file, { headers: { 'content-security-policy': "frame-ancestors 'self'" } });
+      };
+    } finally {
+      if (temp) await rm(temp, { recursive: true, force: true });
+    }
+  }
   let css = await Bun.file(resolve(import.meta.dir, 'base.css')).text();
   if (name === 'ember') css += await Bun.file(resolve(dir, 'modules/web/ember.css')).text();
   const html =
@@ -266,6 +306,7 @@ async function build(name: string) {
     return new Response('Not found', { status: 404 });
   };
 }
+if (publishStudio) await build('studio');
 const [studio, ember] = await Promise.all(['studio', 'ember'].map(build));
 if (!buildOnly) {
   const service = startDiscoveryServer(helper, port);

@@ -26,7 +26,7 @@ Rerun `bun run setup:exact3` and restart the launcher after a pin change or an e
 - `bun run test:exact3` checks Apply and theme proposals on a scratch app, then runs the existing Studio and Ember scenario files in isolated browser contexts on ports 5373–5375 and temporary fixture ports. Use `CASE='ember|onboarding'` to filter by app or title. Native, Expo and chat scenarios use local fixtures. Run `CASE='^ember|^connection' bun run test:exact3` for the Ember and connection checks. These include [a small data-only screen](../exact3/tests/ember-data.contract) built by the official web publisher and two-tab tests on both Ember hosts.
 - With both versions already running, `bun run compare:exact3` takes matched screenshots of Studio and Ember in fresh browser contexts. Review the PNG pairs under `.exact/exact3-visuals`. The reported percentage counts pixels where any RGB channel differs by more than eight levels. Use `CASE=diary` to compare one screen.
 
-The Studio migration is experimental. [Exact3's web publisher rejects iframe previews](https://github.com/expo/exact3/issues/1114). The [project web host](../exact3/run.ts) validates the apps with the Exact3 compiler and projects its syntax tree into [browser behavior](../exact3/session.js) and [DOM elements](../exact3/dom.js). This is an app-specific implementation of the features used here. Studio still requires this host. Ember also uses it when connected to Studio for inspection and editing. The standalone Ember publication below uses the official renderer. The macOS studio and real iOS and Expo builds remain outside this path. The existing commands below continue to target the original SDK.
+The Studio migration is experimental. Both apps pass the pinned SDK’s web check. The [project web host](../exact3/run.ts) validates the apps with the Exact3 compiler and projects its syntax tree into [browser behavior](../exact3/session.js) and [DOM elements](../exact3/dom.js). This is an app-specific implementation of the features used here. This remains the default for `dev:exact3`. Connected Ember uses it for inspection and editing even when Studio runs the official release. The standalone Ember publication below uses the official renderer. The macOS studio and real iOS and Expo builds remain outside this path. The existing commands below continue to target the original SDK.
 
 The syntax adapter records call locations. The editor compiles the staged batch and checks its calls against the comparison host before writing. A comparison preview error can refer to a function that the official publisher supports.
 
@@ -66,7 +66,15 @@ Switching projects replaces the editor without leaving the page. The comparison 
 
 Run `CASE='^tabs$|^studio interactions$|^studio data publication$' bun run test:exact3` to check project-switch cleanup, panning in the editor and high-density rendering, resizing and cleanup in the published fixture.
 
-Full Studio publication still stops at [iframe previews](https://github.com/expo/exact3/issues/1114). Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+### Published Studio previews
+
+Run `bun run dev:exact3 --published-studio` to serve the full Exact3 Studio release with the local helper and inspectable Ember. Use the same [Ember connection link](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) as the comparison launcher. Set a different `DESIGN_PORT` to run both at once. Run `CASE='^connection$' bun run test:exact3 --published-studio` to check onboarding, full-screen Preview, shared data and source selection.
+
+`bun run publish:exact3:studio` writes the SDK output, data adapter, service worker and reader to a fresh directory under `.exact/exact3-published`. Set `STUDIO_SITE` to choose a new output path. The build uses the pinned syntax adapter for source argument order and pressed colors. Serve at the origin root on loopback with the matching helper at `DESIGN_PORT + 2`. Use the launcher for local editing. This output depends on local services.
+
+The [frame module](../exact3/studio/modules/web/frame.js) owns the iframe in onboarding, on the canvas and in full-screen Preview while [built-in web frames](https://github.com/expo/exact3/issues/1114) remain unavailable. It accepts HTTP(S) URLs on a different origin without embedded credentials. Keep the preview bridge on its own port. The sandbox permits scripts, same-origin storage and forms. Only the active frame window at its configured origin can report that its preview is shown. Updating the title keeps the live document. Changing the URL replaces it.
+
+The native host still needs a matching frame view. Track native behavior, the publisher’s early input warning and editing with published Ember in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

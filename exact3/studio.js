@@ -1,18 +1,19 @@
 import { session } from './session';
 import { presenter } from './dom';
 import { create, destroy } from './studio/modules/web/index';
+import { mountFrame } from './studio/modules/web/frame';
 import { renderReply } from './studio/modules/web/reply';
 import { mountMarks } from '/studio-data.js';
 import { implementation as clipboardSession } from '/exact-pkg/clipboard/clipboard.mjs';
 
 const app = await (await fetch('/contract.json')).json();
-const surfaces = new Map();
+const mounted = new Map();
 
-function releaseSurfaces(all = false) {
-  for (const [node, surface] of surfaces) {
+function releaseViews(all = false) {
+  for (const [node, view] of mounted) {
     if (!all && node.isConnected) continue;
-    surface.destroy();
-    surfaces.delete(node);
+    view.destroy();
+    mounted.delete(node);
   }
 }
 
@@ -32,9 +33,18 @@ async function answer(name, args, signal) {
 }
 
 const views = {
+  'studio-frame'(node, props) {
+    if (!mounted.has(node)) {
+      const view = mountFrame(node, (event, ...args) => view.props[event]?.(null, ...args));
+      mounted.set(node, view);
+    }
+    const view = mounted.get(node);
+    view.props = props;
+    view.update(props);
+  },
   'studio-marks'(node, props) {
-    if (!surfaces.has(node)) surfaces.set(node, mountMarks(node));
-    surfaces.get(node).update(props);
+    if (!mounted.has(node)) mounted.set(node, mountMarks(node));
+    mounted.get(node).update(props);
   },
   'studio-reply'(node, props) {
     renderReply(node, props.reply);
@@ -52,7 +62,7 @@ const clipboard = clipboardSession({
 });
 addEventListener('pagehide', (event) => {
   if (event.persisted) return;
-  releaseSurfaces(true);
+  releaseViews(true);
   clipboard.destroy();
 });
 const present = presenter(app, views);
@@ -60,5 +70,5 @@ session(app, 'Studio', answer, (frame) => {
   present(frame);
   // A project switch replaces the keyed editor. Wait until the presenter
   // finishes moving retained nodes before disposing disconnected ones.
-  releaseSurfaces();
+  releaseViews();
 }, { clipboard });

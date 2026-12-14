@@ -1,15 +1,16 @@
 import { connect, mountEditor, mountMarks } from '/studio-data.js';
+import { mountFrame } from './frame.js';
 import { renderReply } from './reply.js';
 
 export const abi = 1;
-export const roster = { 'studio-data': {}, 'studio-reply': {}, 'studio-marks': {} };
+export const roster = { 'studio-data': {}, 'studio-reply': {}, 'studio-marks': {}, 'studio-frame': {} };
 const sessions = new WeakMap();
 
 export function create(tag, node, props, send) {
-  if (tag === 'studio-marks') {
-    const surface = mountMarks(node);
-    surface.update(JSON.parse(props));
-    return surface;
+  if (tag === 'studio-marks' || tag === 'studio-frame') {
+    const view = tag === 'studio-marks' ? mountMarks(node) : mountFrame(node, send);
+    view.update(JSON.parse(props));
+    return view;
   }
   if (tag === 'studio-reply') {
     setProps(node, props);

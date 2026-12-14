@@ -184,6 +184,9 @@ async function connection() {
           window.veilExit = [getComputedStyle(target).pointerEvents, target.getAttribute('aria-hidden')];
       });
     });
+    const sample = get('onboarding-frame').locator('iframe');
+    await sample.contentFrame().getByTestId('water-count').first().waitFor();
+    assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
     await page.waitForFunction(
@@ -202,6 +205,11 @@ async function connection() {
       assert.equal(await engine.count(), 1, 'Expected one project runtime iframe');
       assert.equal(new URL(await engine.getAttribute('src')).origin, new URL(frames[0].url()).origin);
     }
+    await get('preview').click();
+    const preview = get('live-screen').locator('iframe[title="Live app preview"]');
+    await preview.contentFrame().getByTestId('water-count').first().waitFor();
+    await get('close-preview').click();
+    await preview.waitFor({ state: 'detached' });
     const [a, b] = frames;
     await a
       .getByTestId('water-more')

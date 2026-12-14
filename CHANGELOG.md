@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Run the full [Exact3 Studio web release](docs/development.md#published-studio-previews) with `bun run dev:exact3 --published-studio`. Onboarding, canvas and full-screen previews use sandboxed live frames. Connected Ember still uses the inspection host.
+
 - Exact3 Studio chat formats assistant replies with bold text, code and lists while preserving user messages, tool steps and change controls. Rerun `bun run setup:exact3` and restart the launcher to use the updated reader.
 - [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
 

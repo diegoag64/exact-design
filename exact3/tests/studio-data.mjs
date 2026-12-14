@@ -48,6 +48,7 @@ export async function studioData(browser, studio, helper) {
     await page.goto(url);
     await expect('Add screen');
     await checkCopy(page);
+    await checkFrame(page, helper);
     const source = page.getByTestId('menu-source');
     const menu = page.locator('#studio-menu');
     const bitmap = page.locator('studio-marks canvas');
@@ -235,4 +236,46 @@ export async function studioData(browser, studio, helper) {
   } finally {
     await context.close();
   }
+}
+
+// Exercise the same module bytes that the web publisher ships.
+async function checkFrame(page, helper) {
+  const previewUrl = helper + '/frame-test';
+  await page.route(previewUrl, (route) => route.fulfill({ contentType: 'text/html', body: 'Preview' }));
+  const result = await page.evaluate(async (previewUrl) => {
+    const { create, setProps, destroy } = await import('/data-test/exact-app-modules/index.js');
+    const node = document.body.appendChild(document.createElement('studio-frame'));
+    const props = (url, frameTitle = 'Sample') => JSON.stringify({ previewUrl: url, frameTitle, onboarding: true });
+    const events = [];
+    let loaded;
+    const ready = new Promise((resolve) => { loaded = resolve; });
+    const view = create('studio-frame', node, props(previewUrl), (...args) => {
+      events.push(args);
+      if (args[0] === 'load') loaded();
+    });
+    await Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(Error('Frame load timeout')), 6000))]);
+    const frame = node.firstElementChild;
+    setProps(view, props(previewUrl, 'Updated'));
+    const data = 'exact-design:preview-shown';
+    const origin = new URL(previewUrl).origin;
+    const send = (source, origin, data) => window.dispatchEvent(new MessageEvent('message', { source, origin, data }));
+    send(window, origin, data);
+    send(frame.contentWindow, location.origin, data);
+    send(frame.contentWindow, origin, 'unrelated');
+    send(frame.contentWindow, origin, data);
+    const retained = node.firstElementChild === frame;
+    const blocked = [location.href, 'javascript:void(0)', 'data:text/html,unsafe', 'https://user@host.test/']
+      .every((url) => {
+        setProps(view, props(url));
+        return !node.firstElementChild;
+      });
+    setProps(view, props(previewUrl));
+    destroy(view);
+    node.remove();
+    return { events, retained, blocked, empty: !node.firstElementChild, title: frame.title, sandbox: frame.sandbox.value };
+  }, previewUrl);
+  assert.deepEqual(result, {
+    events: [['load'], ['message', 'exact-design:preview-shown']], retained: true, blocked: true,
+    empty: true, title: 'Updated', sandbox: 'allow-scripts allow-same-origin allow-forms',
+  });
 }
