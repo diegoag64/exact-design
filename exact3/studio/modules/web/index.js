@@ -1,11 +1,16 @@
-import { connect, mountEditor } from '/studio-data.js';
+import { connect, mountEditor, mountMarks } from '/studio-data.js';
 import { renderReply } from './reply.js';
 
 export const abi = 1;
-export const roster = { 'studio-data': {}, 'studio-reply': {} };
+export const roster = { 'studio-data': {}, 'studio-reply': {}, 'studio-marks': {} };
 const sessions = new WeakMap();
 
 export function create(tag, node, props, send) {
+  if (tag === 'studio-marks') {
+    const surface = mountMarks(node);
+    surface.update(JSON.parse(props));
+    return surface;
+  }
   if (tag === 'studio-reply') {
     setProps(node, props);
     return node;
@@ -26,9 +31,12 @@ export function create(tag, node, props, send) {
 }
 
 export function setProps(node, props) {
-  if (!sessions.has(node)) renderReply(node, JSON.parse(props).reply);
+  if (sessions.has(node)) return;
+  if (node.update) node.update(JSON.parse(props));
+  else renderReply(node, JSON.parse(props).reply);
 }
 export function destroy(node) {
+  if (node.destroy) return node.destroy();
   sessions.get(node)?.abort();
   sessions.delete(node);
 }

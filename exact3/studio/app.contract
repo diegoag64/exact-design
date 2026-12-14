@@ -2812,19 +2812,18 @@ component Studio:
                         resizing=doc.resizing,
                         activate=previewClick
                       )
-                canvas pointer-events=(editing && !hand ? "none" : "auto")
-                  surface=design((canvasDraws ? scene.drawing : ""), doc.selected, (canvasDraws ? cameraZoom : 1), (canvasDraws ? canvasX : 0), (canvasDraws ? canvasY : 0), (canvasDraws && !hand ? dragX : 0), (canvasDraws && !hand ? dragY : 0), doc.resizing, snapping, onMac)
-                  position="relative"
-                  flex=1
-                  width="100%"
-                  min-height=0
-                  pointerdown=down
-                  pointermove=move
-                  pointerup=up
-                  cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default"))
-                  touch-action="none"
-                  testId="canvas"
-                  aria-label="Design canvas"
+                column pointer-events=(editing && !hand ? "none" : "auto") position="relative" flex=1 width="100%" min-height=0 pointerdown=down pointermove=move pointerup=up cursor=(hand ? (dragging ? "grabbing" : "grab") : (dragging ? (doc.resizing ? "nwse-resize" : "move") : "default")) touch-action="none" testId="canvas" aria-label="Design canvas":
+                  studio-marks position="absolute" inset=0 pointer-events="none" aria-hidden=true
+                    drawing=(canvasDraws ? scene.drawing : "")
+                    selection=doc.selected
+                    magnification=(canvasDraws ? cameraZoom : 1)
+                    panX=(canvasDraws ? canvasX : 0)
+                    panY=(canvasDraws ? canvasY : 0)
+                    dragX=(canvasDraws && !hand ? dragX : 0)
+                    dragY=(canvasDraws && !hand ? dragY : 0)
+                    resizing=doc.resizing
+                    snapping=snapping
+                    guidesOnly=onMac
                 // AppKit shows a canvas drawn off the main thread a step after the frames have moved, so marks drawn there
                 // trail the previews through a pan or a zoom. On the Mac they are elements, placed with the frames.
                 if onMac:

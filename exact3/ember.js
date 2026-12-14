@@ -18,7 +18,7 @@ addEventListener(
   },
   true,
 );
-const present = presenter(app, undefined, {
+const present = presenter(app, {
   'ember-ring': renderRing,
   'ember-storage': (element, props) => {
     if (!element.storageView) {

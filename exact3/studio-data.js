@@ -1,5 +1,6 @@
 import { createStudioService } from '../studio/studio-service';
 import { request, subscribe } from './transport';
+export { mountMarks } from './studio-marks';
 export { mountEditor } from './studio-preview';
 
 const storage = {

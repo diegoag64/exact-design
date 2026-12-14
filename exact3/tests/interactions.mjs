@@ -109,6 +109,24 @@ export async function studioInteractions(browser, studio) {
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     assert.ok(await focused(button('Description')));
+    // The decoration bitmap follows the camera without intercepting drags.
+    const canvas = page.getByTestId('canvas');
+    const marks = canvas.locator('canvas');
+    await marks.waitFor();
+    const firstInk = () => marks.evaluate((el) => {
+      const { data } = el.getContext('2d').getImageData(0, 0, el.width, el.height);
+      const offset = data.findIndex((v, i) => i % 4 === 3 && v > 0) >> 2;
+      return offset < 0 ? null : [offset % el.width, Math.floor(offset / el.width)];
+    });
+    const start = await firstInk();
+    assert.ok(start, 'expected a frame title');
+    await page.mouse.move(900, 600);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(924, 616);
+    await page.mouse.up({ button: 'middle' });
+    assert.deepEqual(await firstInk(), [start[0] + 24, start[1] + 16]);
+    await canvas.dispatchEvent('wheel', { deltaX: 24, deltaY: 16 });
+    assert.deepEqual(await firstInk(), start);
     await page.mouse.click(1170, 890, { button: 'right' });
     await menu.waitFor();
     // Selection updates the available actions asynchronously. Allow the

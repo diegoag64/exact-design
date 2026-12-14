@@ -124,7 +124,7 @@ function browserCommands(currentEvent, clipboard) {
 export function validatePresenter(app) {
   const supported = new Set([
     ...Object.keys(ops), ...Object.keys(navigation(app.routes)), ...Object.keys(browserCommands()),
-    ...Object.keys(app.functions), ...Object.keys(app.types), 'pending', 'design',
+    ...Object.keys(app.functions), ...Object.keys(app.types), 'pending',
   ]);
   function check(node, file, local) {
     if (!node || typeof node !== 'object') return;
@@ -230,7 +230,6 @@ export function session(app, root, answer, render, { local, clipboard } = {}) {
       case 'call':
         if (a === 'pending') return pending.has(b[0][1]);
         if (Object.hasOwn(app.types, a)) return Object.fromEntries(b.map(read));
-        if (a === 'design') return b.map(read);
         return constants[a](...b.map(read));
       default:
         throw Error('Unknown expression ' + op);
