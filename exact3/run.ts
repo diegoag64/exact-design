@@ -4,12 +4,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { validatePresenter } from './session.js';
-import { matchesRevision, revision, sdk } from './sdk.mjs';
+import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { builds, digests } from '../tools/exact3-inspection';
 import { readdirSync, existsSync, watch } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
 const root = resolve(import.meta.dir, '..');
-const target = resolve(root, '.exact/exact3-target');
 const bin = resolve(target, 'debug');
 const built = await Bun.file(resolve(target, 'revision')).text().catch(() => '');
 if (
@@ -22,7 +21,7 @@ process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 if (process.argv.includes('--publish-ember')) {
   const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
   const result = Bun.spawnSync(
-    [resolve(bin, 'exact'), '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
+    [cli, '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
     { stdout: 'inherit', stderr: 'inherit' },
   );
   if (result.success) console.log('Published Ember at ' + site);
@@ -32,7 +31,7 @@ if (process.argv.includes('--publish-ember')) {
 if (process.argv.includes('--check-web')) {
   let failed = false;
   for (const name of ['studio', 'ember']) {
-    const check = Bun.spawnSync([resolve(bin, 'exact'), 'check', 'web', 'app.contract', '--json'], {
+    const check = Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], {
       cwd: resolve(import.meta.dir, name),
       stderr: 'inherit',
     });
@@ -185,7 +184,7 @@ async function build(name: string) {
   const origin = 'http://127.0.0.1:' + (name === 'studio' ? port : port + 1);
   const bundle = await bundleJS();
   const files = testing && name === 'studio'
-    ? await (await import('./tests/studio-site')).studioSite(dir, bin + '/exact')
+    ? await (await import('./tests/studio-site')).studioSite(dir, cli)
     : new Map<string, Blob>();
   if (name === 'studio') {
     files.set('/studio-reader.wasm', Bun.file(resolve(target, 'reader.wasm')));

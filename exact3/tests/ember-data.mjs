@@ -1,4 +1,5 @@
 import { mountPublication, publishedOrigin } from './publication.mjs';
+import { cli } from '../sdk.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +26,7 @@ export async function publishedData(browser, fullSite) {
     for (const file of ['app.ts', 'app.json'])
       await copyFile(new URL('../ember/' + file, import.meta.url), resolve(app, file));
     await cp(new URL('../ember/modules', import.meta.url), resolve(app, 'modules'), { recursive: true });
-    execFileSync(resolve('.exact/exact3-target/debug/exact'), ['--static-web', 'build', app, '--out', site], {
+    execFileSync(cli, ['--static-web', 'build', app, '--out', site], {
       stdio: 'inherit',
     });
     await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));

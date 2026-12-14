@@ -111,13 +111,28 @@ export async function emberInteractions(browser, origin, site) {
     await id('remaining').filter({ hasText: '747' }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await tap('tab-activity');
-    await tap('log-workout');
+    const log = id('log-workout-inline');
+    await log.focus();
+    const chart = await id('hourly').elementHandle();
+    for (const width of [660, 630]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.waitForFunction((wide) => {
+        const hourly = document.querySelector('[data-testid="hourly"]');
+        const workouts = document.querySelector('[data-testid="workouts"]');
+        return hourly && workouts &&
+          (workouts.getBoundingClientRect().left > hourly.getBoundingClientRect().left) === wide;
+      }, width >= 640);
+      assert.ok(await chart.evaluate((node) => node.isConnected), 'Activity remounted the hourly chart');
+      assert.ok(await log.evaluate((node) => node === document.activeElement), 'Log lost keyboard focus');
+    }
+    await page.keyboard.press('Enter');
     await path('/activity/log');
     assert.equal(await backdrop(), 'rgba(0, 0, 0, 0.2)');
     assert.ok(await id('log-workout').evaluate((el) => !!el.closest('[inert]')));
     assert.ok(await id('tabs').evaluate((el) => el.inert));
     await page.keyboard.press('Escape');
     await path('/activity');
+    await page.setViewportSize({ width: 390, height: 844 });
     await tap('tab-profile');
     await tap('reset');
     const reset = id('confirm-reset');

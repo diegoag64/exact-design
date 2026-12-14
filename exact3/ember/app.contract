@@ -1299,17 +1299,13 @@ component ActivityView:
           image "symbol:icon.plus" color="fern" aria-hidden=true
           text "Workout"
       Steps(b=b, wide=(cols != 1), still=still)
-      if cols == 1:
-        Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
-        StepWeek(b=b, still=still)
-        Workouts(items=b.workouts, openLog=openLog)
-      else:
-        row gap=18 align-items="flex-start":
-          column flex=1 min-width=0 gap=18:
-            Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
-            StepWeek(b=b, still=still)
-          column flex=1 min-width=0 gap=18:
-            Workouts(items=b.workouts, openLog=openLog)
+      // Keep one chart source location and preserve focus as the cards reflow.
+      column flex-direction=(cols == 1 ? "column" : "row") gap=18 align-items=(cols == 1 ? "stretch" : "flex-start"):
+        column flex=(cols == 1 ? "0 0 auto" : "1 1 0%") min-width=0 gap=18:
+          Hourly(bars=b.hourly, top=topOf(b.hourly), still=still)
+          StepWeek(b=b, still=still)
+        column flex=(cols == 1 ? "0 0 auto" : "1 1 0%") min-width=0 gap=18:
+          Workouts(items=b.workouts, openLog=openLog)
 
 component Steps:
   props:

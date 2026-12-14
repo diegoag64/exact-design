@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
 import { studioChat, studioInteractions, emberInteractions } from './tests/interactions.mjs';
@@ -205,6 +206,38 @@ async function connection() {
     await page.context().close();
   }
 }
+// A visible chart can still be missing from the inspector when its compiler
+// site and the component call chain in the preview don't match.
+async function chartSelection() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15000);
+  try {
+    await page.goto(studio + '/?connect=' + ember + '&name=Ember&viewports=Phone&show=Activity&skip=1');
+    await page.getByTestId('edit-app').click();
+    const frame = page.frameLocator('iframe[src*="/activity?"][src*="__ed_frame="]').first();
+    await frame.locator('#exact-inspect').waitFor({ state: 'attached' });
+    const chart = frame.getByTestId('hourly');
+    await chart.waitFor();
+    assert.ok(await chart.getAttribute('data-site'), 'Hourly has no source site');
+    const bars = chart.locator('[data-stagger][data-site]');
+    const instances = await bars.evaluateAll((nodes) =>
+      nodes.map((node) => JSON.stringify(window.exact.instanceOf(node))));
+    assert.equal(new Set(instances).size, 24, 'Expected 24 selectable hour instances');
+    await bars.nth(7).evaluate((bar) => {
+      bar.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const rect = bar.getBoundingClientRect();
+      window.__exactDesignPick(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+    const source = await page.getByTestId('design-source').innerText();
+    assert.match(source, /^app\.contract:\d+$/);
+    const lines = (await readFile(new URL('./ember/app.contract', import.meta.url), 'utf8')).split('\n');
+    const line = Number(source.split(':')[1]);
+    const declaration = lines.slice(line - 1, line + 1).join('\n');
+    assert.match(declaration, /^\s*column flex=1\s+height=pct\(v, top\)/, 'Expected the hourly bar source');
+  } finally {
+    await page.context().close();
+  }
+}
 // Projects share one origin and storage across tabs. A reload and a switch
 // must both recover the last edit to the requested project.
 async function projectTabs() {
@@ -256,7 +289,7 @@ async function publication() {
   if (!site) {
     temp = await mkdtemp(resolve(tmpdir(), 'ember-release-'));
     site = resolve(temp, 'site');
-    execFileSync(resolve('.exact/exact3-target/debug/exact'), [
+    execFileSync(cli, [
       '--static-web', 'build', resolve('exact3/ember'), '--out', site,
     ], { stdio: 'inherit' });
   }
@@ -303,6 +336,11 @@ try {
   if (matches('connection')) {
     await connection();
     console.log('PASS Studio connection, Ember source selection and shared water log');
+    passed++;
+  }
+  if (matches('connection hourly chart')) {
+    await chartSelection();
+    console.log('PASS Studio selection of a repeated Ember hourly bar');
     passed++;
   }
   if (matches('tabs')) {
