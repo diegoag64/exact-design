@@ -36,21 +36,25 @@ The preview associates each rendered element with its compiler site. Keyed ances
 
 Run `CASE='interactions|studio data publication' bun run test:exact3` to check sheet isolation, browser history, the reset dialog, menu positioning and recovery after a forced reload.
 
+Studio's `Menu` style hides popovers in the prerender. The [editor stylesheet](../exact3/studio-preview.js) restores flex layout for open popovers. An unconditional flex layout overrides the browser's default hiding rule and puts closed menu items in the Tab sequence. A native host needs its own presentation rule.
+
 Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen. To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
 
 ```sh
 sdk=$(node --input-type=module -e "import { sdk } from './exact3/sdk.mjs'; console.log(sdk)")
 node "$sdk/node_modules/playwright-core/cli.js" install webkit
-EXACT3_WEBKIT=1 CASE='web input' bun run test:exact3
+EXACT3_WEBKIT=1 CASE='web input|startup input' bun run test:exact3
 ```
 
-These checks run after startup. Safari, VoiceOver and physical touch devices still need separate verification.
+The [startup checks](../exact3/tests/startup.mjs) try keyboard focus and pointer input on both prerendered apps with scripts disabled. In Studio they also pause service worker registration and the first document response, then verify that Add Screen works after the document arrives. A failed registration must leave a visible alert and an inactive editor. Safari, VoiceOver and physical touch devices still need separate verification.
 
 ### Studio data on Exact3
 
 Studio declares 18 same-origin JSON sources in [app.contract](../exact3/studio/app.contract). The [web module](../exact3/studio/modules/web/index.js) waits for a [service worker](../exact3/studio-worker.js) before loading a project. Use a top-level browser tab on loopback with service workers and local storage enabled. Restart the launcher after changing the worker, source adapter or shared service.
 
 Studio keeps its browser preferences in the SDK’s versioned `web_settings` slots in [app.json](../exact3/studio/app.json). Keep the app ID, version and slot names stable across builds. On the same origin, each slot imports the first valid value from the previous Studio publication (`1458b33ae464`) or the comparison host (`state:<name>`). The original keys stay intact. Run `CASE='^studio settings migration' bun run test:exact3` to check the upgrade and subsequent saves.
+
+Studio keeps its routes inert while the document has no project key. Menus and controls must not act on the temporary Untitled workspace, even when the service worker has started. The loading status and storage alert sit outside those routes so assistive technology can read them.
 
 The worker forwards only `/_studio/` requests to the requesting tab. The [adapter](../exact3/studio-data.js) restores argument order from the Contract declarations. Each tab owns its editor, undo stack, live subscriptions and edit sessions. The project list, workspaces, camera, timeline and drafts use the same storage keys as earlier Exact3 builds on that origin. Project discovery, preview, agent and Expo requests still use the local helper. A live event refreshes its Contract resource from the latest snapshot without starting a second stream.
 
@@ -133,7 +137,7 @@ Without `EMBER_SITE`, the full `bun run test:exact3` suite publishes to a tempor
 - Keep the checked radio button as each group's only Tab stop in Contract. If the selected date leaves the seven-day window at midnight, Tab reaches the first visible day without changing the diary date. The web module moves focus with arrow keys and presses the destination button. Run `CASE='radio navigation' bun run test:exact3` to check the rollover and all five groups in both the development and standalone builds.
 - Reflow the Activity cards in place to preserve keyboard focus and avoid restarting animations. The publisher [preserves percentage heights in reused components](https://github.com/expo/exact3/issues/1198). A private test build renders two copies of `Hourly` to check all 48 bar identities.
 - The SDK [resolves declared Forma icons through functions](https://github.com/expo/exact3/issues/1199). When adding a food kind, include its SVG name in `foodIcon`. The publisher needs a finite set of icon names and rejects a name built from an arbitrary string. Run `CASE='connection .*chart|ember interactions|published interactions|published Ember graphics' bun run test:exact3` after an upgrade to check selection, focus, live icons and bar sizes.
-- Exact3 reports `early-control-interference` for repeated controls. The tests exercise input after startup. The pinned [web publisher refuses origin collections](https://github.com/expo/exact3/issues/1149). The app-owned IndexedDB view avoids the 65,536-character limit on persisted Contract state. Calculations still use a full in-memory JSON snapshot.
+- Exact3 reports `early-control-interference` for repeated controls. It cannot replay presses before startup. Ember keeps the route and tab strip inert until the journal opens. [Issue #1149](https://github.com/expo/exact3/issues/1149) clarified that static web builds still refuse origin collections. The app-owned IndexedDB view avoids the 65,536-character limit on persisted Contract state. Calculations still use a full in-memory JSON snapshot.
 
 ## Develop on Windows with WSL2
 

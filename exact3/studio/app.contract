@@ -729,6 +729,9 @@ component Studio:
   // reload where they were. A tab without one opens the project this browser opened last.
   derive linkProject = match first(stack(nav)) { case some(e) => searchParam(e, "project"), case none => "" }
   resource doc = document(linkProject, time.epochAtZero) when dataReady as shape Document else empty(name="Untitled")
+  // The publisher cannot replay early input here. Keep each route inert
+  // until it has a real workspace, leaving startup messages accessible.
+  derive openingWorkspace = doc.projectKey == ""
   state discoveryRevision = 0
   // The native preview drawer shows the active screen as the app's native iOS build renders it, beside the editable
   // web canvas. It asks the helper only while open. Each press sends a fresh run token. nativeCapture lists the screen
@@ -2083,8 +2086,12 @@ component Studio:
   view:
     main hatch="preview-engines" data-canvas-editing=editing data-preview-blur=(previewBlur ? "on" : "off") data-preview-animations=(previewAnimations ? "on" : "off") data-plan-view=(planView ? "on" : "off") data-plan-boxes=(planBoxes ? "on" : "off") data-plan-text=(planText ? "on" : "off") data-studio-theme=studioTheme data-screen-theme=screenTheme navigationKey=`${top(nav).id}` navigationBack="closeLibrary" navigate=follow testId="editor" width="100%" height="100%" display="flex" flex-direction="column" background-color="surface.canvas" color="ink.primary" font="type.body":
       studio-data load=dataStarted message=dataChanged position="absolute" width=0 height=0
-      if dataUnavailable:
-        text "Studio could not open local storage. Reload in a browser with service workers enabled."
+      if openingWorkspace:
+        if dataUnavailable || failed(doc):
+          column position="absolute" inset=0 z-index=1000 background-color="surface.canvas" align-items="center" justify-content="center" padding=24:
+            text "Studio could not open local storage. Reload in a browser with service workers enabled." role="alert" text-align="center"
+        else:
+          text "Opening workspace…" role="status" position="absolute" width=1 height=1 overflow="hidden"
       // Theme colours come first, so a pick follows the app's light and dark values; a custom value stays available.
       column id="color-picker" popover="auto" role="dialog" aria-label="Choose a color" class=Menu width=248 padding=10 gap=10 testId="color-picker":
         row align-items="center" gap=8:
@@ -2249,7 +2256,7 @@ component Studio:
           testId="layout-collage",
           press=chooseLayout("collage")
         )
-      column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
+      column id="studio-menu" popover="auto" role="menu" aria-label="Canvas actions" class=Menu:
         MenuItem(
           label="Undo",
           icon="undo-2",
@@ -2465,7 +2472,7 @@ component Studio:
         )
       for entry in stack(nav) key=entry.id:
         if entry.name == "editor":
-          column navigationKey=`${entry.id}` position="absolute" inset=0:
+          column navigationKey=`${entry.id}` inert=openingWorkspace position="absolute" inset=0:
             row flex=1 min-height=0 position="relative":
               if leftOpen:
                 column testId="screens-panel" position=(viewport.width >= 1000 ? "relative" : "absolute") left=0 top=0 bottom=0 z-index=3 background-color="surface.panel" width=screensWidth() flex-shrink=0 box-sizing="border-box" border-right="1px solid line.subtle":
@@ -4534,7 +4541,7 @@ component Studio:
                         activate=previewClick
                       )
         if entry.name == "project" || entry.name == "addScreen":
-          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
+          column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=420:
               row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle":
                 row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary":
@@ -4750,7 +4757,7 @@ component Studio:
                     Icon(name="plus", size=14, angle=0)
                     text "Add screen"
         if entry.name == "onboard":
-          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
+          column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=880 max-width="100%" height=onboardDialogHeight aria-label=(onboardReview ? `Review ${onboardName}` : `Set up ${onboardName}`) testId="onboarding":
               row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle":
                 row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary":
@@ -5104,7 +5111,7 @@ component Studio:
                   Icon(name=(onboardReview ? "check" : "plus"), size=14, angle=0)
                   text (onboardReview ? "Apply" : `Add ${onboardChosen.length} ${onboardChosen.length == 1 ? "screen" : "screens"}`)
         if entry.name == "devices":
-          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
+          column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=480 max-width="100%" aria-label="Devices" testId="devices-dialog":
               row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle":
                 row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary":
@@ -5191,7 +5198,7 @@ component Studio:
                 button press=closeLibrary class=PrimaryButton testId="devices-done":
                   text "Done"
         if entry.name == "expo":
-          column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
+          column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=440 aria-label="Expo Simulators" testId="expo-dialog":
               row min-height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="10px 12px 10px 16px" border-bottom="1px solid line.subtle":
                 row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="ink.primary" color="surface.panel" aria-hidden=true:

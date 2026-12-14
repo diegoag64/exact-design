@@ -10,7 +10,6 @@ function mountContextMenu(root, signal) {
   const style = document.createElement('style');
   style.textContent = `
     main #studio-menu:popover-open {
-      display: flex !important;
       position: fixed;
       inset: 0 auto auto 0;
       margin: 0;
@@ -213,6 +212,9 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    /* Contract hides closed menus even before the module starts. Only
+       the browser's open popover belongs in the tab sequence. */
+    main [popover="auto"]:popover-open { display: flex !important; }
     /* Give the plan chevron four pixels from each adjacent button while
        keeping the icons and toolbar edges in place. */
     main [data-testid="toggle-plan"] { width: 28px !important; padding-right: 2px !important; }

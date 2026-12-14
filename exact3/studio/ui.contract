@@ -395,6 +395,7 @@ style FloatingBar:
   box-shadow="shadow.toolbar"
 
 style Menu:
+  display="none"
   box-sizing="border-box"
   padding=6
   width=232
