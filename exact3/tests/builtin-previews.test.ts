@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { previewProjects, publishPreviewPolicy } from '../builtin-previews';
+import { previewProjects, previewRegistry, publishPreviewPolicy } from '../builtin-previews';
 import { bridgeFor, stopElementBridges } from '../../tools/element-bridge';
 import { projectUrl } from '../../studio/project';
 
@@ -55,5 +55,43 @@ test('multi-project publication requires matching SDK and CSP declarations on ev
       expect(await readFile(page, 'utf8')).toBe(html([...projects.values()].join(' ')));
   } finally {
     await rm(site, { recursive: true, force: true });
+  }
+});
+
+test('discovery admits only Studio requests for local projects with readable routes', async () => {
+  const registry = previewRegistry(previewProjects([ember], 5273), 5273);
+  const studio = 'http://127.0.0.1:5273';
+  const request = (project: string, origin = studio) => registry.register(new Request(studio + '/_preview-project', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ project }),
+  }));
+  let reads = 0;
+  const app = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(req) {
+      if (new URL(req.url).pathname !== '/routes.json') return new Response(null, { status: 404 });
+      reads++;
+      return reads === 1 ? new Response('not a manifest') : Response.json({ routes: [{ name: 'home', pattern: '/' }] });
+    },
+  });
+  const first = previewProjects([ember], 5273).get(ember)!;
+  const original = new Blob(['<meta http-equiv="Content-Security-Policy" content="frame-src ' + first +
+    '"><script type="module" src="/exact-preview.mjs" data-preview-origins="' + first + '"></script>']);
+  try {
+    expect((await request(app.url.origin, ember)).status).toBe(403);
+    for (const bad of [studio, 'http://127.0.0.1:5275', 'http://example.org', app.url.origin + '/app'])
+      expect((await request(bad)).status).toBe(400);
+    expect(reads).toBe(0);
+    expect((await request(app.url.origin)).status).toBe(400);
+    expect(await registry.document(original)).toBe(original);
+    const replies = await Promise.all([request(app.url.origin), request(app.url.origin)]);
+    const bridge = bridgeFor(app.url.origin);
+    for (const reply of replies) expect(await reply.json()).toEqual({ bridge: bridge.origin });
+    expect(bridge.previewEditor).toBe(studio);
+    const updated = await (await registry.document(original)).text();
+    expect(updated).toBe((await original.text()).replaceAll(first, first + ' ' + bridge.origin));
+    expect(await previewRegistry(previewProjects([ember], 5273), 5273).document(original)).toBe(original);
+  } finally {
+    app.stop(true);
+    stopElementBridges();
   }
 });

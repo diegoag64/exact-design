@@ -384,6 +384,38 @@ async function sharedCharts() {
     await page.context().close();
   }
 }
+async function runtimeDiscovery() {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(20000);
+  const page = await context.newPage();
+  const get = id => page.getByTestId(id);
+  const policy = () => page.locator('script[data-preview-origins]').getAttribute('data-preview-origins');
+  try {
+    await page.goto(studio);
+    await get('project-connection').click();
+    const initial = await policy();
+    await get('menu-new-project').click();
+    await get('project-name').fill('Discovered library');
+    await get('project-url').fill(process.env.DISCOVERY_APP);
+    await get('save-project').click();
+    await get('onboarding-frame').locator('iframe').contentFrame().getByText('Screen preview').waitFor();
+    await get('onboarding-loading').waitFor({ state: 'detached' });
+    const bridge = new URL(await get('onboarding-frame').locator('iframe').getAttribute('src')).origin;
+    assert.ok(!initial.split(' ').includes(bridge));
+    assert.equal(await policy(), initial + ' ' + bridge);
+    await get('onboarding-finish').click();
+    const canvas = page.locator('[data-testid="canvas-stage"] iframe').first();
+    await canvas.contentFrame().getByText('Screen preview').waitFor();
+    assert.equal(new URL(await canvas.getAttribute('src')).origin, bridge);
+    await page.reload();
+    await canvas.contentFrame().getByText('Screen preview').waitFor();
+    assert.equal(await get('document-name').textContent(), 'Discovered library');
+    assert.equal(await get('onboarding').count(), 0);
+  } finally {
+    await context.close();
+  }
+}
+
 // Projects share one origin and storage across tabs. A reload and a switch
 // must both recover the last edit to the requested project.
 async function projectTabs() {
@@ -400,6 +432,7 @@ async function projectTabs() {
     const page = await context.newPage();
     await page.goto(studio + '/?connect=' + origin + '&name=' + name + '&viewports=Phone&skip=1');
     await wait(page, name);
+    if (process.env.DISCOVERY_APP) await loaded(page, name);
     return page;
   };
   async function loaded(page, name) {
@@ -451,18 +484,25 @@ async function projectTabs() {
       assert.ok(!policy.list.split(' ').includes(unconnected) && policy.blocked);
     }
     await Promise.all([resize(a, '512'), resize(b, '640')]);
-    await Promise.all([a.reload(), b.reload()]);
+    // Keep the original policy in the first tab until it selects the new app.
+    if (process.env.DISCOVERY_APP) {
+      const list = await a.locator('script[data-preview-origins]').getAttribute('data-preview-origins');
+      assert.ok(!list.split(' ').includes(second));
+      await b.reload();
+    } else await Promise.all([a.reload(), b.reload()]);
     await check(a, 'Ember', '512');
     await check(b, 'Library', '640');
     const previousMarks = await a.locator('studio-marks').elementHandle();
     const before = await previousMarks.evaluate((node) => node.querySelector('canvas').toDataURL());
     await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
     await a.getByRole('menuitemradio', { name: /^Library/ }).click();
-    await check(a, 'Library', '640');
     assert.equal(await loaded(a, 'Library'), second);
-    const retained = await previousMarks.evaluate((node) => node.isConnected);
-    if (!retained) assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
-      'The retired editor must release its drawing surface');
+    await check(a, 'Library', '640');
+    if (!process.env.DISCOVERY_APP) {
+      const retained = await previousMarks.evaluate((node) => node.isConnected);
+      if (!retained) assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
+        'The retired editor must release its drawing surface');
+    }
     const canvas = a.locator('studio-marks canvas');
     await canvas.waitFor();
     assert.equal(await canvas.count(), 1);
@@ -584,6 +624,11 @@ try {
   if (matches('connection shared charts')) {
     await sharedCharts();
     console.log('PASS Shared Ember chart sites and distinct row instances');
+    passed++;
+  }
+  if (process.env.DISCOVERY_APP && matches('runtime discovery')) {
+    await runtimeDiscovery();
+    console.log('PASS runtime discovery, onboarding, canvas and reload');
     passed++;
   }
   if (matches('tabs')) {

@@ -1,4 +1,4 @@
-import { previewProjects, publishPreviewPolicy, stagePreviews } from './builtin-previews';
+import { previewRegistry, previewProjects, publishPreviewPolicy, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
@@ -24,14 +24,18 @@ const testing = process.argv.includes('--test');
 if (testing) process.env.EXACT_DESIGN_TEST = '1';
 const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
-const paired = process.argv.includes('--builtin-previews');
+const discover = process.argv.includes('--discover-previews');
+if (discover && process.argv.some(arg => ['--build', '--publish-studio', '--publish-ember', '--check-web'].includes(arg)))
+  throw Error('--discover-previews requires the development launcher.');
+const paired = discover || process.argv.includes('--builtin-previews');
 const project = 'http://127.0.0.1:' + (port + 1);
 const extras = process.argv.filter(arg => arg.startsWith('--preview-project=')).map(arg => arg.slice('--preview-project='.length));
 if (process.argv.includes('--preview-project') || (extras.length && !paired))
   throw Error('Use --builtin-previews --preview-project=http://127.0.0.1:5174');
 const fixture = testing ? (await import('../tools/discovery-fixture')).startDiscoveryFixture(0) : null;
-if (fixture) extras.push('http://127.0.0.1:' + fixture.port);
+if (fixture && !discover) extras.push('http://127.0.0.1:' + fixture.port);
 const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
+const registry = discover ? previewRegistry(projects, port) : null;
 const buildOnly = process.argv.includes('--build');
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
@@ -135,6 +139,7 @@ async function publish(name: string, dir: string) {
       target: 'browser',
       external: ['/studio-data.js', '/exact-pkg/clipboard/clipboard.mjs'],
       define: {
+        STUDIO_DISCOVER: JSON.stringify(discover),
         STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
         STUDIO_SOURCES: JSON.stringify(app.sources),
         STUDIO_PRESS: JSON.stringify({
@@ -179,10 +184,14 @@ async function publish(name: string, dir: string) {
       return async (req: Request) => {
         const { origin, pathname } = new URL(req.url);
         if (origin !== 'http://127.0.0.1:' + port) return new Response('Forbidden', { status: 403 });
+        if (registry && pathname === '/_preview-project') return registry.register(req);
         const index = pathname.endsWith('/') ? pathname + 'index.html' : pathname + '/index.html';
         const file = files.get(pathname) ?? files.get(index);
         if (!file) return new Response('Not found', { status: 404 });
-        return new Response(file, { headers: { 'content-security-policy': "frame-ancestors 'self'" } });
+        const headers = { 'content-security-policy': "frame-ancestors 'self'" };
+        if (registry && file.type.startsWith('text/html') && !pathname.startsWith('/data-test'))
+          return new Response(await registry.document(file), { headers: { ...headers, 'cache-control': 'no-store' } });
+        return new Response(file, { headers });
       };
     } finally {
       if (temp) await rm(temp, { recursive: true, force: true });
@@ -298,6 +307,7 @@ if (!buildOnly) {
   }
   if (fixture) {
     const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
+    const extra = discover ? (await import('../tools/discovery-fixture')).startDiscoveryFixture(0) : null;
     const manual = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -309,9 +319,10 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0' }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0', DISCOVERY_APP: extra?.url.origin ?? '' }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
+    extra?.stop(true);
     charts.release();
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);

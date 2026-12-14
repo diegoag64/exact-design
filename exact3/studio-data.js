@@ -1,3 +1,4 @@
+import { runtimePreviews } from './runtime-previews';
 import { createStudioService } from '../studio/studio-service';
 import { request, subscribe } from './transport';
 export { mountMarks } from './studio-marks';
@@ -30,6 +31,7 @@ const storage = {
 // parsed source declarations, independently of field order on the wire.
 export async function connect(send, signal) {
   const worker = navigator.serviceWorker;
+  let preview;
   const operations = createStudioService(STUDIO_HELPER, () => request);
   const streams = new Map();
   const sources = STUDIO_SOURCES;
@@ -45,6 +47,7 @@ export async function connect(send, signal) {
     streams.delete(name);
     const result = await operations[name](args, storage);
     signal.throwIfAborted();
+    if (preview) await preview(name, args, result);
     if (name === 'expoSetup') {
       streams.get('expo')?.controller.abort();
       streams.delete('expo');
@@ -112,5 +115,7 @@ export async function connect(send, signal) {
       check();
     }).catch(reject);
   });
-  if (!signal.aborted) send('load');
+  if (signal.aborted) return;
+  if (STUDIO_DISCOVER) preview = runtimePreviews(signal, send);
+  send('load');
 }
