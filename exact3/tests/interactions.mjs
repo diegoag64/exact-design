@@ -169,11 +169,11 @@ export async function studioInteractions(browser, studio) {
 }
 
 export async function emberRadios(browser, origin, site) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', timezoneId: 'UTC' });
   page.setDefaultTimeout(8000);
   try {
     if (site) await mountPublication(page, site);
-    await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
+    await page.clock.install({ time: new Date('2026-11-11T23:59:30Z') });
     for (const [route, name] of [
       ['/diary', 'Day'], ['/diary/add', 'Meal'], ['/activity/log', 'Workout type'],
       ['/onboarding', 'Goal'], ['/onboarding/body', 'Activity'],
@@ -203,6 +203,22 @@ export async function emberRadios(browser, origin, site) {
       }
       await page.keyboard.press('Tab');
       assert.equal(await group.evaluate(el => el.contains(document.activeElement)), false, name);
+      if (name === 'Day') {
+        // The selected date can leave the week while the diary stays open.
+        await group.getByTestId('day-5').click();
+        await group.getByTestId('day-5').and(selected).waitFor();
+        await page.keyboard.press('Tab');
+        await page.clock.fastForward(61000);
+        await group.getByTestId('day-12').waitFor();
+        assert.equal(await selected.count(), 0);
+        assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(n => n.tabIndex)), [0, -1, -1, -1, -1, -1, -1]);
+        await page.keyboard.press('Shift+Tab');
+        assert.ok(await group.getByTestId('day-6').evaluate(el => el === document.activeElement));
+        await page.keyboard.press('ArrowRight');
+        await group.getByTestId('day-7').and(selected).waitFor();
+        index = 1;
+        await check();
+      }
     }
   } finally {
     await page.context().close();

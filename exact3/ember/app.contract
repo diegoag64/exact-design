@@ -1223,8 +1223,9 @@ component DiaryView:
     column gap=18:
       TopBar(eyebrow=d.label.toUpperCase(), title="Food diary", phone=phone)
       row gap=(phone ? 6 : 10) role="radiogroup" aria-label="Day":
-        for s in b.week key=s.day:
-          button press=pickDay(s.day) role="radio" aria-checked=(s.day == d.day) tabindex=(s.day == d.day ? 0 : -1) appearance="none" flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=4 padding="10px 0 8px" border-radius=18 border=(s.day == d.day ? "1px solid ink" : "1px solid line") background-color=(s.day == d.day ? "ink" : "card") color=(s.day == d.day ? "page" : "ink") testId=`day-${s.date}`:
+        // After midnight the selected date may have left the week. Keep a Tab stop without changing the diary.
+        for s, i in b.week key=s.day:
+          button press=pickDay(s.day) role="radio" aria-checked=(s.day == d.day) tabindex=(s.day == d.day || (i == 0 && b.week.filter(day => day.day == d.day).length == 0) ? 0 : -1) appearance="none" flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=4 padding="10px 0 8px" border-radius=18 border=(s.day == d.day ? "1px solid ink" : "1px solid line") background-color=(s.day == d.day ? "ink" : "card") color=(s.day == d.day ? "page" : "ink") testId=`day-${s.date}`:
             text s.weekday.slice(0, 3) font-size="0.6875rem"
               font-weight=700
               letter-spacing="0.4px"
