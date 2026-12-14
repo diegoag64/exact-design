@@ -18,11 +18,22 @@ export async function checkTarget(control) {
   assert.ok(result.width >= 24 && result.height >= 24 && result.hits, JSON.stringify(result));
 }
 
-// Exercise the real drawer on either Studio renderer.
+// Choose the discovery fixture's publication on navigation, including reloads.
+// Keep the app URL and all cross-origin preview requests unchanged.
+export async function fixturePublication(page, studio) {
+  if (process.env.BUILTIN_PREVIEWS !== '1') return;
+  await page.route(studio + '/**', route => {
+    const request = route.request();
+    if (!request.isNavigationRequest()) return route.continue();
+    return route.continue({ headers: { ...request.headers(), 'x-design-test-fixture': '1' } });
+  });
+}
+
 export async function studioChat(browser, studio, fixture) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10000);
   try {
+    await fixturePublication(page, studio);
     await page.goto(studio + '/?connect=' + fixture + '&name=Chat%20app&viewports=Phone&skip=1');
     await page.getByTestId('toggle-chat').click();
     await page.getByTestId('chat-model').filter({ hasText: 'Test model' }).waitFor();

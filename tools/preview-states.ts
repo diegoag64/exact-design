@@ -105,7 +105,7 @@ function storePrefix(html:string){
 }
 
 /** A script for the top of the page: it must run before the SDK reads its store or its fixture table. */
-export function stateScript(state:PreviewState,html:string){
+export function stateScript(state:PreviewState,html:string,editorOrigin?:string){
   const prefix=storePrefix(html),seed=Object.entries(state.store).map(([key,text])=>[prefix+key,text]);
   const literal=(value:unknown)=>JSON.stringify(value).replaceAll('<','\\u003c').replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
   return `<script data-exact-design-state>(()=>{`+
@@ -121,7 +121,13 @@ export function stateScript(state:PreviewState,html:string){
     // is transparent meanwhile, so whatever the studio shows behind it stays in view. It shows after 4 s regardless.
     `const hold=document.createElement('style');hold.setAttribute('data-exact-design-hold','');hold.textContent='html{opacity:0!important}';`+
     // Showing tells the embedding page once, so onboarding can end its loading indicator at that moment.
-    `document.documentElement.append(hold);let shown=false;const show=()=>{if(shown)return;shown=true;hold.remove();try{parent.postMessage('exact-design:preview-shown','*');}catch{}};setTimeout(show,4000);`+
+    `document.documentElement.append(hold);let shown=false;`+
+    // The SDK transfers a port on load. Settling can finish on either side of that handshake.
+    (editorOrigin ?
+      `let port;const ready=()=>{if(shown&&port)port.postMessage('exact-design:preview-shown');};`+
+      `addEventListener('message',e=>{if(e.source===parent&&e.origin===${literal(editorOrigin)}&&e.data==='exact-preview-connect'&&e.ports[0]){port?.close();port=e.ports[0];ready();}});` :
+      `const ready=()=>{try{parent.postMessage('exact-design:preview-shown','*');}catch{}};`)+
+    `const show=()=>{if(shown)return;shown=true;hold.remove();ready();};setTimeout(show,4000);`+
     `let running=false,again=false,timer=0,tries=0;`+
     `const run=async()=>{const x=globalThis.exact;if(typeof x?.agentSettled!=='function'){if(++tries<400)timer=setTimeout(run,50);return;}`+
     `if(running){again=true;return;}running=true;let settled=true;`+

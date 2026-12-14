@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Run `bun run dev:exact3 --builtin-previews` to use [SDK-managed previews](docs/development.md#published-studio-previews) for the paired Ember app. Omit the flag when switching between projects.
+
 - Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
 
 - Run the full [Exact3 Studio web release](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Onboarding, canvas and full-screen previews use sandboxed live frames.
