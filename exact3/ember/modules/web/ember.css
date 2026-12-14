@@ -120,6 +120,15 @@ svg:not(ember-ring > svg) {
   main:has(> [role='tablist']) {
     flex-direction: row-reverse !important;
   }
+  /* Keep a save error above the dashboard when tabs move to the side. */
+  main:has(> [role='alert']) {
+    display: grid !important;
+    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  main:has(> [role='alert']) > [role='tablist'] {
+    grid-area: 1 / 1 / 3 / 2;
+  }
   [role='tablist'] {
     flex-direction: column !important;
     flex: 0 0 240px;

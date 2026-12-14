@@ -66,6 +66,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Ember keeps replacement meals safe from stale deletes in other tabs. The import screen highlights differences between similar journals, and save errors stay on the screen where the change started.
 - In the Exact3 preview, sheets prevent edits to the screen behind them. Ember returns to the tab that opened a sheet, keeps dismissed sheets out of Back navigation and separates the Reset and Cancel controls.
 - Exact3 Studio restores workspaces after a hard reload and keeps context menus on screen. Source edits can use `split()`, and the editor reports unsupported preview calls before saving.
 - Canvas previews load their data again after an edit is undone. Returning to an earlier build left some screens without it.

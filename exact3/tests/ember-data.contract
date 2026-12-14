@@ -27,7 +27,7 @@ component App:
   action add:
     edit("add", [board.today, board.today, "dinner", "pizza"])
   action remove:
-    edit("remove", [board.today, "2026-11-11-dinner-pizza-1"])
+    edit("remove", [board.today, "2026-11-11-dinner-pizza-e1"])
   action train:
     edit("train", [board.today, "walk", "10", "9:00 AM"])
   action profile:

@@ -122,13 +122,39 @@ export async function sharedJournal(browser, origin, site) {
       assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), legacy);
       const stored = await readJournal(page);
       assert.deepEqual(stored.entries.map((e) => e.id), [
-        'existing', today + '-dinner-pizza-1', today + '-dinner-pizza-2',
+        'existing', today + '-dinner-pizza-e1', today + '-dinner-pizza-e2',
       ]);
-      assert.deepEqual({ ...stored, entries: stored.entries.slice(0, 1) }, existing);
+      assert.deepEqual({ ...stored, entries: stored.entries.slice(0, 1) }, { ...existing, entrySequence: 2 });
     }
     // Both input events in one JS turn previously shared a stale journal.
     await pages[0].getByTestId('water-more').first().evaluate((el) => { el.click(); el.click(); });
     for (const page of pages) await page.getByTestId('water-count').filter({ hasText: '5 of 8' }).first().waitFor();
+
+    // A tab that missed a notification still holds the first pizza's remove
+    // button. Replaying that click must not remove its replacement.
+    const writer = pages[0];
+    const stale = await context.newPage();
+    if (site) await mountPublication(stale, site);
+    await stale.addInitScript(() => { delete window.BroadcastChannel; });
+    await stale.clock.setFixedTime(new Date('2024-02-29T19:00:00Z'));
+    await stale.goto(origin + '/diary');
+    const first = 'remove-' + today + '-dinner-pizza-e1';
+    const replacement = 'remove-' + today + '-dinner-pizza-e3';
+    await stale.getByTestId(first).waitFor();
+    await writer.getByTestId('tab-diary').click();
+    await writer.getByTestId(first).click();
+    await writer.getByTestId(first).waitFor({ state: 'detached' });
+    await writer.reload();
+    await writer.getByTestId('diary-add-dinner').click();
+    await writer.getByTestId('food-pizza').click();
+    await writer.getByTestId(replacement).waitFor();
+    await stale.getByTestId(first).evaluate((button) => button.click());
+    await stale.getByTestId(replacement).waitFor();
+    await stale.reload();
+    await stale.getByTestId(replacement).waitFor();
+    assert.deepEqual((await readJournal(stale)).entries.map((e) => e.id), [
+      'existing', today + '-dinner-pizza-e2', today + '-dinner-pizza-e3',
+    ]);
   } finally {
     await context.close();
   }
@@ -220,9 +246,12 @@ export async function storageMigration(browser, site) {
     assert.equal((await readJournal(page)).entries.length, 5000);
     await page.context().close();
 
-    const alternate = { ...sample, profile: { ...sample.profile, name: 'Alex' } };
+    // Same profile, counts and last day. Only yesterday's water differs.
+    const earlier = '2026-11-10';
+    const alternate = { ...sample, water: { ...sample.water, [earlier]: 3 } };
     page = await open({ [key]: JSON.stringify(sample), [slot]: JSON.stringify(JSON.stringify(alternate)) });
-    await page.getByRole('button', { name: /Alex ·/ }).click();
+    await page.getByRole('button', { name: /2026-11-10 · 8 of 8 glasses/ }).waitFor();
+    await page.getByRole('button', { name: /2026-11-10 · 3 of 8 glasses/ }).click();
     await water(page, 6);
     await page.reload();
     await water(page, 6);
@@ -230,7 +259,7 @@ export async function storageMigration(browser, site) {
 
     // Abort after writes have been requested. The previous revision and
     // every meal row must survive, and Add Food must stay open for retry.
-    await page.evaluate(() => {
+    const failNextWrite = () => page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function (...args) {
         const request = put.apply(this, args);
@@ -241,9 +270,16 @@ export async function storageMigration(browser, site) {
         return request;
       };
     });
+    await failNextWrite();
+    await tap(page, 'water-more');
+    await page.getByTestId('storage-error').waitFor();
+    await water(page, 6);
     await tap(page, 'add-dinner');
+    await page.getByTestId('food-pizza').first().waitFor();
+    assert.equal(await page.getByTestId('add-error').count(), 0);
+    await failNextWrite();
     await tap(page, 'food-pizza');
-    await page.getByText(/Could not save/).waitFor();
+    await page.getByTestId('add-error').filter({ hasText: /Could not save/ }).waitFor();
     assert.deepEqual(await readJournal(page), alternate);
     await tap(page, 'food-pizza');
     await page.getByTestId('meal-kcal-dinner').filter({ hasText: '540' }).first().waitFor();

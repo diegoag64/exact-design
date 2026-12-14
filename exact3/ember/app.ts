@@ -15,6 +15,7 @@ type Session = { id: string; day: string; kind: string; minutes: number; kcal: n
 type Data = {
   v: 1;
   seeded: string;
+  entrySequence?: number;
   profile: Profile;
   entries: Logged[];
   water: Record<string, number>;
@@ -248,9 +249,11 @@ function addFood(journal: string, today: string, day: string, meal: string, id: 
   if (!library().some((f) => f.id === id)) return refuse('That food is no longer in the library.');
   if (!mealList().some((m) => m.id === meal)) return refuse('Choose a meal.');
   if (data.entries.length >= 5000) return refuse('Your diary is full.');
-  let n = 1;
-  while (data.entries.some((e) => e.id === `${day}-${meal}-${id}-${n}`)) n++;
-  return save({ ...data, entries: [...data.entries, { id: `${day}-${meal}-${id}-${n}`, day, meal, food: id }] });
+  // Never recycle a removed row's identity. A stale tab can still be
+  // holding a removal for it. Legacy IDs have no suffix or a numeric one.
+  const entrySequence = (data.entrySequence ?? 0) + 1;
+  const entry = { id: `${day}-${meal}-${id}-e${entrySequence}`, day, meal, food: id };
+  return save({ ...data, entrySequence, entries: [...data.entries, entry] });
 }
 
 function removeEntry(journal: string, today: string, id: string) {
@@ -291,8 +294,11 @@ function saveProfile(journal: string, today: string, name: string, goal: string,
   });
 }
 
-function resetDemo(_journal: string, today: string) {
-  return save(seed(today));
+function resetDemo(journal: string, today: string) {
+  const entrySequence = (load(journal, today).entrySequence ?? 0) + 1;
+  const data = seed(today);
+  const entries = data.entries.map((e) => ({ ...e, id: `${e.id}-r${entrySequence}` }));
+  return save({ ...data, entrySequence, entries });
 }
 
 // Contract queues the arguments of each gesture. A conflict changes the

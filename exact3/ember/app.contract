@@ -303,6 +303,7 @@ component App:
     choice = label
   state storageReady = false
   state storageError = ""
+  state errorVisit = 0
   state edits: Edit[] = []
   state ticket = 1
   derive current = match first(edits) { case some(e) => e, case none => Edit(operation="", inputs=[], visit=0) }
@@ -334,6 +335,7 @@ component App:
           elif completed.operation == "profile":
             nav = select(select(nav, nav.tab), "today")
       else:
+        errorVisit = completed.visit
         storageError = result.slice(6)
   derive localDay = floor((time.epochAtZero + now + time.utcOffset * 60000) / 86400000)
   derive today = board.today
@@ -366,9 +368,7 @@ component App:
   derive proteinPlan = planProtein(goal, weight)
   derive fatPlan = planFat(kcalPlan)
   derive carbsPlan = planCarbs(kcalPlan, proteinPlan, fatPlan)
-  derive logError = storageError
-  derive trainError = storageError
-  derive saveError = storageError
+  derive visitError = errorVisit == top(nav).id ? storageError : ""
   task tick mount:
     every(60000, step)
   // A link opens `/open` first, cold or warm; this leaves it for the route it names.
@@ -469,12 +469,12 @@ component App:
                 button press=chooseJournal(label) appearance="none" display="flex" align-items="center" gap=12 padding=18 border-radius=20 border="1px solid line" background-color="card":
                   column flex=1 min-width=0 gap=5:
                     text (match first(label.split("\t")) { case some(title) => title, case none => "" }) text-align="left" font-weight=700 color="ink"
-                    text label.split("\t").slice(1).join("") class=Caption text-align="left"
+                    text label.split("\t").slice(1).join("\n") class=Caption white-space="pre-line" line-height=1.45 text-align="left"
                   image "symbol:icon.arrow" color="ember" aria-hidden=true
             else:
               text "Opening your journal…" role="status"
-      if storageReady && storageError != "" && !sheetOpen && !flow:
-        text storageError role="alert" color="ember-ink" padding=12 testId="storage-error"
+      if storageReady && visitError != "" && !sheetOpen && !flow:
+        text visitError role="alert" color="ember-ink" padding=12 testId="storage-error"
       column flex=1 min-height=0 position="relative" inert=(!storageReady):
         for t in nav.tabs key=t.name:
           column role="tabpanel" display=(nav.tab == t.name ? "flex" : "none") id=`panel-${t.name}` position="absolute" inset=0:
@@ -569,7 +569,7 @@ component App:
                     AddFood(
                       foods=foods,
                       meal=meal,
-                      error=logError,
+                      error=visitError,
                       busy=busy,
                       loading=pending(foods),
                       query=query,
@@ -592,7 +592,7 @@ component App:
                     LogWorkout(
                       kind=kind,
                       minutes=minutes,
-                      error=trainError,
+                      error=visitError,
                       chooseKind=chooseKind,
                       nudge=nudgeMinutes
                     )
@@ -655,8 +655,8 @@ component App:
                             still=still
                           )
                     column width="100%" max-width="37.5rem" box-sizing="border-box" margin-left="auto" margin-right="auto" padding="8px 20px 24px" gap=10:
-                      if saveError != "" && e.name == "onboardingPlan":
-                        text saveError role="alert"
+                      if visitError != "" && e.name == "onboardingPlan":
+                        text visitError role="alert"
                           color="ember-ink"
                           font-size="0.875rem"
                           text-align="center"

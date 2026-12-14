@@ -11,6 +11,7 @@ function validate(data) {
   const id = (e) => typeof e?.id === 'string' && e.id.length > 0;
   const numbers = (obj, keys) => record(obj) && keys.every((key) => Number.isFinite(obj[key]));
   if (data?.v !== 1 || typeof data.seeded !== 'string' || !record(data.profile) ||
+      (data.entrySequence !== undefined && (!Number.isSafeInteger(data.entrySequence) || data.entrySequence < 0)) ||
       !['name', 'goal', 'activity'].every((key) => typeof data.profile[key] === 'string') ||
       typeof data.profile.onboarded !== 'boolean' ||
       !numbers(data.profile, ['weight', 'target', 'height', 'age', 'calories', 'protein', 'carbs', 'fat', 'steps', 'water']) ||
@@ -27,7 +28,7 @@ function validate(data) {
 }
 
 function legacyJournals() {
-  const choices = new Map(), seen = new Set();
+  const copies = new Map(), seen = new Set();
   for (const key of Object.keys(localStorage).sort()) {
     const match = published.exec(key);
     if (!match && key !== preview) continue;
@@ -35,13 +36,67 @@ function legacyJournals() {
     const journal = match ? JSON.parse(raw) : raw;
     if (journal === '' || seen.has(journal)) continue;
     const data = validate(JSON.parse(journal));
-    const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
-    const title = data.profile.name.replace(/[\r\n\t]/g, ' ') + ' · ' + (match ? 'Web ' + match[1] : 'Preview');
-    const label = title + '\t' + count(data.entries.length, 'food') + ' · ' + count(data.sessions.length, 'workout');
-    choices.set(label, data);
+    copies.set(match ? 'Web ' + match[1] : 'Preview', data);
     seen.add(journal);
   }
-  return choices;
+  if (copies.size < 2) return copies;
+  return journalChoices(copies);
+}
+
+// Show the same distinguishing details on otherwise identical cards.
+// A build digest doesn't tell us which copy the user last edited.
+function journalChoices(copies) {
+  const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
+  const cards = [...copies].map(([source, data]) => {
+    const { profile, entries, sessions } = data;
+    const details = [
+      profile.name + ' · ' + profile.weight + ' kg',
+      count(entries.length, 'food') + ' · ' + count(sessions.length, 'workout'),
+      'Started ' + data.seeded + ' · ' + profile.calories + ' kcal/day',
+    ];
+    return { source, data, details };
+  });
+  // Refine ties one detail at a time. Only compare history for ambiguous
+  // copies, including earlier days when the most recent totals match.
+  const groups = new Map();
+  for (const card of cards) {
+    const key = JSON.stringify(card.details);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const facts = group.map(({ data }) => journalFacts(data));
+    const keys = new Set(facts.flatMap((f) => [...f.keys()]));
+    let distinct = 1;
+    for (const key of keys) {
+      const values = facts.map((f) => f.get(key) ?? 'Not logged');
+      if (values.every((v) => v === values[0])) continue;
+      const next = new Set(group.map((card, i) => JSON.stringify([card.details, values[i]]))).size;
+      if (next === distinct) continue;
+      group.forEach((card, i) => card.details.push(key + ' · ' + values[i]));
+      distinct = next;
+      if (distinct === group.length) break;
+    }
+  }
+  return new Map(cards.map(({ source, data, details }) => {
+    const label = [...details, source].map((s) => s.replace(/[\r\n\t]/g, ' ')).join('\t');
+    return [label, data];
+  }));
+}
+
+function journalFacts(data) {
+  const facts = new Map();
+  for (const day of Object.keys(data.water).sort().reverse())
+    facts.set(day, data.water[day] + ' of ' + data.profile.water + ' glasses');
+  for (const [key, value] of Object.entries(data.profile))
+    facts.set(key, String(value));
+  data.entries.forEach((e, i) => facts.set('Food ' + (i + 1), e.day + ' · ' + e.meal + ' · ' + e.food));
+  data.sessions.forEach((s, i) => facts.set('Workout ' + (i + 1), s.day + ' · ' + s.kind + ' · ' + s.minutes + ' min · ' + s.when));
+  for (const w of data.weights) facts.set('Weight on ' + w.day, w.kg + ' kg');
+  for (const [day, m] of Object.entries(data.moves))
+    facts.set('Activity on ' + day, m.steps + ' steps · ' + m.active + ' kcal · ' + m.exercise + ' min');
+  return facts;
 }
 
 function open() {
