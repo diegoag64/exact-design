@@ -22,7 +22,11 @@ export async function studioData(browser, studio, helper) {
     const stable = reply('stable', 'Keep `this`');
     const user = reply('user', '**literal**', 'user');
     let entries = [user, reply('answer', '**Hello**'), stable];
-    await context.route(studio + '/data-test/replies', (route) => route.fulfill({ json: { entries } }));
+    const layers = ['text', 'button', 'box'].map((kind, i) => ({
+      kind, id: kind, name: kind, text: 'Sample', fill: '#123456', x: 5, y: 25 * i,
+      width: 70, height: 24, widthMode: i ? 'fixed' : 'fill', right: 15, fontSize: 17, radius: 7,
+    }));
+    await context.route(studio + '/data-test/replies', (route) => route.fulfill({ json: { entries, layers } }));
     // Stub the remote helper only. Contract and the page handle all 18 source requests.
     let subscriptions = 0;
     await context.route(helper + '/previews', (route) => {
@@ -55,9 +59,31 @@ export async function studioData(browser, studio, helper) {
     };
     const scheme = (value) => page.waitForFunction((expected) =>
       getComputedStyle(document.documentElement).colorScheme === expected, value);
+    const checkPaint = async (tab, selected) => {
+      const style = (id, prop) => tab.getByTestId(id).evaluate((el, key) => getComputedStyle(el)[key], prop);
+      await tab.getByTestId('art-text').waitFor();
+      assert.equal(await style('art-text', 'width'), selected ? '190px' : '180px');
+      assert.equal(await style('art-button', 'width'), selected ? '80px' : '70px');
+      assert.equal(await style('art-text', 'fontSize'), layers[0].fontSize + 'px');
+      assert.equal(await style('art-text', 'color'), 'rgb(18, 52, 86)');
+      assert.equal(await style('art-box', 'borderRadius'), layers[2].radius + 'px');
+      assert.equal(await style('art-button', 'borderRadius'), '7px');
+      assert.equal(await style('mark', 'translate'), '-50% -50%');
+      const rotation = await tab.getByTestId('mark').locator('svg').evaluate((el) => getComputedStyle(el).rotate);
+      assert.equal(rotation, selected ? '-90deg' : '90deg');
+      await tab.getByTestId('meter').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      assert.equal(await style('meter', 'translate'), selected ? '-25%' : '-75%');
+      assert.equal(await style('meter', 'transitionDuration'), selected ? '0s' : '0.24s');
+      const swatch = await style('swatch', 'backgroundImage');
+      assert.equal(await style('swatch', 'backgroundColor'), selected ? 'rgba(171, 205, 239, 0.5)' : 'rgb(1, 2, 3)');
+      if (selected) assert.equal(swatch, 'none');
+      else assert.match(swatch, /linear-gradient\(135deg, .*rgb\(18, 52, 86\) 50%/);
+    };
     await scheme('light');
+    await checkPaint(page, false);
     await pressed('Layer', 'rgb(245, 245, 245)');
     await scheme('dark');
+    await checkPaint(page, true);
     await pressed('Layer', 'rgb(15, 58, 89)');
     await scheme('light');
     await pressed('Pan', 'rgb(229, 229, 229)');
@@ -85,8 +111,11 @@ export async function studioData(browser, studio, helper) {
     await code.waitFor();
     const original = await code.elementHandle();
     entries = [stable, reply('answer', '**World**'), reply('link', '[unsafe](https://example.com/)')];
+    layers[0].fontSize = 19;
+    layers[2].radius = 11;
     await press('Refresh replies');
     await checkReply('World');
+    await checkPaint(page, false);
     assert.equal(await original.evaluate((el) => el.isConnected && el.style.fontFamily === 'monospace'), true);
     assert.equal(await mixed.getByText('**literal**').count(), 0);
     await mixed.getByText(entries[2].text, { exact: true }).waitFor();
@@ -100,8 +129,16 @@ export async function studioData(browser, studio, helper) {
     await expect('history 1');
     await expect('can undo');
     const second = await context.newPage();
+    // Exercise the fallback for browsers without typed CSS attr().
+    await second.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (...args) => !args.some((arg) => arg.includes('attr(')) && supports(...args);
+    });
     await second.goto(url);
     await expect(key, second);
+    await checkPaint(second, false);
+    await second.getByRole('button', { name: 'Layer', exact: true }).click();
+    await checkPaint(second, true);
     await expect('screens 2', second);
     await expect('no undo', second);
     await press('Undo');

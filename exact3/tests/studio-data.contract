@@ -1,6 +1,7 @@
 // The publication test prepends the actual Studio types and source declarations.
 type Transcript = {
   entries: ChatEntry[],
+  layers: Layer[],
 }
 
 source transcript() -> Transcript:
@@ -111,3 +112,10 @@ component App:
         button "Move" press=move
         button "Blank" press=blank
         button "Services" press=services
+      column position="relative" width=200 height=80 testId="artboard":
+        for n in replies.layers key=n.id:
+          ScreenLayer(n=n, room=200, prefix="art", selected=selected, dx=10, dy=0, resizing=true, activate=toggleSelection)
+        column position="absolute" left="50%" top="50%" data-center="xy" testId="mark":
+          Icon(name="chevron-right", size=12, angle=(selected ? -90 : 90))
+      column width=100 height=4 data-progress-offset=(selected ? "-25" : "-75") data-slide=(selected ? "" : "240") testId="meter"
+      column width=24 height=24 data-swatch=(selected ? "#abcdef80" : "rgb(1, 2, 3)") data-swatch-dark=(selected ? "" : "#123456") testId="swatch"
