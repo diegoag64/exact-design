@@ -58,20 +58,26 @@ export async function checkTranscript(page, update) {
     const grew = end() > bottom;
     const keptPlace = el.scrollTop === reading;
 
-    // Start above the end independently, even if the first check failed.
-    el.scrollTop = reading;
-    await frame();
-    const previousEnd = end();
-    const height = el.style.height;
-    el.scrollTop = previousEnd;
-    el.style.height = '80px'; // A queued follow-up takes room below the transcript.
-    await frame();
-    const resumed = end() > previousEnd && end() - el.scrollTop <= 1;
-    el.style.height = height;
-    await frame();
-    return { grew, keptPlace, resumed };
+    // A send jumps to the bottom, then the queued row reduces the viewport.
+    // The jump can include a line that the resize observer hasn't seen yet.
+    const queue = async (newLine) => {
+      el.scrollTop = reading;
+      await frame();
+      const height = el.style.height;
+      const previousEnd = end();
+      if (newLine) reply.append('\nOne more line.');
+      const target = end();
+      el.scrollTop = target;
+      el.style.height = '80px';
+      await frame();
+      const resumed = end() > target && end() - el.scrollTop <= 1;
+      el.style.height = height;
+      await frame();
+      return resumed && (!newLine || target > previousEnd);
+    };
+    return { grew, keptPlace, resumed: await queue(false), resumedAfterGrowth: await queue(true) };
   });
-  assert.deepEqual(overlap, { grew: true, keptPlace: true, resumed: true });
+  assert.deepEqual(overlap, { grew: true, keptPlace: true, resumed: true, resumedAfterGrowth: true });
 
   // A real wheel gesture must scroll the drawer without moving its parent.
   await port.hover();

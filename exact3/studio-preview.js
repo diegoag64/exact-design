@@ -3,15 +3,14 @@ import { element, elementEnded } from '../studio/modules/web/index';
 // Streaming text, Markdown layout and composer resizing can all move the end.
 // While reading older messages, leave the browser's scroll anchor alone.
 function followTranscript(port, content) {
-  let previousEnd;
+  let previousEnd = 0;
   const observer = new ResizeObserver(() => {
     if (!port.clientHeight) return; // The drawer stays mounted when hidden.
-    // A wheel gesture or the send action can move the viewport in the same
-    // frame as a reply grows. The scroll event may still be pending.
+    // Read the position directly because the scroll event may still be pending.
+    // Only moving above the old end pauses following. A send can already have
+    // scrolled past it if a new line arrived before the composer resized.
     const end = port.scrollHeight - port.clientHeight;
-    if (previousEnd === undefined || Math.abs(port.scrollTop - previousEnd) <= 1) {
-      port.scrollTop = end;
-    }
+    if (port.scrollTop >= previousEnd - 1) port.scrollTop = end;
     previousEnd = end;
   });
   observer.observe(port);
