@@ -138,10 +138,10 @@ type Board = {
   weights: Weigh[],
 }
 
-type Reply = {
-  journal: string,
-  ok: bool,
-  error: string,
+type Edit = {
+  operation: string,
+  inputs: string[],
+  visit: number,
 }
 
 keyframes rise:
@@ -294,8 +294,49 @@ component App:
   resource viewport = exactViewport() as shape Viewport
   resource time = exactTime() as shape Time
   state now = 0
-  // A successful mutation replaces the entire v1 journal in one turn.
-  state journal = "" persist
+  // Keep intent until IndexedDB acknowledges the write. A newer snapshot
+  // recomputes the head of the queue, including IDs and water increments.
+  state journal = ""
+  state choices = ""
+  state choice = ""
+  action chooseJournal(label: string):
+    choice = label
+  state storageReady = false
+  state storageError = ""
+  state errorVisit = 0
+  state edits: Edit[] = []
+  state ticket = 1
+  derive current = match first(edits) { case some(e) => e, case none => Edit(operation="", inputs=[], visit=0) }
+  derive busy = edits.length > 0
+  resource proposal = proposeEdit(journal, ticket, current.operation, current.inputs) when storageReady && busy as shape string else empty()
+  action enqueue(operation: string, inputs: string[]):
+    if storageReady:
+      storageError = ""
+      edits = edits.concat([Edit(operation=operation, inputs=inputs, visit=top(nav).id)])
+  action stored(result: string):
+    if result.startsWith("choose:"):
+      choices = result.slice(7)
+    elif result.startsWith("read:"):
+      choices = ""
+      journal = result.slice(5)
+      storageReady = true
+    elif result.startsWith("blocked:"):
+      storageReady = false
+      storageError = result.slice(8)
+    elif busy:
+      let completed = current
+      edits = edits.slice(1)
+      ticket = ticket + 1
+      if result.startsWith("saved:"):
+        journal = result.slice(6)
+        if completed.visit == top(nav).id:
+          if completed.operation == "add" || completed.operation == "train":
+            nav = back(nav)
+          elif completed.operation == "profile":
+            nav = select(select(nav, nav.tab), "today")
+      else:
+        errorVisit = completed.visit
+        storageError = result.slice(6)
   derive localDay = floor((time.epochAtZero + now + time.utcOffset * 60000) / 86400000)
   derive today = board.today
   state pickedDay = ""
@@ -304,10 +345,6 @@ component App:
   resource day = loadDay(journal, localDay, pickedDay) as shape Day else empty()
   state query = ""
   resource foods = searchFoods(query) as shape Food[] else empty()
-  mutation logged as shape Reply queue then afterLog
-  mutation changed as shape Reply queue then afterChange
-  mutation trained as shape Reply queue then afterTrain
-  mutation saved as shape Reply queue then afterSave
   state meal = "dinner"
   state addDay = ""
   state kind = "run"
@@ -331,9 +368,7 @@ component App:
   derive proteinPlan = planProtein(goal, weight)
   derive fatPlan = planFat(kcalPlan)
   derive carbsPlan = planCarbs(kcalPlan, proteinPlan, fatPlan)
-  derive logError = match logged { case some(r) => r.error, case none => "" }
-  derive trainError = match trained { case some(r) => r.error, case none => "" }
-  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive visitError = errorVisit == top(nav).id ? storageError : ""
   task tick mount:
     every(60000, step)
   // A link opens `/open` first, cold or warm; this leaves it for the route it names.
@@ -344,6 +379,7 @@ component App:
   action follow(url: string):
     nav = go(nav, url)
   action back:
+    storageError = ""
     nav = back(nav)
   action followLink:
     nav = open(back(nav), linkPath(searchParam(top(nav), "u")))
@@ -361,26 +397,13 @@ component App:
   action search(v: string):
     query = v
   action add(id: string):
-    send logged = addFood(journal, today, (addDay == "" ? today : addDay), meal, id)
-  action afterLog:
-    match logged:
-      some(r):
-        if r.ok:
-          journal = r.journal
-          nav = back(nav)
-      none:
-        refresh board
-  action afterChange:
-    match changed:
-      some(r):
-        if r.ok:
-          journal = r.journal
-      none:
-        refresh board
+    enqueue("add", [today, (addDay == "" ? today : addDay), meal, id])
   action remove(id: string):
-    send changed = removeEntry(journal, today, id)
+    enqueue("remove", [today, id])
   action drink(glasses: number):
-    send changed = setWater(journal, today, today, glasses)
+    enqueue("water", [today, `${glasses}`])
+  action adjustWater(delta: number):
+    enqueue("adjust", [today, `${delta}`])
   action openLog:
     kind = "run"
     minutes = 30
@@ -390,15 +413,7 @@ component App:
   action nudgeMinutes(by: number):
     minutes = max(5, min(240, minutes + by))
   action train:
-    send trained = logWorkout(journal, today, kind, minutes, formatTime(time.epochAtZero + performanceNow(), time.utcOffset, "short"))
-  action afterTrain:
-    match trained:
-      some(r):
-        if r.ok:
-          journal = r.journal
-          nav = back(nav)
-      none:
-        refresh board
+    enqueue("train", [today, kind, `${minutes}`, formatTime(time.epochAtZero + performanceNow(), time.utcOffset, "short")])
   action welcome:
     nav = go(nav, path("welcome"))
   action begin:
@@ -433,20 +448,34 @@ component App:
   action chooseLevel(l: string):
     level = l
   action finish:
-    send saved = saveProfile(journal, today, name, goal, weight, target, height, age, level, kcalPlan, proteinPlan, carbsPlan, fatPlan)
-  action afterSave:
-    match saved:
-      some(r):
-        if r.ok:
-          journal = r.journal
-          nav = select(select(nav, nav.tab), "today")
-      none:
-        refresh board
+    enqueue("profile", [today, name, goal, `${weight}`, `${target}`, `${height}`, `${age}`, level, `${kcalPlan}`, `${proteinPlan}`, `${carbsPlan}`, `${fatPlan}`])
   action reset:
-    send changed = resetDemo(journal, today)
+    enqueue("reset", [today])
   view:
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" display="flex" flex-direction="column" background-color="page" color="ink" font-family="system-ui" testId="app":
-      column flex=1 min-height=0 position="relative":
+      ember-storage message=stored proposal=proposal ticket=ticket choice=choice position="absolute" width=0 height=0
+      if !storageReady:
+        scroll position="absolute" inset=0 z-index=30 background-color="page":
+          column width="100%" max-width=480 box-sizing="border-box" padding=24 margin-left="auto" margin-right="auto" gap=12:
+            if storageError != "":
+              text storageError role="alert" testId="storage-error"
+            elif choices != "":
+              row align-items="center" gap=6 padding-top=28:
+                image "symbol:icon.flame" color="ember" font-size=22 aria-hidden=true
+                text "Ember" font-weight=750 font-size=18
+              text "Choose a journal" role="heading" aria-level=1 font-weight=800 font-size=28 letter-spacing="-0.7px"
+              text "Earlier versions saved different journals in this browser. Pick one to continue. Your originals will stay here." color="ink-2" line-height=1.4 padding-bottom=8
+              for label in choices.split("\n") key=label:
+                button press=chooseJournal(label) appearance="none" display="flex" align-items="center" gap=12 padding=18 border-radius=20 border="1px solid line" background-color="card":
+                  column flex=1 min-width=0 gap=5:
+                    text (match first(label.split("\t")) { case some(title) => title, case none => "" }) text-align="left" font-weight=700 color="ink"
+                    text label.split("\t").slice(1).join("\n") class=Caption white-space="pre-line" line-height=1.45 text-align="left"
+                  image "symbol:icon.arrow" color="ember" aria-hidden=true
+            else:
+              text "Opening your journal…" role="status"
+      if storageReady && visitError != "" && !sheetOpen && !flow:
+        text visitError role="alert" color="ember-ink" padding=12 testId="storage-error"
+      column flex=1 min-height=0 position="relative" inert=(!storageReady):
         for t in nav.tabs key=t.name:
           column role="tabpanel" display=(nav.tab == t.name ? "flex" : "none") id=`panel-${t.name}` position="absolute" inset=0:
             for e in t.stack key=e.id:
@@ -464,7 +493,8 @@ component App:
                           today=today,
                           pick=pick,
                           openAdd=openAdd,
-                          drink=drink
+                          drink=drink,
+                          adjustWater=adjustWater
                         )
                       elif e.name == "diary":
                         DiaryView(
@@ -500,7 +530,7 @@ component App:
                   if e.name == "today" || e.name == "diary":
                     button data-fab="true" appearance="none" press=openAdd("dinner", (e.name == "diary" ? diaryDay : today)) position="absolute" right=20 bottom=20 width=58 height=58 aria-label="Log food" testId=`fab-${e.name}`:
                       image "symbol:add"
-              if e.name == "addFood":
+              if e.name == "addFood" && storageReady:
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" gap=16 padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
@@ -539,14 +569,14 @@ component App:
                     AddFood(
                       foods=foods,
                       meal=meal,
-                      error=logError,
-                      busy=pending(logged),
+                      error=visitError,
+                      busy=busy,
                       loading=pending(foods),
                       query=query,
                       chooseMeal=chooseMeal,
                       add=add
                     )
-              if e.name == "logWorkout":
+              if e.name == "logWorkout" && storageReady:
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
@@ -562,12 +592,12 @@ component App:
                     LogWorkout(
                       kind=kind,
                       minutes=minutes,
-                      error=trainError,
+                      error=visitError,
                       chooseKind=chooseKind,
                       nudge=nudgeMinutes
                     )
                   column width="100%" max-width="38.75rem" box-sizing="border-box" margin-left="auto" margin-right="auto" padding="12px 20px 20px":
-                    button press=train class=Pill disabled=pending(trained) opacity=(pending(trained) ? 0.6 : 1) testId="save-workout":
+                    button press=train class=Pill disabled=busy opacity=(busy ? 0.6 : 1) testId="save-workout":
                       image "symbol:icon.check" aria-hidden=true
                       text "Save workout"
               if e.name == "opening":
@@ -625,8 +655,8 @@ component App:
                             still=still
                           )
                     column width="100%" max-width="37.5rem" box-sizing="border-box" margin-left="auto" margin-right="auto" padding="8px 20px 24px" gap=10:
-                      if saveError != "" && e.name == "onboardingPlan":
-                        text saveError role="alert"
+                      if visitError != "" && e.name == "onboardingPlan":
+                        text visitError role="alert"
                           color="ember-ink"
                           font-size="0.875rem"
                           text-align="center"
@@ -640,12 +670,12 @@ component App:
                           text "Continue"
                           image "symbol:icon.arrow" aria-hidden=true
                       else:
-                        button press=finish class=Pill disabled=pending(saved) testId="next-plan":
+                        button press=finish class=Pill disabled=busy testId="next-plan":
                           text "Start tracking"
                           image "symbol:icon.arrow" aria-hidden=true
-      if sheetOpen:
+      if sheetOpen && storageReady:
         button press=back tabindex=-1 aria-label="Dismiss sheet" id="sheet-backdrop" width="100%" height="100%" background-color="#00000033" testId="sheet-backdrop"
-      row role="tablist" inert=sheetOpen display=(flow ? "none" : "flex") testId="tabs":
+      row role="tablist" inert=(sheetOpen || !storageReady) display=(flow ? "none" : "flex") testId="tabs":
         button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pick("today") testId="tab-today" flex=1:
           image "symbol:icon.flame"
           text "Today"
@@ -916,6 +946,7 @@ component TodayView:
     pick: action
     openAdd: action
     drink: action
+    adjustWater: action
   view:
     column gap=18:
       TopBar(eyebrow=b.label.toUpperCase(), title=hello, phone=phone):
@@ -926,7 +957,7 @@ component TodayView:
         Energy(b=b, wide=false, still=still)
         Macros(b=b, still=still)
         Move(b=b, still=still, pick=pick)
-        Water(count=b.water, goal=b.profile.water, drink=drink)
+        Water(count=b.water, goal=b.profile.water, drink=drink, adjustWater=adjustWater)
         Meals(meals=b.meals, today=today, openAdd=openAdd)
         Week(b=b, still=still)
       elif cols == 2:
@@ -937,7 +968,7 @@ component TodayView:
             Meals(meals=b.meals, today=today, openAdd=openAdd)
           column flex=1 min-width=0 gap=18:
             Move(b=b, still=still, pick=pick)
-            Water(count=b.water, goal=b.profile.water, drink=drink)
+            Water(count=b.water, goal=b.profile.water, drink=drink, adjustWater=adjustWater)
             Week(b=b, still=still)
       else:
         row gap=18 align-items="stretch":
@@ -945,7 +976,7 @@ component TodayView:
             Energy(b=b, wide=true, still=still)
           column flex=1 min-width=0 gap=18:
             Move(b=b, still=still, pick=pick)
-            Water(count=b.water, goal=b.profile.water, drink=drink)
+            Water(count=b.water, goal=b.profile.water, drink=drink, adjustWater=adjustWater)
         row gap=18 align-items="flex-start":
           column flex=1 min-width=0:
             Macros(b=b, still=still)
@@ -1104,6 +1135,7 @@ component Water:
     count: number
     goal: number
     drink: action
+    adjustWater: action
   view:
     column class=Card gap=16 testId="water":
       row align-items="center" gap=12:
@@ -1114,9 +1146,9 @@ component Water:
           text `${count} of ${goal} · ${(count * 0.25).toFixed(2)} L` class=Caption
             white-space="nowrap"
             testId="water-count"
-        button press=drink(max(0, count - 1)) class=Round background-color="card-2" color="ink" disabled=(count == 0) aria-label="Remove a glass" testId="water-less":
+        button press=adjustWater(-1) class=Round background-color="card-2" color="ink" disabled=(count == 0) aria-label="Remove a glass" testId="water-less":
           image "symbol:icon.minus"
-        button press=drink(count + 1) class=Round background-color="sky" color="on-accent" aria-label="Add a glass" testId="water-more":
+        button press=adjustWater(1) class=Round background-color="sky" color="on-accent" aria-label="Add a glass" testId="water-more":
           image "symbol:icon.plus"
       row gap=6:
         for i in range(max(goal, count)) key=i:

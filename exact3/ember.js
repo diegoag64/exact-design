@@ -1,3 +1,4 @@
+import { journalView } from './ember/modules/web/storage.js';
 import { renderRing } from './ember/modules/web/ring.js';
 import { session } from './session';
 import { presenter } from './dom';
@@ -17,28 +18,21 @@ addEventListener(
   },
   true,
 );
-// Preserve the original v1 bytes so existing previews and reloads see the
-// same journal. BroadcastChannel only synchronizes transient controls.
-const key = 'app:/data/ember.json';
-const journal = {
-  slot: 'journal',
-  read: () => localStorage.getItem(key) ?? '',
-  write: (value) => localStorage.setItem(key, value),
-  subscribe(refresh) {
-    addEventListener('storage', (e) => {
-      if (e.key === key || e.key === null) refresh();
-    });
-    addEventListener('pageshow', refresh);
+const present = presenter(app, undefined, undefined, {
+  'ember-ring': renderRing,
+  'ember-storage': (element, props) => {
+    if (!element.storageView) {
+      const view = journalView((_, message) => props.message(null, message));
+      element.storageView = view;
+      addEventListener('pagehide', (event) => { if (!event.persisted) view.destroy(); });
+    }
+    element.storageView.update(props);
   },
-  mutate([, ...inputs], commit) {
-    // Every write takes the journal first. Re-read it under the lock and
-    // keep the lock through the Contract's success action and storage write.
-    const run = () => commit([journal.read(), ...inputs]);
-    return navigator.locks ? navigator.locks.request('ember-board', run) : run();
-  },
-};
-const present = presenter(app, undefined, undefined, { 'ember-ring': renderRing });
-session(app, 'App', (source, args) => sources[source](...args), present, journal);
+});
+// Only transient controls are shared by Studio frames. Each frame owns its
+// queue and reads the committed journal from the same origin database.
+const local = new Set(['journal', 'storageReady', 'storageError', 'edits', 'ticket', 'choices', 'choice']);
+session(app, 'App', (source, args) => sources[source](...args), present, local);
 if (!compare)
   setInterval(async () => {
     const reply = await fetch('/__dev/digest').catch(() => null);

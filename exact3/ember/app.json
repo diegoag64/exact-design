@@ -26,7 +26,8 @@
     }
   },
   "modules": [
-    "ember-ring"
+    "ember-ring",
+    "ember-storage"
   ],
   "data": [
     "stagger",

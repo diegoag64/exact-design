@@ -146,7 +146,7 @@ export function validatePresenter(app) {
   check(app.frames, 'app.contract');
 }
 
-export function session(app, root, answer, render, record) {
+export function session(app, root, answer, render, local) {
   const def = app.components[root],
     nav = navigation(app.routes, app.digest);
   const constants = Object.assign(Object.create(null), ops, nav);
@@ -169,7 +169,7 @@ export function session(app, root, answer, render, record) {
     typeof BroadcastChannel === 'function'
       ? new BroadcastChannel('ember:' + app.digest)
       : null;
-  const shared = (key) => key !== 'now' && key !== record?.slot && Object.hasOwn(def.state, key);
+  const shared = (key) => key !== 'now' && !local?.has(key) && Object.hasOwn(def.state, key);
   if (sync) {
     const id = crypto.randomUUID();
     let joined = false;
@@ -253,13 +253,8 @@ export function session(app, root, answer, render, record) {
   const restored = nav.restore(history.state);
   state.nav = restored ?? nav.start();
   for (const [k, [init, persist]] of Object.entries(def.state)) {
-    if (persist && k === record?.slot) state[k] = record.read();
-    else state[k] = (persist ? JSON.parse(localStorage.getItem('state:' + k)) : null) ?? value(init);
+    state[k] = (persist ? JSON.parse(localStorage.getItem('state:' + k)) : null) ?? value(init);
   }
-  if (record) record.subscribe(() => {
-    state[record.slot] = record.read();
-    update();
-  });
   for (const [k, [, , type, defaults]] of Object.entries(def.resources)) {
     state[k] = empty(type);
     if (defaults?.length) Object.assign(state[k], Object.fromEntries(defaults.map((x) => value(x))));
@@ -321,8 +316,7 @@ export function session(app, root, answer, render, record) {
       callback();
       for (const [k, v] of Object.entries(changes)) {
         if (def.state[k]?.[1]) {
-          if (k === record?.slot) record.write(v);
-          else localStorage.setItem('state:' + k, JSON.stringify(v));
+          localStorage.setItem('state:' + k, JSON.stringify(v));
         }
         if (k === 'nav') {
           const { url, id } = nav.top(v);
@@ -367,8 +361,7 @@ export function session(app, root, answer, render, record) {
     };
     const run = async () => {
       try {
-        if (record) await record.mutate(args, commit);
-        else await commit(args);
+        await commit(args);
       } catch (error) {
         console.error(source, error);
       } finally {
