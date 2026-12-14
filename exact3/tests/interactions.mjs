@@ -48,6 +48,8 @@ export async function emberInteractions(browser, origin, site) {
     await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
     await page.goto(origin);
     await tap('add-dinner');
+    await path('/diary/add');
+    await page.reload();
     await tap('add-cancel');
     await path('/');
     await tap('tab-diary');
@@ -66,11 +68,19 @@ export async function emberInteractions(browser, origin, site) {
       assert.equal(await id('diary-kcal').textContent(), '1,259');
     }
     await tap('fab-diary');
+    await path('/diary/add');
+    await page.reload();
     await id('add-cancel').waitFor();
     await page.keyboard.press('Escape');
     await path('/diary');
     await page.goBack();
     await path('/');
+    await tap('add-dinner');
+    await path('/diary/add');
+    await page.reload();
+    await tap('food-pizza');
+    await path('/');
+    await id('remaining').filter({ hasText: '747' }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await tap('tab-activity');
     await tap('log-workout');

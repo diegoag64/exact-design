@@ -5,7 +5,7 @@ const bind = (scope, keys, values) =>
     scope,
     Object.fromEntries(keys.map((k, i) => [k, { value: values[i], writable: true, configurable: true }])),
   );
-function navigation(routes) {
+function navigation(routes, digest) {
   let id = 0;
   const replacements = new WeakSet();
   const pops = new WeakSet();
@@ -30,6 +30,15 @@ function navigation(routes) {
   const start = () => change(initial(), location.pathname + location.search, 'open');
   return {
     start,
+    restore(saved) {
+      if (!saved?.nav || saved.digest !== digest ||
+          stack(saved.nav).at(-1).url !== location.pathname + location.search) return null;
+      // A sheet URL alone cannot say which tab opened it. Resume the stack
+      // and reserve its keys before creating any more panes.
+      for (const tab of saved.nav.tabs)
+        for (const entry of tab.stack) id = Math.max(id, entry.id);
+      return saved.nav;
+    },
     replaces: (next) => replacements.has(next),
     pops: (next) => pops.has(next),
     stack,
@@ -139,7 +148,7 @@ export function validatePresenter(app) {
 
 export function session(app, root, answer, render, record) {
   const def = app.components[root],
-    nav = navigation(app.routes);
+    nav = navigation(app.routes, app.digest);
   const constants = Object.assign(Object.create(null), ops, nav);
   for (const name in app.styles) constants[name] = name;
   const state = Object.create(constants),
@@ -241,7 +250,8 @@ export function session(app, root, answer, render, record) {
             : t === 'string'
               ? ''
               : Object.fromEntries(Object.entries(app.types[t]).map(([k, type]) => [k, empty(type)]));
-  state.nav = nav.start();
+  const restored = nav.restore(history.state);
+  state.nav = restored ?? nav.start();
   for (const [k, [init, persist]] of Object.entries(def.state)) {
     if (persist && k === record?.slot) state[k] = record.read();
     else state[k] = (persist ? JSON.parse(localStorage.getItem('state:' + k)) : null) ?? value(init);
@@ -321,8 +331,8 @@ export function session(app, root, answer, render, record) {
           if (nav.pops(v) && window === window.top && history.state?.previous === id)
             history.back();
           else if (nav.pops(v) || nav.replaces(v) || url === location.pathname + location.search)
-            history.replaceState({ nav: v, previous: history.state?.previous }, '', url);
-          else history.pushState({ nav: v, previous: nav.top(state.nav).id }, '', url);
+            history.replaceState({ digest: app.digest, nav: v, previous: history.state?.previous }, '', url);
+          else history.pushState({ digest: app.digest, nav: v, previous: nav.top(state.nav).id }, '', url);
         }
         state[k] = v;
       }
@@ -446,9 +456,9 @@ export function session(app, root, answer, render, record) {
     }
     render({ state, value, handler, transaction, bind, constants, def, pending });
   }
-  history.replaceState({ nav: state.nav }, '');
+  if (!restored) history.replaceState({ digest: app.digest, nav: state.nav }, '');
   addEventListener('popstate', (e) => {
-    state.nav = e.state?.nav ?? nav.start();
+    state.nav = nav.restore(e.state) ?? nav.start();
     update();
   });
   addEventListener('resize', update);
