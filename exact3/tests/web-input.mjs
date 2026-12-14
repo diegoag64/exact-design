@@ -16,6 +16,14 @@ export async function emberInput(browser, origin, site) {
     await page.locator('[role="tablist"]:not([inert])').waitFor();
     assert.deepEqual(await stops(), ['tab-today']);
     await id('tab-today').focus();
+    // Explore without activating. One Shift+Tab must leave the entire strip.
+    await page.keyboard.press('End');
+    assert.ok(await id('tab-profile').evaluate(el => el.matches(':focus')));
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.locator('[role="tablist"]:focus-within').count(), 0);
+    await page.keyboard.press('Tab');
+    assert.ok(await id('tab-today').evaluate(el => el.matches(':focus')), 'Tab returns to the selected screen');
+    assert.deepEqual(await stops(), ['tab-today']);
     for (const [key, name] of [
       ['ArrowRight', 'diary'], ['End', 'profile'], ['Home', 'today'],
       ['ArrowLeft', 'profile'], ['ArrowRight', 'today'], ['ArrowRight', 'diary'],

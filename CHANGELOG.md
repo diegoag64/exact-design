@@ -78,7 +78,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- In Exact3 Ember, Tab visits the navigation strip once. Home and End move focus without switching screens. The food and workout sheets expose their visible titles as accessible names.
+- In Exact3 Ember, Tab visits the navigation strip once and returns to the selected screen on re-entry. Home and End move focus without switching screens. The food and workout sheets expose their visible titles as accessible names.
 
 - Exact3 Studio identifies the component that defines a selected element inside a shared template. Hover its source location to see where the component was called.
 

@@ -54,9 +54,17 @@ function mountTabs(root, signal) {
   const tabs = root.querySelector('[role="tablist"]');
   if (!tabs) return;
   const buttons = [...tabs.querySelectorAll('button[role="tab"]')];
+  function setStop(stop) {
+    for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+  }
   tabs.addEventListener('focusin', event => {
-    if (!buttons.includes(event.target)) return;
-    for (const button of buttons) button.tabIndex = button === event.target ? 0 : -1;
+    if (buttons.includes(event.target)) setStop(event.target);
+  }, { signal });
+  tabs.addEventListener('focusout', event => {
+    // Once focus leaves, re-enter on the selected screen, even after exploring another tab.
+    if (tabs.contains(event.relatedTarget)) return;
+    const selected = buttons.find(button => button.getAttribute('aria-selected') === 'true');
+    if (selected) setStop(selected);
   }, { signal });
   tabs.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)

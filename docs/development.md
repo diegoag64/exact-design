@@ -36,7 +36,7 @@ The preview associates each rendered element with its compiler site. Keyed ances
 
 Run `CASE='interactions|studio data publication' bun run test:exact3` to check sheet isolation, browser history, the reset dialog, menu positioning and recovery after a forced reload.
 
-Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
+Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen. To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
 
 ```sh
 sdk=$(node --input-type=module -e "import { sdk } from './exact3/sdk.mjs'; console.log(sdk)")
