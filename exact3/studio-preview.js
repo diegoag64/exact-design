@@ -1,5 +1,66 @@
 import { element, elementEnded } from '../studio/modules/web/index';
 
+// Contract selects the subject. The shared menu controls handle keys and
+// focus, and the browser owns light dismissal of the auto popover.
+function mountContextMenu(root, signal) {
+  const menu = root.querySelector('#studio-menu');
+  if (!menu) return;
+  let point, pending, timer;
+  const place = () => {
+    if (!point || !menu.matches(':popover-open')) return;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = Math.max(0, Math.min(point.x, innerWidth - width)) + 'px';
+    menu.style.top = Math.max(0, Math.min(point.y, innerHeight - height)) + 'px';
+  };
+  const open = () => {
+    if (!pending) return;
+    point = pending;
+    pending = null;
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    place();
+  };
+  const release = () => {
+    if (!pending) return;
+    clearTimeout(timer);
+    timer = setTimeout(open, 0);
+  };
+  const cancel = () => {
+    clearTimeout(timer);
+    pending = null;
+  };
+  const request = (event) => {
+    cancel();
+    if (!event.target.closest('[data-context-menu="studio-menu"]')) return;
+    if (event.target.closest('textarea,input,[contenteditable]')) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    if (event.clientX || event.clientY) {
+      pending = { x: event.clientX, y: event.clientY };
+    } else {
+      const rect = event.target.getBoundingClientRect();
+      pending = { x: rect.left, y: rect.bottom };
+    }
+    // On macOS the release can otherwise immediately dismiss the popover.
+    if (!event.buttons) release();
+  };
+  root.addEventListener('contextmenu', request, { capture: true, signal });
+  window.addEventListener('mouseup', release, { capture: true, signal });
+  window.addEventListener('pointerup', release, { capture: true, signal });
+  window.addEventListener('pointercancel', cancel, { capture: true, signal });
+  window.addEventListener('blur', cancel, { signal });
+  window.addEventListener('resize', place, { signal });
+  // Selection can change the available actions after the menu opens.
+  const observer = new ResizeObserver(place);
+  observer.observe(menu);
+  signal.addEventListener('abort', () => {
+    cancel();
+    observer.disconnect();
+    if (menu.matches(':popover-open')) menu.hidePopover();
+  }, { once: true });
+}
+
 // Streaming text, Markdown layout and composer resizing can all move the end.
 // While reading older messages, leave the browser's scroll anchor alone.
 function followTranscript(port, content) {
@@ -113,6 +174,7 @@ export function mountEditor(node, signal) {
   const context = { element: root, hatch: 'preview-engines' };
   element(context);
   mountDrawers(root, signal);
+  mountContextMenu(root, signal);
 
   // Exact3 emits literal :active rules with !important. Only override the
   // selected variants and the timeline's neutral ink, using compiled Forma.
@@ -120,6 +182,14 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    main #studio-menu:popover-open {
+      display: flex !important;
+      position: fixed;
+      inset: 0 auto auto 0;
+      margin: 0;
+      max-height: 100vh;
+      overflow-y: auto;
+    }
     main [data-center="x"] { translate: -50% 0; }
     main [data-center="xy"] { translate: -50% -50%; }
     main [data-slide="240"] { transition: translate 240ms ease-out; }

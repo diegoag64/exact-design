@@ -18,7 +18,7 @@ export async function studioSite(dir: string, cli: string) {
     const layer = main.match(/^component ScreenLayer:[\s\S]*?(?=^component NativeProgress:)/m);
     if (!types || !sources || !layer) throw Error('Missing Studio declarations');
     const fixture = await readFile(resolve(import.meta.dir, 'studio-data.contract'), 'utf8');
-    const styles = 'use TreeRow, TreeRowSelected, Tool, ToolAction, Chip, ChipSelected from "./ui.contract"';
+    const styles = 'use TreeRow, TreeRowSelected, Tool, ToolAction, Menu, Chip, ChipSelected from "./ui.contract"';
     const icons = 'use Icon from "./icons.contract"';
     await writeFile(resolve(app, 'app.contract'), [styles, icons, ...types, sources[0], fixture, layer[0]].join('\n'));
     for (const file of ['ui.contract', 'icons.contract', 'app.forma'])

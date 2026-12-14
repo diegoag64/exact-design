@@ -113,6 +113,25 @@ export async function studioInteractions(browser, studio) {
     await menu.waitFor();
     const { x, y, width, height } = await menu.boundingBox();
     assert.ok(x >= 0 && y >= 0 && x + width <= desktop.width && y + height <= desktop.height);
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await page.waitForFunction(() => {
+      const box = document.getElementById('studio-menu').getBoundingClientRect();
+      return box.width > 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    });
+    await page.mouse.click(10, 10);
+    await menu.waitFor({ state: 'hidden' });
+    // A preview forwards a context request without a local mouse release.
+    const stage = page.getByTestId('canvas-stage');
+    await stage.evaluate((el) => el.dispatchEvent(new PointerEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: 320, clientY: 80,
+    })));
+    await menu.waitFor();
+    const anchor = await menu.boundingBox();
+    assert.equal(anchor.x, 320);
+    assert.ok(anchor.y >= 0 && anchor.y <= 80);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await focused(stage));
   } finally {
     await page.close();
   }

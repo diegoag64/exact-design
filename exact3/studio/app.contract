@@ -2248,7 +2248,7 @@ component Studio:
           testId="layout-collage",
           press=chooseLayout("collage")
         )
-      column id="studio-menu" popover="auto" role="menu" aria-label="Canvas actions" class=Menu:
+      column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
         MenuItem(
           label="Undo",
           icon="undo-2",
@@ -2529,7 +2529,7 @@ component Studio:
                       column padding="0 8px 12px" gap=1:
                         for element, i in elementTree key=element.id:
                           if (focusedLayerId == "" || element.id == focusedLayerId || element.ancestors.includes(focusedLayerId)) && element.ancestors.filter(id => collapsedElements.includes(id) && !focusedLayerAncestors.includes(id)).length == 0:
-                            row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=4 padding-right=2:
+                            row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) data-context-menu="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=4 padding-right=2:
                               column width=(min(element.depth - focusedLayerDepth, 8) * 12) flex-shrink=0 aria-hidden=true
                               if element.hasChildren:
                                 button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(!collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`:
@@ -2655,7 +2655,7 @@ component Studio:
                               )
                           if !collapsed.includes(group.id):
                             for v in group.views key=v.id:
-                              row class=(doc.active == v.id && doc.frameSelected ? TreeRowSelected : TreeRow) data-press-tone=(doc.active == v.id && doc.frameSelected ? "selected" : "") hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2:
+                              row class=(doc.active == v.id && doc.frameSelected ? TreeRowSelected : TreeRow) data-press-tone=(doc.active == v.id && doc.frameSelected ? "selected" : "") hover=hoverRow(v.id) contextmenu=command("select", v.id) data-context-menu="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2:
                                 button press=openView(v.id, v.hidden, v.x, v.y, v.width, v.height) data-press-tone="label" testId=`view-${v.id}` aria-label=`${group.name}, ${v.name}` display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 30px" border-width=0 border-radius="radius.control" background-color="transparent" color=(doc.active == v.id && doc.frameSelected ? "ink.selected" : (v.hidden ? "ink.secondary" : "ink.primary")):
                                   :active:
                                     background-color="surface.field"
@@ -2681,7 +2681,7 @@ component Studio:
                                   press=setVisibility(v.id, !v.hidden)
                                 )
                             for n in group.layers key=n.id:
-                              button contextmenu=command("select", n.id) contextPopover="studio-menu" class=(doc.selected == n.id ? TreeRowSelected : TreeRow) data-press-tone=(doc.selected == n.id ? "selected" : "") press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 color=(doc.selected == n.id ? "ink.selected" : "ink.primary"):
+                              button contextmenu=command("select", n.id) data-context-menu="studio-menu" class=(doc.selected == n.id ? TreeRowSelected : TreeRow) data-press-tone=(doc.selected == n.id ? "selected" : "") press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 color=(doc.selected == n.id ? "ink.selected" : "ink.primary"):
                                 column color=(doc.selected == n.id ? "ink.selected" : "ink.muted") flex-shrink=0:
                                   ElementIcon(kind=n.kind)
                                 text n.name font="type.body"
@@ -2692,7 +2692,7 @@ component Studio:
                                   white-space="nowrap"
                                   text-overflow="ellipsis"
 
-              column id="canvas-stage" hatch="canvas" outline="none" tabindex=-1 contextmenu=canvasMenu contextPopover="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas":
+              column id="canvas-stage" hatch="canvas" outline="none" tabindex=-1 contextmenu=canvasMenu data-context-menu="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas":
                 // Keys the browser modules handle on the web. The Mac module presses these too, for keys a preview receives.
                 if onMac:
                   column position="absolute" width=1 height=1 overflow="hidden" opacity=0 pointer-events="none" aria-hidden=true:
