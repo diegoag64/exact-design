@@ -68,7 +68,9 @@ Run `CASE='^tabs$|^studio interactions$|^studio data publication$' bun run test:
 
 ### Published Studio previews
 
-Run `bun run dev:exact3 --published-studio` to serve the full Exact3 Studio release with the local helper and inspectable Ember. Use the same [Ember connection link](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) as the comparison launcher. Set a different `DESIGN_PORT` to run both at once. Run `CASE='^connection$' bun run test:exact3 --published-studio` to check onboarding, full-screen Preview, shared data and source selection.
+Run `bun run dev:exact3 --published-studio` to serve the full Exact3 Studio release with the local helper and inspectable Ember. Use the same [Ember connection link](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) as the comparison launcher. Set a different `DESIGN_PORT` to run both at once. Run `CASE='^connection$|^studio interactions$|^studio chat rendering$|^studio data publication$' bun run test:exact3 --published-studio` to check onboarding, full-screen Preview, Plan view, canvas navigation, drawer scrolling, shared data and source selection. Omit `--published-studio` to run the same checks on the comparison host.
+
+Exact3 scopes element IDs inside repeated editors. Use the stable `data-testid` markers for the canvas stage, drawers and transcript. Keep the stage and frame selectors in [canvas navigation](../studio/modules/web/canvas-navigation.js) so preview events, Plan view, menu focus and paint rules target the same elements.
 
 `bun run publish:exact3:studio` writes the SDK output, data adapter, service worker and reader to a fresh directory under `.exact/exact3-published`. Set `STUDIO_SITE` to choose a new output path. The build uses the pinned syntax adapter for source argument order and pressed colors. Serve at the origin root on loopback with the matching helper at `DESIGN_PORT + 2`. Use the launcher for local editing. This output depends on local services.
 

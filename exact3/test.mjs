@@ -186,6 +186,7 @@ async function connection() {
     });
     const sample = get('onboarding-frame').locator('iframe');
     await sample.contentFrame().getByTestId('water-count').first().waitFor();
+    await get('onboarding-loading').waitFor({ state: 'detached' });
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
@@ -211,6 +212,21 @@ async function connection() {
     await get('close-preview').click();
     await preview.waitFor({ state: 'detached' });
     const [a, b] = frames;
+    // Check both directions of the bridge on a real canvas preview.
+    await get('toggle-plan').click();
+    await a.waitForFunction(() => document.querySelectorAll('#ed-plan svg path, #ed-plan svg rect').length > 3);
+    await get('toggle-plan').click();
+    await a.locator('#ed-plan').waitFor({ state: 'detached' });
+    const frame = await a.frameElement();
+    const top = await frame.evaluate((el) => el.getBoundingClientRect().top);
+    for (const deltaY of [50, -50]) {
+      await a.evaluate((deltaY) => window.dispatchEvent(new WheelEvent('wheel', {
+        deltaY, clientX: 50, clientY: 50, cancelable: true,
+      })), deltaY);
+      await page.waitForFunction(({ frame, expected }) =>
+        Math.abs(frame.getBoundingClientRect().top - expected) < 1,
+      { frame, expected: deltaY > 0 ? top - deltaY : top });
+    }
     await a
       .getByTestId('water-more')
       .first()

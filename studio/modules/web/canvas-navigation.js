@@ -1,3 +1,7 @@
+// Exact3 scopes element IDs inside repeated editors. Test IDs stay stable on both hosts.
+export const CANVAS_STAGE='[data-testid="canvas-stage"]';
+export const CANVAS_FRAME=CANVAS_STAGE+' > [data-testid^="frame-"]';
+
 // Return wheel deltas that reveal the box with the smallest camera move.
 export function selectionPan(view,box){
   const gap=Math.min(32,view.width/4,view.height/4);
@@ -16,7 +20,7 @@ export function canvasAvailable(root){
 // canvas with the expected origin and canvas flag.
 export function canvasFrame(root,e){
   const frame=[...root.querySelectorAll('iframe')].find(frame=>frame.contentWindow===e.source);
-  if(!frame?.closest('#canvas-stage'))return null;
+  if(!frame?.closest(CANVAS_STAGE))return null;
   let url;try{url=new URL(frame.src);}catch{return null;}
   return url.origin===e.origin&&url.searchParams.get('__ed_events')==='project-v2'&&url.searchParams.get('__ed_canvas')==='1'?frame:null;
 }
@@ -61,7 +65,7 @@ export function installCanvasNavigation(root){
   };
   const wheel=(dx,dy,x,y)=>canvas()?.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:x,clientY:y,deltaX:dx,deltaY:dy}));
   const press=e=>{
-    if(e.button===1&&e.target.closest?.('#canvas-stage')&&!e.target.closest?.('button,input,select,textarea')){
+    if(e.button===1&&e.target.closest?.(CANVAS_STAGE)&&!e.target.closest?.('button,input,select,textarea')){
       e.preventDefault();e.stopImmediatePropagation();
       middle={id:e.pointerId,x:e.clientX,y:e.clientY,target:e.target,cursor:e.target.style.cursor,priority:e.target.style.getPropertyPriority('cursor')};
       e.target.style.setProperty('cursor','grabbing','important');
@@ -95,7 +99,7 @@ export function installCanvasNavigation(root){
     if(packet.op==='context'&&Number.isFinite(packet.x)&&Number.isFinite(packet.y)){
       if(!frame.clientWidth||!frame.clientHeight)return;
       const rect=frame.getBoundingClientRect();
-      root.querySelector('#canvas-stage')?.dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:rect.left+packet.x*rect.width/frame.clientWidth,clientY:rect.top+packet.y*rect.height/frame.clientHeight}));return;
+      root.querySelector(CANVAS_STAGE)?.dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:rect.left+packet.x*rect.width/frame.clientWidth,clientY:rect.top+packet.y*rect.height/frame.clientHeight}));return;
     }
     if(packet.op==='reveal'){
       if(!editing())return;

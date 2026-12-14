@@ -5,6 +5,20 @@ import { element, elementEnded } from '../studio/modules/web/index';
 function mountContextMenu(root, signal) {
   const menu = root.querySelector('#studio-menu');
   if (!menu) return;
+  // The publisher rewrites inline styles on viewport updates. Keep the
+  // pointer position in the editor's stylesheet so it survives each render.
+  const style = document.createElement('style');
+  style.textContent = `
+    main #studio-menu:popover-open {
+      display: flex !important;
+      position: fixed;
+      inset: 0 auto auto 0;
+      margin: 0;
+      max-height: calc(100dvh - 16px);
+      overflow-y: auto;
+    }`;
+  document.head.append(style);
+  const position = style.sheet.cssRules[0].style;
   let point, pending, timer;
   const place = () => {
     if (!point || !menu.matches(':popover-open')) return;
@@ -18,8 +32,8 @@ function mountContextMenu(root, signal) {
       : x >= width && x <= innerWidth ? x - width : right;
     const top = y >= 0 && y + height <= innerHeight ? y
       : y >= height && y <= innerHeight ? y - height : null;
-    menu.style.left = (top === null ? right : left) + 'px';
-    menu.style.top = (top ?? (y > innerHeight / 2 ? bottom : 8)) + 'px';
+    position.left = (top === null ? right : left) + 'px';
+    position.top = (top ?? (y > innerHeight / 2 ? bottom : 8)) + 'px';
   };
   const open = () => {
     if (!pending) return;
@@ -71,6 +85,7 @@ function mountContextMenu(root, signal) {
   observer.observe(menu);
   signal.addEventListener('abort', () => {
     cancel();
+    style.remove();
     observer.disconnect();
     if (menu.matches(':popover-open')) menu.hidePopover();
   }, { once: true });
@@ -107,9 +122,9 @@ function mountDrawers(root, signal) {
     return next;
   }
   function sync() {
-    chat = bind(chat, root.querySelector('#chat-drawer'));
-    native = bind(native, root.querySelector('#native-drawer'));
-    const port = chat?.querySelector('#chat-scroll');
+    chat = bind(chat, root.querySelector('[data-testid="chat-drawer"]'));
+    native = bind(native, root.querySelector('[data-testid="native-drawer"]'));
+    const port = chat?.querySelector('[data-testid="chat-transcript"]');
     const next = port?.firstElementChild;
     if (next !== content) {
       release?.();
@@ -198,14 +213,6 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
-    main #studio-menu:popover-open {
-      display: flex !important;
-      position: fixed;
-      inset: 0 auto auto 0;
-      margin: 0;
-      max-height: calc(100dvh - 16px);
-      overflow-y: auto;
-    }
     main [data-center="x"] { translate: -50% 0; }
     main [data-center="xy"] { translate: -50% -50%; }
     main [data-slide="240"] { transition: translate 240ms ease-out; }

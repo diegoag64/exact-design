@@ -13,7 +13,7 @@ const previewCrypto={getRandomValues:(bytes:Uint8Array)=>bytes.fill(1)};
 
 for(const type of ['keydown','pointerdown'])test(`plan regions ignore disconnected frames on ${type}`,()=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window'),handlers=new Map<string,Function>(),sent:any[]=[];
-  const target={closest:(selector:string)=>selector==='#canvas-stage'?target:null};
+  const target={closest:(selector:string)=>selector==='[data-testid="canvas-stage"]'?target:null};
   const frame={isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
     contentWindow:{postMessage:(packet:any)=>sent.push(packet)},closest:target.closest,
     clientWidth:100,clientHeight:100,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:100,width:100,height:100})};
@@ -47,7 +47,7 @@ for(const type of ['keydown','pointerdown'])test(`plan regions ignore disconnect
 for(const type of ['keydown','pointerdown'])test(`plan regions forget reloaded frames on ${type}`,()=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window'),navigatorBefore=Object.getOwnPropertyDescriptor(globalThis,'navigator');
   const handlers=new Map<string,Function>(),loads=new Set<Function>(),sent:any[]=[],copied:string[]=[];
-  const target={localName:'img',closest:(selector:string)=>selector==='#canvas-stage'?target:null};
+  const target={localName:'img',closest:(selector:string)=>selector==='[data-testid="canvas-stage"]'?target:null};
   const frame={localName:'iframe',isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
     contentWindow:{postMessage:(packet:any)=>sent.push(packet)},closest:target.closest,
     clientWidth:100,clientHeight:100,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:100,width:100,height:100})};

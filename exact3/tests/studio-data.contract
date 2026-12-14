@@ -107,9 +107,9 @@ component App:
       textarea value=doc.code readonly=true aria-label="Contract source" height=32 testId="code"
       column wheel=pan testId="stage":
         text `pans ${pans}`
-        column id="native-drawer":
+        column id="native-drawer" testId="native-drawer":
           button "Refresh replies" press=reloadReplies
-        column id="chat-drawer":
+        column id="chat-drawer" testId="chat-drawer":
           column id="chat-scroll" height=120 overflow-y="auto" testId="chat-transcript":
             column flex-shrink=0 testId="mixed":
               for e in replies.entries key=e.id:

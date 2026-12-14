@@ -222,7 +222,7 @@ export async function studioData(browser, studio, helper) {
     await page.locator('studio-data').waitFor({ state: 'detached' });
     await page.locator('#ed-scheme-pin').waitFor({ state: 'detached' });
     for (const id of ['chat-drawer', 'native-drawer'])
-      await page.locator('#' + id).dispatchEvent('wheel', { bubbles: true, cancelable: true, deltaY: 60 });
+      await page.getByTestId(id).dispatchEvent('wheel', { bubbles: true, cancelable: true, deltaY: 60 });
     await expect('pans 2');
     const unhandled = await source.evaluate((el) => el.dispatchEvent(
       new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true }),

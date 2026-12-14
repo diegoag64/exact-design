@@ -4,8 +4,7 @@ import { checkCopy, stubClipboard } from './studio-input.mjs';
 
 const desktop = { width: 1440, height: 900 };
 
-// Exercise the real drawer and its comparison-host adapter. The published
-// data fixture mounts the same reader through a different module entry point.
+// Exercise the real drawer on either Studio renderer.
 export async function studioChat(browser, studio, fixture) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10000);
@@ -28,12 +27,13 @@ export async function studioChat(browser, studio, fixture) {
     await blue.waitFor();
     assert.equal(await reply.innerText(), 'I’ll try a cooler blue palette.');
     assert.ok(await blue.evaluate((el) => Number(getComputedStyle(el).fontWeight) >= 600), 'Expected bold blue');
-    const camera = () => page.evaluate(() => {
-      const { px, py, zoom } = window.exact.read();
-      return [px, py, zoom];
+    const frame = page.getByTestId('canvas-stage').getByTestId(/^frame-/).first();
+    const camera = () => frame.evaluate((node) => {
+      const { x, y, width } = node.getBoundingClientRect();
+      return [x, y, width];
     });
     const end = () => page.waitForFunction(() => {
-      const el = document.getElementById('chat-scroll');
+      const el = document.querySelector('[data-testid="chat-transcript"]');
       return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
     });
     const scrollUp = async () => {
@@ -42,7 +42,7 @@ export async function studioChat(browser, studio, fixture) {
       await transcript.hover();
       await page.mouse.wheel(0, -200);
       await page.waitForFunction(() => {
-        const el = document.getElementById('chat-scroll');
+        const el = document.querySelector('[data-testid="chat-transcript"]');
         return el.scrollHeight - el.clientHeight - el.scrollTop > 100;
       });
       assert.deepEqual(await camera(), before);
@@ -97,7 +97,8 @@ export async function studioInteractions(browser, studio) {
     assert.ok(await page.getByTestId('add-rectangle').evaluate((node) => !!node.closest('[inert]')));
     await page.keyboard.press('Tab');
     await page.keyboard.press('h');
-    assert.ok(await page.evaluate(() => !!document.activeElement.closest('[navigationpresentation]')));
+    assert.ok(await page.evaluate(() => document.querySelector('[data-testid="close-library"]')
+      .closest('[role="dialog"],[navigationpresentation]').contains(document.activeElement)));
     await page.keyboard.press('Escape');
     await page.getByTestId('close-library').waitFor({ state: 'detached' });
     assert.ok(await focused(button('New screen')));
