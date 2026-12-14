@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
-import { studioInteractions, emberInteractions } from './tests/interactions.mjs';
+import { studioChat, studioInteractions, emberInteractions } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -340,6 +340,11 @@ try {
         failures++;
       }
     }
+  }
+  if (matches('studio chat rendering')) {
+    await studioChat(browser, studio, fixture);
+    console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
+    passed++;
   }
 } finally {
   await browser.close();

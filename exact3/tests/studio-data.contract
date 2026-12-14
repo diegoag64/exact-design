@@ -1,5 +1,17 @@
 // The publication test prepends the actual Studio types and source declarations.
+type Transcript = {
+  entries: ChatEntry[],
+}
+
+source transcript() -> Transcript:
+  origin serving
+  url "/data-test/replies"
+  method "GET"
+
 component App:
+  resource replies = transcript() as shape Transcript else empty()
+  action reloadReplies:
+    refresh replies
   state ready = false
   state watching = false
   action started:
@@ -44,6 +56,17 @@ component App:
   view:
     column:
       studio-data load=started message=changed width=0 height=0
+      button "Refresh replies" press=reloadReplies
+      column testId="mixed":
+        for e in replies.entries key=e.id:
+          if e.kind == "text":
+            column white-space="pre-wrap" testId=`chat-text-${e.id}`:
+              studio-reply reply=e.text
+          else:
+            text e.text
+      column testId="reference":
+        for e in replies.entries key=e.id:
+          text e.text markup="markdown"
       text `scene ${sceneData.groups.length} ${linked.key}`
       text `sources ${native.state} ${expo.state} ${chat.state} ${routes.routes.length} ${signal.revision}`
       text serviceResult

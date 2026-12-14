@@ -1,10 +1,15 @@
 import { connect } from '/studio-data.js';
+import { renderReply } from './reply.js';
 
 export const abi = 1;
-export const roster = { 'studio-data': {} };
+export const roster = { 'studio-data': {}, 'studio-reply': {} };
 const sessions = new WeakMap();
 
 export function create(tag, node, props, send) {
+  if (tag === 'studio-reply') {
+    setProps(node, props);
+    return node;
+  }
   const controller = new AbortController();
   sessions.set(node, controller);
   connect(send, controller.signal).catch((error) => {
@@ -16,7 +21,9 @@ export function create(tag, node, props, send) {
   return node;
 }
 
-export function setProps() {}
+export function setProps(node, props) {
+  if (!sessions.has(node)) renderReply(node, JSON.parse(props).reply);
+}
 export function destroy(node) {
   sessions.get(node)?.abort();
   sessions.delete(node);

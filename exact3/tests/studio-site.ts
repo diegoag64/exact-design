@@ -18,13 +18,15 @@ export async function studioSite(dir: string, cli: string) {
     if (!types || !sources) throw Error('Missing Studio source declarations');
     const fixture = await readFile(resolve(import.meta.dir, 'studio-data.contract'), 'utf8');
     await writeFile(resolve(app, 'app.contract'), [...types, sources[0], fixture].join('\n'));
+    const { modules, web_live_markdown } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));
     await writeFile(resolve(app, 'app.json'), JSON.stringify({
-      name: 'Studio data', app: { id: 'dev.exactdesign.data', name: 'Studio data' }, modules: ['studio-data'],
+      name: 'Studio data', app: { id: 'dev.exactdesign.data', name: 'Studio data' }, modules, web_live_markdown,
     }));
-    await copyFile(resolve(dir, 'modules/web/index.js'), resolve(app, 'modules/web/index.js'));
+    for (const file of ['index.js', 'reply.js'])
+      await copyFile(resolve(dir, 'modules/web', file), resolve(app, 'modules/web', file));
     execFileSync(cli, ['--static-web', 'build', app, '--out', target], { stdio: 'inherit' });
     const files = new Map<string, Blob>();
-    for (const path of ['index.html', 'exact-modules.mjs', 'exact-app-modules/index.js']) {
+    for (const path of ['index.html', 'exact-modules.mjs', 'exact-app-modules/index.js', 'exact-app-modules/reply.js']) {
       const file = Bun.file(resolve(target, path));
       files.set('/data-test/' + path, new Blob([await file.bytes()], { type: file.type }));
     }

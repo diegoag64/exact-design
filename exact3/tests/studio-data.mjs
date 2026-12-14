@@ -16,6 +16,13 @@ export async function studioData(browser, studio, helper) {
   const expect = (text, tab = page) => tab.getByText(text, { exact: true }).waitFor();
   const press = (name) => page.getByRole('button', { name, exact: true }).click();
   try {
+    const reply = (id, text, kind = 'text') => ({
+      id, text, kind, state: '', detail: '', files: [], swatches: [], compare: false,
+    });
+    const stable = reply('stable', 'Keep `this`');
+    const user = reply('user', '**literal**', 'user');
+    let entries = [user, reply('answer', '**Hello**'), stable];
+    await context.route(studio + '/data-test/replies', (route) => route.fulfill({ json: { entries } }));
     // Stub the remote helper only. Contract and the page handle all 18 source requests.
     let subscriptions = 0;
     await context.route(helper + '/previews', (route) => {
@@ -29,6 +36,29 @@ export async function studioData(browser, studio, helper) {
     await context.route(helper + '/agent/action', (route) => route.fulfill({ json: { records: [] } }));
     await page.goto(url);
     await expect('Add screen');
+    const mixed = page.getByTestId('mixed');
+    const reference = page.getByTestId('reference');
+    const answer = page.getByTestId('chat-text-answer');
+    const checkReply = async (text) => {
+      const spans = (root) => root.locator('span').filter({ hasText: text }).last();
+      await spans(answer).waitFor();
+      await spans(reference).waitFor();
+      const weight = (span) => span.evaluate((el) => Number(getComputedStyle(el).fontWeight));
+      assert.ok(await weight(spans(answer)) >= 600);
+      assert.equal(await weight(spans(answer)), await weight(spans(reference)));
+    };
+    await checkReply('Hello');
+    await mixed.getByText('**literal**', { exact: true }).waitFor();
+    const code = page.getByTestId('chat-text-stable').getByText('this', { exact: true });
+    await code.waitFor();
+    const original = await code.elementHandle();
+    entries = [stable, reply('answer', '**World**'), reply('link', '[unsafe](https://example.com/)')];
+    await press('Refresh replies');
+    await checkReply('World');
+    assert.equal(await original.evaluate((el) => el.isConnected && el.style.fontFamily === 'monospace'), true);
+    assert.equal(await mixed.getByText('**literal**').count(), 0);
+    await mixed.getByText(entries[2].text, { exact: true }).waitFor();
+    assert.equal(await mixed.locator('a, img').count(), 0);
     const key = await page.getByTestId('key').innerText();
     assert.match(key, /^p-/);
     await expect('screens 1');

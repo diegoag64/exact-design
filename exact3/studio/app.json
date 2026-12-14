@@ -1,5 +1,6 @@
 {
   "name": "Exact Design",
+  "web_live_markdown": true,
   "short_name": "Exact Design",
   "id": "dev.exactdesign.studio",
   "start_url": "/",
@@ -29,7 +30,7 @@
       "macos": "0"
     }
   },
-  "modules": ["studio-data"],
+  "modules": ["studio-data", "studio-reply"],
   "hatches": {
     "preview-engines": [
       "web",
