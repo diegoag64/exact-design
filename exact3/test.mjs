@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { probe } from './tests/studio-probes.mjs';
+import { publishedCanvas, sharedControls } from './tests/published-preview.mjs';
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
@@ -19,7 +21,6 @@ let temp;
 const matches = (name) => !process.env.CASE || new RegExp(process.env.CASE).test(name);
 let failures = 0,
   passed = 0;
-const readState = (path) => path.split('.').reduce((o, k) => o?.[k.trim()], window.exact.read());
 async function run(origin, body) {
   const lines = body
     .split('\n')
@@ -32,7 +33,6 @@ async function run(origin, body) {
     timezoneId: JSON.parse(config('time-zone') || '"UTC"'),
     reducedMotion: config('prefer') ? 'reduce' : 'no-preference',
   });
-  const published = origin === publishedOrigin || (process.env.PUBLISHED_PAIR && origin === ember);
   if (origin === publishedOrigin) await mountPublication(page, await publication());
   const errors = [];
   const simulated =
@@ -46,15 +46,31 @@ async function run(origin, body) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(6000);
   const lookup = (id) => page.getByTestId(id).first();
+  const pending = new Set();
+  page.on('request', (req) => {
+    if (req.url().startsWith(studio + '/_studio/')) pending.add(req);
+  });
+  for (const event of ['requestfinished', 'requestfailed']) page.on(event, req => pending.delete(req));
   const settle = async () => {
-    // Published pages have no comparison host idle hook. Synchronize
-    // assertions on their DOM results after the next paint.
-    if (!published) await page.waitForFunction(() => window.exact?.idle());
-    if (!simulated)
-      await page.evaluate(
-        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
-      );
-    if (!published) await page.waitForFunction(() => window.exact?.idle());
+    const deadline = Date.now() + 6000;
+    do {
+      if (simulated) await page.waitForTimeout(25);
+      else await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))));
+      assert.ok(Date.now() < deadline, 'Studio data did not settle');
+    } while (pending.size);
+  };
+  const expectState = async (path, op, rhs, timeout = 3000) => {
+    const other = rhs.startsWith('state ') ? probe(rhs.slice(6)) : null;
+    const value = other ? null : String(JSON.parse(rhs));
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const [actual, expected] = await page.getByTestId('editor').evaluate((el, [attr, other, value]) =>
+        [el.getAttribute(attr), other ? el.getAttribute(other) : value], [probe(path), other, value]);
+      assert.ok(actual !== null && expected !== null, 'Missing Studio probe ' + path);
+      if (op === '>=' ? Number(actual) >= Number(expected) : op === '!=' ? actual !== expected : actual === expected) return;
+      assert.ok(Date.now() < deadline, path + ' is ' + JSON.stringify(actual) + ', expected ' + op + ' ' + expected);
+      await page.waitForTimeout(40);
+    }
   };
   let step = '';
   try {
@@ -85,11 +101,7 @@ async function run(origin, body) {
       else if (line.startsWith('pass fetch')) await page.unroute(id + '/**');
       else if (line.startsWith('clock until')) {
         const [, path, expected, timeout] = line.match(/state (.+?) == (.*) within (\d+)/);
-        const end = Date.now() + Number(timeout);
-        while ((await page.evaluate(readState, path)) !== JSON.parse(expected)) {
-          assert.ok(Date.now() < end, 'Timed out');
-          await page.waitForTimeout(40);
-        }
+        await expectState(path, '==', expected, Number(timeout));
       } else if (line.startsWith('clock +')) {
         const ms = Number(line.split(' ')[1]);
         if (simulated) await page.clock.runFor(ms);
@@ -111,44 +123,28 @@ async function run(origin, body) {
       } else if (line.startsWith('type ')) {
         const [, key, text] = line.match(/^type "[^"]+" (key )?(".*")$/);
         if (key) await el.press(JSON.parse(text));
-        else if (id === 'app' && published)
+        else if (id === 'app')
           await page.evaluate((url) => window.navigation.navigate(url).finished.then(() => true), JSON.parse(text));
-        else if (id === 'app') await page.evaluate((url) => window.exact.navigate(url), JSON.parse(text));
         else if (await el.evaluate((e) => e.tagName === 'SELECT')) await el.selectOption(JSON.parse(text));
         else await el.fill(JSON.parse(text));
       } else if (line.startsWith('expect state ')) {
         const [, path, op, rhs] = line.match(/state (.*?) (==|>=|!=) (.*)/);
-        if (published && path === 'nav.tab' && op === '==') {
+        if (path === 'nav.tab' && op === '==') {
           const selected = '[role=tab][aria-selected=true][aria-controls="panel-' + JSON.parse(rhs) + '"]';
           await page.locator(selected).waitFor();
           assert.deepEqual(errors, []);
           continue;
         }
-        const actual = await page.evaluate(readState, path);
-        const expected = rhs.startsWith('state ')
-          ? await page.evaluate(readState, rhs.slice(6))
-          : JSON.parse(rhs);
-        if (op === '>=') assert.ok(actual >= expected);
-        else if (op === '!=') assert.notDeepEqual(actual, expected);
-        else assert.deepEqual(actual, expected);
-      } else if (published && line.startsWith('expect text ')) {
+        await expectState(path, op, rhs);
+      } else if (line.startsWith('expect text ')) {
         const value = JSON.parse(line.slice(line.indexOf(' == ') + 4));
         await page.waitForFunction(([id, value]) => {
           const node = document.querySelector('[data-testid="' + id + '"]');
-          return node?.checkVisibility() && node.textContent === value;
+          return node?.checkVisibility() && (node.matches('input,textarea,select') ? node.value : node.textContent) === value;
         }, [id, value]);
-      } else if (published && line.startsWith('expect tree ')) {
-        await el.waitFor({ state: line.startsWith('expect tree has') ? 'visible' : 'detached' });
-      } else if (line.startsWith('expect text ')) {
-        if (origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
-        assert.equal(
-          await el.evaluate((e) => (e.matches('input,textarea,select') ? e.value : e.textContent)),
-          JSON.parse(line.slice(line.indexOf(' == ') + 4)),
-        );
       } else if (line.startsWith('expect tree ')) {
         const present = line.startsWith('expect tree has');
-        assert.equal((await el.count()) > 0, present);
-        if (present && origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
+        await el.waitFor({ state: present ? (origin === studio ? 'attached' : 'visible') : 'detached' });
       } else if (line.startsWith('expect focused '))
         assert.ok(await el.evaluate((e) => document.activeElement === e));
       else if (line.startsWith('expect disabled ')) assert.ok(await el.isDisabled());
@@ -161,7 +157,7 @@ async function run(origin, body) {
         ' — ' +
         (errors[0] ?? error.message).slice(0, 800) +
         ' ' +
-        JSON.stringify(await page.evaluate(() => window.exact?.pending()).catch(() => null)),
+        JSON.stringify([...pending].map(req => req.url())),
     );
   } finally {
     await page.context().close();
@@ -211,10 +207,8 @@ async function connection() {
     await get('close-preview').click();
     await preview.waitFor({ state: 'detached' });
     const [a, b] = frames;
-    if (process.env.PUBLISHED_PAIR) {
-      assert.ok(await a.locator('#exact-root [data-k][data-site]').count());
-      assert.equal((await page.request.get(ember + '/contract.json')).status(), 404);
-    }
+    assert.ok(await a.locator('#exact-root [data-k][data-site]').count());
+    assert.equal((await page.request.get(ember + '/contract.json')).status(), 404);
     // Check both directions of the bridge on a real canvas preview.
     await get('toggle-plan').click();
     await a.waitForFunction(() => document.querySelectorAll('#ed-plan svg path, #ed-plan svg rect').length > 3);
@@ -334,13 +328,7 @@ async function sharedCharts() {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   try {
     const id = process.env.SHARED_CHART_BUILD;
-    if (process.env.PUBLISHED_PAIR) {
-      await page.goto(ember + '/activity?__ed_before=' + id);
-    } else {
-      const build = ember + '/.exact/gen/' + id;
-      await page.route(ember + '/contract.json', (route) => route.continue({ url: build + '/contract.json' }));
-      await page.goto(ember + '/activity');
-    }
+    await page.goto(ember + '/activity?__ed_before=' + id);
     const charts = page.getByTestId('hourly');
     await charts.nth(1).waitFor({ timeout: 10000 });
     const roots = await charts.evaluateAll((nodes) => nodes.map((node) => node.dataset.site));
@@ -402,10 +390,7 @@ async function projectTabs() {
     await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
     await a.getByRole('menuitemradio', { name: /^Library/ }).click();
     await check(a, 'Library', '640');
-    // The publisher can update the surface in place. The comparison host
-    // retires the keyed editor and must clean up without a pagehide.
     const retained = await previousMarks.evaluate((node) => node.isConnected);
-    if (!process.env.PUBLISHED_PAIR) assert.equal(retained, false);
     if (!retained) assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
       'The retired editor must release its drawing surface');
     const canvas = a.locator('studio-marks canvas');
@@ -465,18 +450,15 @@ try {
     console.log('PASS published storage migration, large diaries and failure recovery');
     passed++;
   }
-  if (process.env.PUBLISHED_PAIR) {
-    const { publishedCanvas, sharedControls } = await import('./tests/published-preview.mjs');
-    if (matches('connection published canvas')) {
-      await publishedCanvas(browser, helper, ember, process.env.SHARED_CHART_BUILD);
-      console.log('PASS published Auto height and Before canvas settings');
-      passed++;
-    }
-    if (matches('connection published controls')) {
-      await sharedControls(browser, ember);
-      console.log('PASS multi-field changes across three published Ember previews');
-      passed++;
-    }
+  if (matches('connection published canvas')) {
+    await publishedCanvas(browser, helper, ember, process.env.SHARED_CHART_BUILD);
+    console.log('PASS published Auto height and Before canvas settings');
+    passed++;
+  }
+  if (matches('connection published controls')) {
+    await sharedControls(browser, ember);
+    console.log('PASS multi-field changes across three published Ember previews');
+    passed++;
   }
   if (matches('connection')) {
     await connection();
@@ -503,8 +485,6 @@ try {
     ['ember', ember],
     ['studio', studio],
   ]) {
-    // These scenarios require the comparison presenter's state reader and virtual clock.
-    if (process.env.PUBLISHED_PAIR && name === 'studio') continue;
     const suite = (
       await readFile(
         new URL(

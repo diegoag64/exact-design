@@ -6,9 +6,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3 --published`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
+- Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
 
-- Run the full [Exact3 Studio web release](docs/development.md#published-studio-previews) with `bun run dev:exact3 --published-studio`. Onboarding, canvas and full-screen previews use sandboxed live frames. This option keeps Ember on the comparison host.
+- Run the full [Exact3 Studio web release](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Onboarding, canvas and full-screen previews use sandboxed live frames.
 
 - Exact3 Studio chat formats assistant replies with bold text, code and lists while preserving user messages, tool steps and change controls. Rerun `bun run setup:exact3` and restart the launcher to use the updated reader.
 - [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
@@ -48,6 +48,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - **Preview effects** beside the zoom controls. Its popup shows or hides backdrop blur and CSS animations in canvas previews, each on its own. Hiding blur lightens panning and zooming on a busy canvas; hiding animations keeps the GPU nearly idle while the canvas is still. Full-screen Preview is unchanged, and both settings are remembered.
 
 ### Changed
+
+- Exact3 development, builds and tests now use the SDK web publisher for both apps. Rerun `bun run setup:exact3` and restart the launcher. The original SDK commands are unchanged.
 
 - Exact3 Studio draws frame labels, selection handles and snap guides through a shared web module. It redraws them when the canvas changes size, fonts load or the window moves between displays.
 

@@ -16,7 +16,7 @@ export async function checkEditing(build: Build) {
   const local = { ...build, dir };
   try {
     for (const file of Object.keys(build.files)) await copyFile(resolve(build.dir, file), resolve(dir, file));
-    if (build.published) await cp(resolve(build.dir, 'modules'), resolve(dir, 'modules'), { recursive: true });
+    await cp(resolve(build.dir, 'modules'), resolve(dir, 'modules'), { recursive: true });
     await symlink(resolve(build.dir, 'assets'), resolve(dir, 'assets'), 'dir');
     builds.set(key, local);
     const read = () => readFile(resolve(dir, 'app.contract'), 'utf8');
@@ -56,9 +56,12 @@ export async function checkEditing(build: Build) {
     await assert.rejects(checkLayout(dir, 'app.contract', before + '\ninvalid syntax\n'));
     const greeting = (expr: string) => before.replace('${board.profile.name}', '${' + expr + '}');
     await checkLayout(dir, 'app.contract', greeting('board.profile.name.split(" ").slice(0, 1).join("")'));
+    // Valid Contract syntax can still fail the official web publisher.
+    const unsupported = before.replace(/^( +)Hourly\(.*\)$/m, '$1iframe src="https://example.com/" title="Preview"');
+    assert.notEqual(unsupported, before);
     await assert.rejects(
-      writeChanges(dir, [{ file: 'app.contract', before, after: greeting('board.profile.name.indexOf(" ")') }]),
-      /app\.contract:\d+:\d+: .*preview does not support indexOf/,
+      writeChanges(dir, [{ file: 'app.contract', before, after: unsupported }]),
+      /WebView projection/,
     );
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');

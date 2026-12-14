@@ -61,13 +61,13 @@ await Bun.write(
   manifest,
   `
 [package]
-name = "design-presenter"
+name = "design-metadata"
 version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "design-presenter"
-path = ${JSON.stringify(resolve(import.meta.dir, 'presenter.rs'))}
+name = "design-metadata"
+path = ${JSON.stringify(resolve(import.meta.dir, 'metadata.rs'))}
 
 [dependencies]
 contract-syntax = { path = ${JSON.stringify(resolve(sdk, 'contract/syntax'))} }
