@@ -3,6 +3,32 @@ import { mountPublication } from './publication.mjs';
 
 const desktop = { width: 1440, height: 900 };
 
+// Exercise the real drawer and its comparison-host adapter. The published
+// data fixture mounts the same reader through a different module entry point.
+export async function studioChat(browser, studio, fixture) {
+  const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  try {
+    await page.goto(studio + '/?connect=' + fixture + '&name=Chat%20app&viewports=Phone&skip=1');
+    await page.getByTestId('toggle-chat').click();
+    await page.getByTestId('chat-model').filter({ hasText: 'Test model' }).waitFor();
+    // A question makes the scripted model stream a reply without editing the app.
+    const question = 'A question about **blue**';
+    await page.getByTestId('chat-composer').fill(question);
+    await page.getByTestId('chat-send').click();
+    const transcript = page.getByTestId('chat-transcript');
+    const user = transcript.getByTestId(/^chat-user-/);
+    assert.equal(await user.innerText(), question);
+    const reply = transcript.getByTestId(/^chat-text-/).filter({ hasText: 'palette.' });
+    const blue = reply.getByText('blue', { exact: true });
+    await blue.waitFor();
+    assert.equal(await reply.innerText(), 'I’ll try a cooler blue palette.');
+    assert.ok(await blue.evaluate((el) => Number(getComputedStyle(el).fontWeight) >= 600), 'Expected bold blue');
+  } finally {
+    await page.context().close();
+  }
+}
+
 export async function studioInteractions(browser, studio) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
