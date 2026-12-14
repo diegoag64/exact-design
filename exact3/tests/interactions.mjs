@@ -100,6 +100,17 @@ export async function studioInteractions(browser, studio) {
     await stubClipboard(page);
     await page.goto(studio);
     await button('Description').waitFor();
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(button('Projects')), 'Tab must skip controls in closed popovers');
+    const appearance = page.getByTestId('appearance');
+    await appearance.press('Enter');
+    const menuPanel = page.getByTestId('appearance-menu');
+    await menuPanel.waitFor();
+    await page.keyboard.press('Tab');
+    assert.ok(await menuPanel.evaluate(el => el.contains(document.activeElement)));
+    await page.keyboard.press('Escape');
+    await menuPanel.waitFor({ state: 'hidden' });
+    assert.ok(await focused(appearance));
     await checkTarget(page.getByTestId('fold-group-screen-1'));
     await checkTarget(page.getByTestId('plan-options'));
     await checkTarget(page.getByTestId('toggle-plan'));

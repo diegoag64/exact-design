@@ -11,6 +11,7 @@ import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 import { emberInput, studioTouch } from './tests/web-input.mjs';
+import { startup } from './tests/startup.mjs';
 
 const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
 const browser = await chromium.launch({
@@ -433,8 +434,14 @@ async function publication() {
   return site;
 }
 try {
-  if (matches('web input')) {
+  if (matches('web input') || matches('startup input')) {
     async function checkInput(engine) {
+      if (matches('startup input')) {
+        await startup(engine, studio, ember);
+        console.log('PASS', engine.browserType().name(), 'startup input before scripts, worker and workspace');
+        passed++;
+      }
+      if (!matches('web input')) return;
       await emberInput(engine, ember);
       await emberInput(engine, publishedOrigin, await publication());
       await studioTouch(engine, studio, ember);
