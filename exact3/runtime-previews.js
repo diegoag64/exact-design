@@ -2,6 +2,17 @@
 // connection can request a new document. Do not replay the library write.
 const handoff = 'exact-design:prepared-preview';
 
+// While registration is in flight Studio can replace "/" with the saved
+// project's address. A switch to another workspace must still cancel it.
+export function samePreviewVisit(start, href, key) {
+  if (start.href === href) return true;
+  if (!key || start.searchParams.has('project')) return false;
+  const named = new URL('/', start.origin);
+  named.searchParams.set('project', key);
+  if (start.searchParams.get('layout') === 'collage') named.searchParams.set('layout', 'collage');
+  return named.href === href;
+}
+
 export function runtimePreviews(signal, send) {
   const policy = document.querySelector('script[data-preview-origins]');
   if (!policy || window !== window.top) return;
@@ -49,7 +60,8 @@ export function runtimePreviews(signal, send) {
     if (!pending.has(address)) pending.set(address, register(address));
     const reload = await pending.get(address).catch(() => null);
     if (reload === null) pending.delete(address);
-    if (navigating || signal.aborted || location.href !== current.href || (retry && retry !== retrySetup)) return;
+    if (navigating || signal.aborted || (retry && retry !== retrySetup)) return;
+    if (!samePreviewVisit(current, location.href, connected && result.key)) return;
     if (reload === null && setup) retrySetup = { address, target };
     if (!reload) return;
     navigating = true;

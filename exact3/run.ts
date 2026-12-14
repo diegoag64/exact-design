@@ -33,6 +33,14 @@ const extras = process.argv.filter(arg => arg.startsWith('--preview-project=')).
 if (process.argv.includes('--preview-project') || (extras.length && !paired))
   throw Error('Use --builtin-previews --preview-project=http://127.0.0.1:5174');
 const fixture = testing ? (await import('../tools/discovery-fixture')).startDiscoveryFixture(0) : null;
+// A project without a manifest needs an explicit launch declaration.
+const declared = testing && discover ? Bun.serve({
+  hostname: '127.0.0.1', port: 0,
+  fetch: req => new URL(req.url).pathname === '/manual'
+    ? new Response('<!doctype html><title>Manual</title><p>Manual preview</p>', { headers: { 'content-type': 'text/html' } })
+    : new Response('No manifest', { status: 404 }),
+}) : null;
+if (declared) extras.push(declared.url.origin);
 if (fixture && !discover) extras.push('http://127.0.0.1:' + fixture.port);
 const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
 const registry = discover ? previewRegistry(projects, port) : null;
@@ -319,10 +327,12 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0', DISCOVERY_APP: extra?.url.origin ?? '' }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0',
+        DISCOVERY_APP: extra?.url.origin ?? '', DECLARED_APP: declared?.url.origin ?? '' }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
     extra?.stop(true);
+    declared?.stop(true);
     charts.release();
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);

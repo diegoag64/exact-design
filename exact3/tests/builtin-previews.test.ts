@@ -5,6 +5,18 @@ import { join } from 'node:path';
 import { previewProjects, previewRegistry, publishPreviewPolicy } from '../builtin-previews';
 import { bridgeFor, stopElementBridges } from '../../tools/element-bridge';
 import { projectUrl } from '../../studio/project';
+import { samePreviewVisit } from '../runtime-previews.js';
+
+test('a late preview registration follows the saved workspace but never a switch', () => {
+  const root = new URL('http://127.0.0.1:5273/');
+  const saved = root.href + '?project=saved';
+  expect(samePreviewVisit(root, saved, 'saved')).toBe(true);
+  expect(samePreviewVisit(new URL('?layout=collage', root), saved + '&layout=collage', 'saved')).toBe(true);
+  expect(samePreviewVisit(root, saved, 'other')).toBe(false);
+  expect(samePreviewVisit(root, saved, false)).toBe(false);
+  expect(samePreviewVisit(root, root.href + 'setup', 'saved')).toBe(false);
+  expect(samePreviewVisit(new URL(saved), root.href, 'saved')).toBe(false);
+});
 
 const ember = 'http://127.0.0.1:5274';
 const other = 'http://localhost:5174';

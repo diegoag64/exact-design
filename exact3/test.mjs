@@ -388,24 +388,33 @@ async function sharedCharts() {
     await page.context().close();
   }
 }
-async function recoverDiscovery() {
+async function withLocalApp(run) {
   // Reserve the same address throughout, but fail every connection until
   // the user starts the app and refreshes the open onboarding dialog.
-  let online = false;
+  let online = true;
   const app = createServer((req, res) => {
     if (!online) return req.socket.destroy();
     if (req.url === '/routes.json') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ routes: [{ name: 'home', pattern: '/' }] }));
+      return res.end(JSON.stringify({ routes: [{ name: 'home', pattern: '/' }, { name: 'note', pattern: '/note/:id' }] }));
     }
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<!doctype html><title>Recovered</title><p>Recovered preview</p>');
+    const text = req.url.startsWith('/note/7') ? 'Manual preview' : 'Screen preview';
+    res.end('<!doctype html><title>Library</title><p>' + text + '</p>');
   });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  context.setDefaultTimeout(20000);
   try {
     await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
-    const origin = 'http://127.0.0.1:' + app.address().port;
+    await run('http://127.0.0.1:' + app.address().port, value => { online = value; });
+  } finally {
+    app.close();
+  }
+}
+
+async function recoverDiscovery(engine, origin, setOnline) {
+  setOnline(false);
+  const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(20000);
+  try {
     const page = await context.newPage();
     const get = id => page.getByTestId(id);
     const writes = [];
@@ -415,18 +424,70 @@ async function recoverDiscovery() {
     await page.goto(studio + '/?connect=' + origin + '&viewports=Phone');
     await get('onboarding-error').waitFor();
     assert.equal(await get('onboarding-title').textContent(), 'Set up project');
-    online = true;
+    setOnline(true);
     await get('onboarding-refresh').click();
-    await get('onboarding-frame').locator('iframe').contentFrame().getByText('Recovered preview').waitFor();
+    await get('onboarding-frame').locator('iframe').contentFrame().getByText('Screen preview').waitFor();
     await get('onboarding-loading').waitFor({ state: 'detached' });
     assert.equal(await get('onboarding-title').textContent(), 'Set up project');
     assert.equal(await get('onboarding-summary').textContent(), '1 screen × 1 device');
     await get('onboarding-finish').click();
-    await page.locator('[data-testid="canvas-stage"] iframe').first().contentFrame().getByText('Recovered preview').waitFor();
+    await page.locator('[data-testid="canvas-stage"] iframe').first().contentFrame().getByText('Screen preview').waitFor();
     assert.deepEqual(writes, ['prepare', 'onboard']);
   } finally {
     await context.close();
-    app.close();
+  }
+}
+
+async function reconnectProject(engine, origin) {
+  const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(20000);
+  try {
+    // Recreate a cold launcher with a saved workspace but no registration.
+    const seed = await context.newPage();
+    await seed.route('**/_preview-project', route => route.fulfill({ status: 400 }));
+    await seed.goto(studio + '/?connect=' + origin + '&name=Saved&viewports=Phone&skip=1');
+    await seed.getByTestId('document-name').filter({ hasText: 'Saved' }).waitFor();
+    await seed.waitForURL(url => url.searchParams.has('project'));
+    const key = new URL(seed.url()).searchParams.get('project');
+    await seed.close();
+
+    const page = await context.newPage();
+    const canvas = page.getByTestId('canvas-stage');
+    await page.goto(studio);
+    await canvas.locator('iframe').first().contentFrame().getByText('Screen preview').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('project'), key);
+    assert.equal(await page.getByTestId('document-name').textContent(), 'Saved');
+
+    // Enter a concrete path for a dynamic route on the approved project.
+    await manualScreen(page, '/note/7');
+  } finally {
+    await context.close();
+  }
+}
+
+async function manualScreen(page, path) {
+  await page.getByTestId('add-screen').click();
+  await page.getByTestId('new-screen-name').fill('Manual');
+  await page.getByTestId('new-screen-route').fill(path);
+  await page.getByTestId('create-screen').click();
+  const manual = page.getByTestId('canvas-stage').locator('iframe[src*="' + path + '"]').first();
+  await manual.contentFrame().getByText('Manual preview').waitFor();
+  await page.reload();
+  await manual.contentFrame().getByText('Manual preview').waitFor();
+}
+
+async function declaredProject(engine, origin) {
+  const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(20000);
+  try {
+    const page = await context.newPage();
+    await page.goto(studio + '/?connect=' + origin + '&name=Declared');
+    await page.getByTestId('onboarding-error').waitFor();
+    await page.getByTestId('onboarding-connect-only').click();
+    await page.getByTestId('onboarding').waitFor({ state: 'detached' });
+    await manualScreen(page, '/manual');
+  } finally {
+    await context.close();
   }
 }
 
@@ -464,8 +525,8 @@ async function runtimeDiscovery() {
 
 // Projects share one origin and storage across tabs. A reload and a switch
 // must both recover the last edit to the requested project.
-async function projectTabs() {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+async function projectTabs(engine, library) {
+  const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(15000);
   const wait = (page, name) =>
     page.waitForFunction(
@@ -511,7 +572,7 @@ async function projectTabs() {
   };
   try {
     const a = await open(ember, 'Ember'),
-      b = await open(fixture, 'Library');
+      b = await open(library, 'Library');
     const first = await loaded(a, 'Ember'), second = await loaded(b, 'Library');
     assert.notEqual(first, second);
     if (process.env.BUILTIN_PREVIEWS === '1') {
@@ -677,15 +738,35 @@ try {
     console.log('PASS runtime discovery, onboarding, canvas and reload');
     passed++;
   }
-  if (process.env.DISCOVERY_APP && matches('runtime recovery')) {
-    await recoverDiscovery();
-    console.log('PASS offline onboarding refresh, default project name and one prepare');
-    passed++;
+  async function checkProjects(engine) {
+    const name = engine.browserType().name();
+    if (process.env.DISCOVERY_APP && matches('runtime recovery')) {
+      await withLocalApp((origin, setOnline) => recoverDiscovery(engine, origin, setOnline));
+      console.log('PASS', name, 'offline onboarding refresh, default project name and one prepare');
+      passed++;
+    }
+    if (process.env.DISCOVERY_APP && matches('reconnect')) {
+      await withLocalApp(origin => reconnectProject(engine, origin));
+      console.log('PASS', name, 'reopen saved project and persist manual route');
+      passed++;
+    }
+    if (process.env.DECLARED_APP && matches('manual route')) {
+      await declaredProject(engine, process.env.DECLARED_APP);
+      console.log('PASS', name, 'manual route without a manifest on a declared project');
+      passed++;
+    }
+    if (matches('tabs')) {
+      if (engine === browser) await projectTabs(engine, fixture);
+      else await withLocalApp(origin => projectTabs(engine, origin));
+      console.log('PASS', name, 'independent edits across two Studio tabs, reload and project switch');
+      passed++;
+    }
   }
-  if (matches('tabs')) {
-    await projectTabs();
-    console.log('PASS independent edits across two Studio tabs, reload and project switch');
-    passed++;
+  await checkProjects(browser);
+  if (process.env.DISCOVERY_APP && process.env.EXACT3_WEBKIT === '1' &&
+      ['runtime recovery', 'reconnect', 'manual route', 'tabs'].some(matches)) {
+    const engine = await webkit.launch();
+    try { await checkProjects(engine); } finally { await engine.close(); }
   }
   for (const [name, origin] of [
     ['published', publishedOrigin],
