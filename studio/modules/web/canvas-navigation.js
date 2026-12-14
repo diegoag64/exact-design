@@ -2,6 +2,17 @@
 export const CANVAS_STAGE='[data-testid="canvas-stage"]';
 export const CANVAS_FRAME=CANVAS_STAGE+' > [data-testid^="frame-"]';
 
+// Exact3 dispatches load on the host and keeps the live iframe in its
+// open shadow root. Geometry and window identity belong to the iframe.
+export function previewFrame(host){
+  if(host?.localName==='iframe')return host;
+  return host?.matches?.('exact-preview[data-exact-preview]')?host.shadowRoot?.querySelector('iframe'):null;
+}
+export function previewFrames(root,scope=''){
+  return [...root.querySelectorAll(scope+':is(iframe,exact-preview[data-exact-preview])')].map(previewFrame).filter(Boolean);
+}
+export function previewHost(frame){return frame.getRootNode().host??frame;}
+
 // Return wheel deltas that reveal the box with the smallest camera move.
 export function selectionPan(view,box){
   const gap=Math.min(32,view.width/4,view.height/4);
@@ -19,8 +30,8 @@ export function canvasAvailable(root){
 // The canvas preview that sent a message, accepted only from a registered frame inside the
 // canvas with the expected origin and canvas flag.
 export function canvasFrame(root,e){
-  const frame=[...root.querySelectorAll('iframe')].find(frame=>frame.contentWindow===e.source);
-  if(!frame?.closest(CANVAS_STAGE))return null;
+  const frame=previewFrames(root).find(frame=>frame.contentWindow===e.source);
+  if(!frame||!previewHost(frame).closest(CANVAS_STAGE))return null;
   let url;try{url=new URL(frame.src);}catch{return null;}
   return url.origin===e.origin&&url.searchParams.get('__ed_events')==='project-v2'&&url.searchParams.get('__ed_canvas')==='1'?frame:null;
 }

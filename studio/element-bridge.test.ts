@@ -14,7 +14,7 @@ const previewCrypto={getRandomValues:(bytes:Uint8Array)=>bytes.fill(1)};
 for(const type of ['keydown','pointerdown'])test(`plan regions ignore disconnected frames on ${type}`,()=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window'),handlers=new Map<string,Function>(),sent:any[]=[];
   const target={closest:(selector:string)=>selector==='[data-testid="canvas-stage"]'?target:null};
-  const frame={isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
+  const frame={localName:'iframe',getRootNode:()=>({}),isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
     contentWindow:{postMessage:(packet:any)=>sent.push(packet)},closest:target.closest,
     clientWidth:100,clientHeight:100,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:100,width:100,height:100})};
   const root={dataset:{},contains:(node:any)=>node===target,addEventListener:()=>{},removeEventListener:()=>{},
@@ -44,14 +44,16 @@ for(const type of ['keydown','pointerdown'])test(`plan regions ignore disconnect
   }
 });
 
-for(const type of ['keydown','pointerdown'])test(`plan regions forget reloaded frames on ${type}`,()=>{
+for(const mode of ['iframe','exact-preview'])for(const type of ['keydown','pointerdown'])test(`plan regions forget reloaded ${mode} frames on ${type}`,()=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window'),navigatorBefore=Object.getOwnPropertyDescriptor(globalThis,'navigator');
   const handlers=new Map<string,Function>(),loads=new Set<Function>(),sent:any[]=[],copied:string[]=[];
   const target={localName:'img',closest:(selector:string)=>selector==='[data-testid="canvas-stage"]'?target:null};
-  const frame={localName:'iframe',isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
+  const shadow=mode==='exact-preview';
+  const host={matches:(selector:string)=>selector==='exact-preview[data-exact-preview]',closest:target.closest,shadowRoot:{querySelector:():unknown=>frame}};
+  const frame={localName:'iframe',getRootNode:()=>shadow?{host}:{},isConnected:true,src:'http://localhost/?__ed_events=project-v2&__ed_canvas=1',
     contentWindow:{postMessage:(packet:any)=>sent.push(packet)},closest:target.closest,
     clientWidth:100,clientHeight:100,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:100,width:100,height:100})};
-  const root={dataset:{},contains:(node:any)=>node===target,querySelectorAll:()=>[frame],
+  const root={dataset:{},contains:(node:any)=>node===target,querySelectorAll:()=>[shadow?host:frame],
     querySelector:(selector:string)=>selector==='[aria-label="Design canvas"]'?{closest:()=>null}:null,
     addEventListener:(name:string,handler:Function,capture:boolean)=>{expect(name).toBe('load');expect(capture).toBe(true);loads.add(handler);},
     removeEventListener:(name:string,handler:Function,capture:boolean)=>{expect(name).toBe('load');expect(capture).toBe(true);expect(loads.delete(handler)).toBe(true);}};
@@ -74,7 +76,7 @@ for(const type of ['keydown','pointerdown'])test(`plan regions forget reloaded f
     for(const load of loads)load({target});
     expect(dispatch('keydown')).toEqual({prevented:true,stopped:true});
     sent.length=0;
-    for(const load of loads)load({target:frame});
+    for(const load of loads)load({target:shadow?host:frame});
     expect(dispatch(type)).toEqual({prevented:false,stopped:false});
     if(type==='keydown')expect(dispatch('keydown',{key:'a',code:'KeyA',altKey:true})).toEqual({prevented:false,stopped:false});
     expect(sent).toEqual([]);expect(copied).toEqual([]);

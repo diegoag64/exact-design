@@ -33,10 +33,14 @@ export function showStudioOutlines(shown){
 const beforeScript=`<script>{const send=window.fetch;window.fetch=(input,init)=>new URL(input?.url??input,location.href).pathname.startsWith('/__dev/')?new Promise(()=>{}):send(input,init);window.EventSource=class extends EventTarget{readyState=0;close(){}};}</script><script type="module">import {fullPage} from '/__exact_design/full-page-client.js';fullPage(async()=>true);</script>`;
 const bridges=new Map<string,ElementBridge>();
 export function stopElementBridges(){for(const bridge of bridges.values())bridge.server.stop(true);bridges.clear();}
-export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){const port=20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;bridge=new ElementBridge(origin,port);bridges.set(origin,bridge);
+export function bridgePort(origin:string){
+  return 20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;
+}
+export function bridgeFor(origin:string){let bridge=bridges.get(origin);if(!bridge){bridge=new ElementBridge(origin,bridgePort(origin));bridges.set(origin,bridge);
   // A frame can ask for a state before Studio rediscovers the project, as after a helper restart.
   bridge.stateLoader=async()=>(await import('./app-states')).previewStatesFor(origin).then(found=>found.states);}return bridge;}
 export class ElementBridge {
+  previewEditor?:string;
   frames=new Map<string,ElementFrame>();seq=0;
   private hoverTime=0;
   private activeHover:{owner:string;frame:string;page?:string;plan:string;route:string;site:number;instance:string}|null=null;
@@ -315,7 +319,7 @@ export class ElementBridge {
         // at its edges.
         // Observe only the public build ID in Exact's registration. The captured
         // fetch otherwise receives exactly the original request and arguments.
-        const inject=(state?stateScript(state,html):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script>${before?beforeScript:'<script type="module" src="/__exact_design/client.js"></script>'}`;
+        const inject=(state?stateScript(state,html,this.previewEditor):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script src="/__exact_design/shared-state-client.js"></script><script>{const original=window.fetch.bind(window);window.fetch=function(input,init){if(input==='/__dev/report'&&typeof init?.body==='string'){try{const report=JSON.parse(init.body);if(report.kind==='register'&&typeof report.id==='string')window.__exactDesignBuild=report.id;}catch{}}return original(input,init);};let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script>${before?beforeScript:'<script type="module" src="/__exact_design/client.js"></script>'}`;
         html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,head=>head+inject):inject+html;
         return new Response(html,{status:response.status,headers:out});
       }

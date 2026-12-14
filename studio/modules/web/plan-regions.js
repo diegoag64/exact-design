@@ -1,15 +1,15 @@
 // Regions measure everything inside a rectangle dragged with Shift. The preview owns the
 // region and draws it; this module relays input for frames that do not take the pointer
 // (outside app editing), Alt+A and Escape while the studio has focus, and Copy clicks.
-import {CANVAS_STAGE,CANVAS_FRAME,canvasAvailable,canvasFrame} from './canvas-navigation.js';
-const FRAMES=CANVAS_FRAME+' iframe';
+import {CANVAS_STAGE,CANVAS_FRAME,canvasAvailable,canvasFrame,previewFrame,previewFrames,previewHost} from './canvas-navigation.js';
+
 
 export function installPlanRegions(root){
   const states=new Map(); // iframe → {region, copy, text}, as each preview reports it
   const prune=()=>{for(const f of states.keys())if(!f.isConnected)states.delete(f);};
   let drag=null,pointer=null,lastFrame=null;
-  const loaded=e=>{const frame=e.target;if(frame?.localName!=='iframe')return;states.delete(frame);if(lastFrame===frame)lastFrame=null;};
-  const frames=()=>[...root.querySelectorAll(FRAMES)];
+  const loaded=e=>{const frame=previewFrame(e.target);if(!frame)return;states.delete(frame);if(lastFrame===frame)lastFrame=null;};
+  const frames=()=>previewFrames(root,CANVAS_FRAME+' ');
   const local=(frame,x,y)=>{
     const r=frame.getBoundingClientRect();if(!frame.clientWidth||!frame.clientHeight)return null;
     return {x:(x-r.left)*frame.clientWidth/r.width,y:(y-r.top)*frame.clientHeight/r.height,inside:x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom};
@@ -60,7 +60,7 @@ export function installPlanRegions(root){
     send(drag.frame,'up',local(drag.frame,e.clientX,e.clientY));drag=null;
   };
   // Alt+A measures the frame under the pointer, else the one being edited, else the last one used.
-  const editingFrame=()=>frames().find(f=>f.closest('[data-testid^="frame-"]')?.style.pointerEvents==='auto')??null;
+  const editingFrame=()=>frames().find(f=>previewHost(f).closest('[data-testid^="frame-"]')?.style.pointerEvents==='auto')??null;
   const key=e=>{
     prune();
     if(e.key==='Shift')crosshair(e.type==='keydown'&&!hand()&&canvasAvailable(root));

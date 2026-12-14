@@ -129,6 +129,30 @@ test('the state script seeds a private store, arms the fixtures and settles the 
   expect(asked.length).toBe(4);
 });
 
+test('built-in previews signal readiness only on the editor port, regardless of load order',()=>{
+  const origin='http://127.0.0.1:5273';
+  const script=stateScript(previewState(signedIn),'',origin).replace(/^<script[^>]*>|<\/script>$/g,'');
+  for(const early of [true,false]){
+    const parent={},messages:string[]=[];
+    let show!:Function,connect!:Function;
+    const root={parent,document:{readyState:'loading',createElement:()=>({setAttribute(){},remove(){}}),documentElement:{append(){}}},
+      addEventListener:(type:string,fn:Function)=>{if(type==='message')connect=fn;},
+      setTimeout:(fn:Function,ms:number)=>{if(ms===4000)show=fn;},clearTimeout(){}};
+    runInNewContext(script,Object.assign(root,{window:root}));
+    const packet={source:parent,origin,data:'exact-preview-connect',ports:[{postMessage:(value:string)=>messages.push(value)}]};
+    if(early)show();
+    connect({...packet,source:{}});
+    connect({...packet,origin:'http://127.0.0.1:9999'});
+    connect({...packet,data:'other'});
+    connect({...packet,ports:[]});
+    expect(messages).toEqual([]);
+    connect(packet);
+    if(!early){expect(messages).toEqual([]);show();}
+    show();
+    expect(messages).toEqual(['exact-design:preview-shown']);
+  }
+});
+
 test('a state frame leaves the shared preview state, so its own fixtures answer its data',()=>{
   const client=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
   const install=(flag:boolean)=>{

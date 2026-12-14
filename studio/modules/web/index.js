@@ -1,6 +1,6 @@
 // Browser-owned DOM work belongs in an Exact hatch, outside data sources.
 // The data runtime survives changes to the visible canvas and Preview frames.
-import {CANVAS_STAGE,CANVAS_FRAME as FRAME,installCanvasNavigation,canvasFrame} from './canvas-navigation.js';
+import {CANVAS_STAGE,CANVAS_FRAME as FRAME,installCanvasNavigation,canvasFrame,previewFrame,previewFrames,previewHost} from './canvas-navigation.js';
 import {installMenus} from './menus.js';
 import {installTooltips} from './tooltips.js';
 import {installNumberFields} from './number-fields.js';
@@ -84,13 +84,18 @@ class PreviewEngines {
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
     // A frame the size filter parks holds its looping animations, and continues them when it is shown again.
     this.zoom=new MutationObserver(records=>{
-      for(const record of records)if(record.attributeName==='data-parked'){const frame=record.target.querySelector?.('iframe');if(frame)this.detail(frame);}
+      for(const record of records)if(record.attributeName==='data-parked'){const frame=previewFrames(record.target)[0];if(frame)this.detail(frame);}
       this.zoomChanged();
     });
     this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-parked','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
 
     // A preview that loads or reloads starts at the current level, without waiting for its turn.
-    this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`)){this.regions.delete(e.target);this.tiers.set(e.target,this.lowDetail);this.detail(e.target);}};
+    this.loaded=e=>{
+      const frame=previewFrame(e.target);
+      if(!frame)return;
+      if(frame!==e.target)this.update();
+      if(e.target.closest(FRAME)){this.regions.delete(frame);this.tiers.set(frame,this.lowDetail);this.detail(frame);}
+    };
     // Each preview reports its region, drawn from the studio's relay or from its own pointer while editing.
     this.region=e=>{
       if(e.data?.kind!=='exact-design:canvas'||e.data.op!=='region')return;
@@ -103,7 +108,7 @@ class PreviewEngines {
     addEventListener('message',this.region);
     // Alt-hover distances: keys reach the studio, not the previews, while the studio has focus.
     // Option held for 0.1 steps in a field is not a measuring gesture; a release always clears.
-    this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
+    this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of previewFrames(this.root,FRAME+' '))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
     for(const type of ['keydown','keyup','blur'])addEventListener(type,this.alt,true);
     root.addEventListener('load',this.loaded,true);
     this.update();this.zoomChanged();
@@ -111,7 +116,7 @@ class PreviewEngines {
   update(){
     if(typeof SharedWorker!=='function')return;
     const origins=new Set();
-    for(const frame of this.root.querySelectorAll('iframe')){
+    for(const frame of previewFrames(this.root)){
       let url;try{url=new URL(frame.src);}catch{continue;}
       if(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)&&url.searchParams.get('__ed_events')==='project-v2')origins.add(url.origin);
     }
@@ -130,7 +135,7 @@ class PreviewEngines {
     const moving=!!this.holdTimer;
     this.lowDetail=detailTier(this.lowDetail,zoom,moving);
     const settled=settleZoom(this.peak,zoom,moving);this.peak=settled.peak;
-    if(settled.settle)for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:SETTLE},'*');
+    if(settled.settle)for(const frame of previewFrames(this.root,FRAME+' '))frame.contentWindow?.postMessage({kind:SETTLE},'*');
     // Preview effects: hidden blur drops backdrop filters at every zoom, hidden animations hold still.
     const still=this.root.dataset.previewAnimations==='off',flat=this.root.dataset.previewBlur==='off';
     // Plan view and regions keep their lines and labels at screen size, so previews also get the zoom.
@@ -143,7 +148,7 @@ class PreviewEngines {
     // A setting reaches every preview at once. So does the zoom, where every preview draws with it or it rests.
     if(Object.keys(next).some(key=>next[key]!==this.sent[key])||(scale!==this.sent.zoom&&zoomAudience(plan,moving)==='all')){
       this.sent={...next,zoom:scale};this.stepped=scale;
-      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))this.detail(frame);
+      for(const frame of previewFrames(this.root,FRAME+' '))this.detail(frame);
     }else if(scale!==this.stepped){
       // Other style changes arrive between zoom steps; a step is relayed once.
       this.stepped=scale;
@@ -158,7 +163,7 @@ class PreviewEngines {
     const step=()=>{
       this.spreading=0;if(this.holdTimer)return;
       let switched=false;
-      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`)){
+      for(const frame of previewFrames(this.root,FRAME+' ')){
         // A preview that has heard nothing shows full detail.
         if((this.tiers.get(frame)??false)===this.lowDetail)continue;
         if(switched){this.spreading=requestAnimationFrame(step);return;}
@@ -182,7 +187,7 @@ class PreviewEngines {
   }
   detail(frame,zoom=this.sent.zoom){
     if(!this.tiers.has(frame))this.tiers.set(frame,this.lowDetail);
-    const low=this.tiers.get(frame),{flat,...sent}=this.sent,parked=frame.closest?.('[data-parked]')?.dataset.parked==='on';
+    const low=this.tiers.get(frame),{flat,...sent}=this.sent,parked=previewHost(frame).closest('[data-parked]')?.dataset.parked==='on';
     // Low detail drops backdrop filters and parks looping animations; hidden blur drops the filters at every zoom.
     // A frame the size filter parks is not drawn, so its looping animations wait too.
     frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low||parked},'*');

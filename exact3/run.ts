@@ -1,3 +1,5 @@
+import { stagePreviews } from './builtin-previews';
+import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +20,12 @@ if (
   throw Error('Run bun run setup:exact3 before starting Exact3.');
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
+const testing = process.argv.includes('--test');
+if (testing) process.env.EXACT_DESIGN_TEST = '1';
+const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
+const helper = port + 2;
+const paired = process.argv.includes('--builtin-previews');
+const project = 'http://127.0.0.1:' + (port + 1);
 const buildOnly = process.argv.includes('--build');
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
@@ -34,10 +42,8 @@ if (buildOnly || process.argv.includes('--publish-ember')) {
 if (process.argv.includes('--check-web')) {
   let failed = false;
   for (const name of ['studio', 'ember']) {
-    const check = Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], {
-      cwd: resolve(import.meta.dir, name),
-      stderr: 'inherit',
-    });
+    const check = await withSource(name, cwd =>
+      Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], { cwd, stderr: 'inherit' }));
     failed ||= !check.success;
     console.log(`${name} web publication: ${check.success ? 'ok' : 'failed'}`);
     const report = JSON.parse(check.stdout.toString());
@@ -55,10 +61,6 @@ if (process.argv.includes('--check-web')) {
   }
   process.exit(failed ? 1 : 0);
 }
-const testing = process.argv.includes('--test');
-if (testing) process.env.EXACT_DESIGN_TEST = '1';
-const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
-const helper = port + 2;
 const snapshots = new Map<string, Site>();
 const publishStudio = process.argv.includes('--publish-studio') || buildOnly;
 const contractFiles = (dir: string) =>
@@ -104,8 +106,22 @@ async function compile(name: string, dir: string, stage = false) {
   app.version = createHash('sha256').update(JSON.stringify(after)).digest('hex');
   return { app, map, ir, after };
 }
-async function build(name: string) {
+async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>, pairedProject = project): Promise<T> {
   const dir = resolve(import.meta.dir, name);
+  if (!paired || name !== 'studio') return run(dir);
+  const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
+  try {
+    return await run(await stagePreviews(dir, temp, pairedProject));
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+function build(name: string, pairedProject = project) {
+  return withSource(name, dir => publish(name, dir), pairedProject);
+}
+
+async function publish(name: string, dir: string) {
   const { app, map, ir, after } = await compile(name, dir);
   async function bundleData() {
     const bundle = await Bun.build({
@@ -142,7 +158,7 @@ async function build(name: string) {
       await copyFile(resolve(target, 'reader.wasm'), resolve(site, 'studio-reader.wasm'));
       if (publishStudio) {
         console.log('Published Studio at ' + site);
-        process.exit(0);
+        return;
       }
       const files = new Map<string, Blob>();
       for await (const path of new Bun.Glob('**/*').scan({ cwd: site, onlyFiles: true })) {
@@ -243,17 +259,29 @@ async function build(name: string) {
     } });
   };
 }
-if (publishStudio) await build('studio');
-const [studio, ember] = await Promise.all(['studio', 'ember'].map(build));
+if (publishStudio) { await build('studio'); process.exit(0); }
+const [studio, ember] = await Promise.all([build('studio'), build('ember')]);
 if (!buildOnly) {
+  if (paired) {
+    bridgeFor(project).previewEditor = 'http://127.0.0.1:' + port;
+    console.log('Built-in previews are restricted to ' + project + '. Restart without --builtin-previews for other projects.');
+  }
+  if (!studio || !ember) throw Error('Missing development site');
   const service = startDiscoveryServer(helper, port);
   const servers = [service];
+  let fixtureStudio: typeof studio;
   for (const [index, initial] of [studio, ember].entries()) {
     const name = index ? 'ember' : 'studio';
     let current = initial,
       queue = Promise.resolve(),
       timer;
-    servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: (req) => current(req) }));
+    servers.push(Bun.serve({
+      hostname: '127.0.0.1', port: port + index,
+      fetch(req) {
+        if (!index && fixtureStudio && req.headers.has('x-design-test-fixture')) return fixtureStudio(req);
+        return current(req);
+      },
+    }));
     if (testing) continue;
     watch(resolve(import.meta.dir, name), (_, file) => {
       if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
@@ -261,7 +289,8 @@ if (!buildOnly) {
       timer = setTimeout(() => {
         queue = queue
           .then(async () => {
-            current = await build(name);
+            const next = await build(name);
+            if (next) current = next;
           })
           .catch(console.error);
       }, 150);
@@ -270,6 +299,13 @@ if (!buildOnly) {
   if (testing) {
     const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
     const fixture = (await import('../tools/discovery-fixture')).startDiscoveryFixture(0);
+    // Discovery scenarios use a different app. Publish their own single-origin
+    // document so both sets of tests run under the real SDK frame policy.
+    if (paired) {
+      const origin = 'http://127.0.0.1:' + fixture.port;
+      bridgeFor(origin).previewEditor = 'http://127.0.0.1:' + port;
+      fixtureStudio = await build('studio', origin);
+    }
     const manual = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -281,7 +317,7 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0' }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
     charts.release();

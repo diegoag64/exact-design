@@ -8,7 +8,7 @@ import { publishedCanvas, sharedControls, studioSettings } from './tests/publish
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
-import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
+import { checkTarget, fixturePublication, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 import { emberInput, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
@@ -89,6 +89,7 @@ async function run(origin, body) {
         continue;
       }
       if (!started) {
+        if (origin === studio) await fixturePublication(page, studio);
         await page.goto(origin + JSON.parse(config('at') || '"/"'));
         started = true;
         await settle();
@@ -171,7 +172,17 @@ async function connection() {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const get = (id) => page.getByTestId(id);
+  const builtin = process.env.BUILTIN_PREVIEWS === '1';
   try {
+    if (builtin) {
+      await page.addInitScript(editor => {
+        if (window === parent) return;
+        addEventListener('message', e => {
+          if (e.source === parent && e.origin === editor && e.data === 'exact-preview-connect')
+            window.testPreviewPort = e.ports[0];
+        });
+      }, studio);
+    }
     await page.goto(
       studio + '/?connect=' + ember + '&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal',
     );
@@ -186,15 +197,23 @@ async function connection() {
     await sample.contentFrame().getByTestId('water-count').first().waitFor();
     await get('onboarding-loading').waitFor({ state: 'detached' });
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
+    if (builtin) {
+      const guest = await (await sample.elementHandle()).contentFrame();
+      await guest.waitForFunction(() => !!window.testPreviewPort);
+      await get('onboarding-frame').evaluate(host => {
+        host.addEventListener('message', event => { window.testPreviewReply = event.data; }, { once: true });
+      });
+      await guest.evaluate(() => window.testPreviewPort.postMessage('exact-design:preview-shown'));
+      await page.waitForFunction(() => window.testPreviewReply === 'exact-design:preview-shown');
+    }
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll('iframe')].filter(
-          (f) => new URL(f.src).pathname === '/' && f.src.includes('__ed_frame='),
-        ).length >= 2,
-    );
-    const today = await page.locator('iframe[src*="/?__ed_frame="]').elementHandles();
+    const views = page.locator('iframe[src*="/?__ed_frame="]');
+    await views.nth(1).waitFor({ state: 'attached' });
+    const today = await views.elementHandles();
+    if (builtin) {
+      assert.ok(await today[0].evaluate(el => el.getRootNode().host?.matches('exact-preview[data-exact-preview]')));
+    }
     const frames = await Promise.all(today.map((el) => el.contentFrame()));
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
     if (await page.evaluate(() => typeof SharedWorker === 'function')) {
