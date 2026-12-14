@@ -345,9 +345,16 @@ async function projectTabs() {
     await Promise.all([a.reload(), b.reload()]);
     await check(a, 'Ember', '512');
     await check(b, 'Library', '640');
+    const previousMarks = await a.locator('studio-marks').elementHandle();
+    assert.ok(await previousMarks.evaluate((node) => !!node.querySelector('canvas')));
     await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
     await a.getByRole('menuitemradio', { name: /^Library/ }).click();
     await check(a, 'Library', '640');
+    // A project switch retires the entire keyed editor without a pagehide.
+    assert.equal(await previousMarks.evaluate((node) => node.isConnected), false);
+    assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
+      'The retired editor must release its drawing surface');
+    await a.locator('studio-marks canvas').waitFor();
   } finally {
     await context.close();
   }

@@ -6,7 +6,15 @@ import { mountMarks } from '/studio-data.js';
 import { implementation as clipboardSession } from '/exact-pkg/clipboard/clipboard.mjs';
 
 const app = await (await fetch('/contract.json')).json();
-const surfaces = new WeakMap();
+const surfaces = new Map();
+
+function releaseSurfaces(all = false) {
+  for (const [node, surface] of surfaces) {
+    if (!all && node.isConnected) continue;
+    surface.destroy();
+    surfaces.delete(node);
+  }
+}
 
 // Exercise the same JSON boundary as the publisher in the comparison host.
 async function answer(name, args, signal) {
@@ -25,11 +33,7 @@ async function answer(name, args, signal) {
 
 const views = {
   'studio-marks'(node, props) {
-    if (!surfaces.has(node)) {
-      const surface = mountMarks(node);
-      surfaces.set(node, surface);
-      addEventListener('pagehide', (event) => { if (!event.persisted) surface.destroy(); });
-    }
+    if (!surfaces.has(node)) surfaces.set(node, mountMarks(node));
     surfaces.get(node).update(props);
   },
   'studio-reply'(node, props) {
@@ -46,5 +50,15 @@ const clipboard = clipboardSession({
   grants: STUDIO_GRANTS,
   foreground: () => document.visibilityState !== 'hidden',
 });
-addEventListener('pagehide', (event) => { if (!event.persisted) clipboard.destroy(); });
-session(app, 'Studio', answer, presenter(app, views), { clipboard });
+addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  releaseSurfaces(true);
+  clipboard.destroy();
+});
+const present = presenter(app, views);
+session(app, 'Studio', answer, (frame) => {
+  present(frame);
+  // A project switch replaces the keyed editor. Wait until the presenter
+  // finishes moving retained nodes before disposing disconnected ones.
+  releaseSurfaces();
+}, { clipboard });
