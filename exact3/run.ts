@@ -4,12 +4,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { validatePresenter } from './session.js';
-import { matchesRevision, revision, sdk } from './sdk.mjs';
+import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { builds, digests } from '../tools/exact3-inspection';
 import { readdirSync, existsSync, watch } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
 const root = resolve(import.meta.dir, '..');
-const target = resolve(root, '.exact/exact3-target');
 const bin = resolve(target, 'debug');
 const built = await Bun.file(resolve(target, 'revision')).text().catch(() => '');
 if (
@@ -22,7 +21,7 @@ process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 if (process.argv.includes('--publish-ember')) {
   const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
   const result = Bun.spawnSync(
-    [resolve(bin, 'exact'), '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
+    [cli, '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
     { stdout: 'inherit', stderr: 'inherit' },
   );
   if (result.success) console.log('Published Ember at ' + site);
@@ -32,7 +31,7 @@ if (process.argv.includes('--publish-ember')) {
 if (process.argv.includes('--check-web')) {
   let failed = false;
   for (const name of ['studio', 'ember']) {
-    const check = Bun.spawnSync([resolve(bin, 'exact'), 'check', 'web', 'app.contract', '--json'], {
+    const check = Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], {
       cwd: resolve(import.meta.dir, name),
       stderr: 'inherit',
     });
@@ -91,9 +90,19 @@ async function compile(name: string, dir: string, stage = false) {
   app.digest = map.digest;
   app.testing = testing;
   app.sites = {};
+  app.sharedSites = {};
+  const rootComponent = name === 'ember' ? 'App' : 'Studio';
   const address = ({ file, line, col }: { file: string; line: number; col: number }) =>
     [basename(file), line, col].join(':');
   map.nodes.forEach((node: any, i: number) => {
+    // Compiled-once bodies have a declaration but no caller chain. A nested
+    // inline expansion can leave multiple sites at one address (exact3#1235).
+    // Never choose an arbitrary edit target in that case.
+    if (!node.chain.length && node.component !== rootComponent) {
+      const key = address(node);
+      app.sharedSites[key] = Object.hasOwn(app.sharedSites, key) ? null : i;
+      return;
+    }
     const key = [node, ...node.chain].map(address).join('/');
     app.sites[key] ??= i;
   });
@@ -185,7 +194,7 @@ async function build(name: string) {
   const origin = 'http://127.0.0.1:' + (name === 'studio' ? port : port + 1);
   const bundle = await bundleJS();
   const files = testing && name === 'studio'
-    ? await (await import('./tests/studio-site')).studioSite(dir, bin + '/exact')
+    ? await (await import('./tests/studio-site')).studioSite(dir, cli)
     : new Map<string, Blob>();
   if (name === 'studio') {
     files.set('/studio-reader.wasm', Bun.file(resolve(target, 'reader.wasm')));
@@ -251,7 +260,6 @@ async function build(name: string) {
   };
 }
 const [studio, ember] = await Promise.all(['studio', 'ember'].map(build));
-if (testing) await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
 if (!buildOnly) {
   const service = startDiscoveryServer(helper, port);
   const servers = [service];
@@ -275,6 +283,7 @@ if (!buildOnly) {
     });
   }
   if (testing) {
+    const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
     const fixture = (await import('../tools/discovery-fixture')).startDiscoveryFixture(0);
     const manual = Bun.serve({
       hostname: '127.0.0.1',
@@ -287,9 +296,10 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
+    charts.release();
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);
   }

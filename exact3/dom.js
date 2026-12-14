@@ -367,8 +367,15 @@ export function presenter(app, draw, hatch, views = {}) {
             el = vector ? document.createElementNS(svg, tag) : document.createElement(tag);
             objects.set(el, { props: {} });
             el.dataset.kind = a;
-            const site = app.sites[component.file + ':' + e + ':' + f + chain];
+            const address = component.file + ':' + e + ':' + f;
+            const site = app.sites[address + chain];
             if (site !== undefined) el.dataset.site = site;
+            else if (chain && app.sharedSites[address] != null) {
+              el.dataset.site = app.sharedSites[address];
+              // Reused bodies share the source site and may repeat the same
+              // row keys. Keep their caller path in the instance identity.
+              objects.get(el).caller = chain;
+            }
             if (props.hatch) mounted.push(el);
           }
           if (props.navigationPresentation && props.navigationKey === topKey) top = el;
@@ -413,7 +420,10 @@ export function presenter(app, draw, hatch, views = {}) {
     window.exact = {
       designHost: true,
       plan: app.digest,
-      instanceOf: (el) => objects.get(el)?.keys ?? [],
+      instanceOf: (el) => {
+        const record = objects.get(el);
+        return record?.caller ? [record.caller, ...record.keys] : record?.keys ?? [];
+      },
       agentSettled: async () => idle(),
     };
     if (app.testing)

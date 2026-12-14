@@ -30,11 +30,18 @@ async function feedback(packet){
   }
   try{return (await fetch('/__exact_design/feedback',{method:'POST',headers:{'content-type':'application/json'},keepalive:packet.kind==='hover',body:JSON.stringify({...packet,frame,page})})).ok;}catch{return false;}
 }
-window.__exactDesignPick=(x,y)=>{
+window.__exactDesignPick=async(x,y)=>{
   if(!document.getElementById('exact-inspect'))return;
-  ready();
   const root=document.getElementById('exact-root');
   const el=document.elementsFromPoint(x,y).find(el=>root?.contains(el))?.closest('[data-site]');
+  if(!el)return;
+  if(globalThis.exact?.designHost){
+    // The Exact3 gate can open before the helper has the inspecting tree.
+    // Keep the hit element, then look up its path in the acknowledged tree.
+    if(ticking)await ticking;
+    if(!helperInspecting||held!==tree||stale)await tick();
+    if(!helperInspecting||held!==tree||!el.isConnected||!document.getElementById('exact-inspect'))return;
+  }else ready();
   const id=[...nodes].find(([,node])=>node===el)?.[0];
   unsettle();
   if(id)void feedback({kind:'pick',id,plan:globalThis.exact?.plan||''});
@@ -103,7 +110,7 @@ function presentElement(el,css){
 // sends the tree only when the helper does not hold its revision. An unchanged page sends a small report
 // every HEARTBEAT ticks (1.2s), for liveness. With 30 previews, resending every tree every 400ms uploaded 3.3 MB/s.
 const RESCAN=5,IDLE=10,SETTLE=4,HEARTBEAT=3;
-let stale=true,quiet=0,settling=0,read=false,inspected=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
+let stale=true,quiet=0,settling=0,read=false,inspected=false,helperInspecting=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
 // Exact's inspector loads its instance table on the first selection, which changes each row's identity
 // without changing the page, and the helper waits 1.5s for a tree that matches a selection. So a pick, a
 // selection and the start of inspection are each followed by SETTLE reports that read the tree again.
@@ -223,7 +230,7 @@ async function reportFrame(){
       held=result.tree??-1;
       // A helper that restarted, or expired this frame, asks for the tree again.
       if(held!==tree)continue;
-      sent=report;unsent=0;helperPlan=state.plan;
+      sent=report;unsent=0;helperPlan=state.plan;helperInspecting=state.inspecting;
       if(hoverPending)void sendHover();
       if(!pushed)for(const task of result.commands||[])await deliver(task);
       return;

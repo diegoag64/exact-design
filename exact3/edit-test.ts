@@ -72,6 +72,11 @@ export async function checkEditing(build: Build) {
     assert.match(theme['app.forma'], /AccentColor = #123456/);
     assert.doesNotMatch(await readFile(resolve(dir, 'app.forma'), 'utf8'), /#123456/);
     console.log('PASS Exact3 Apply, stale digest, invalid source and theme proposal');
+    // Put two copies of the same keyed chart on screen in a private comparison
+    // build. The real Activity layout keeps a single chart across resizes.
+    const twice = before.replace(/^ +Hourly\(.*\)$/m, '$&\n$&');
+    assert.notEqual(twice, before, 'Missing Hourly call');
+    return await build.hold([{ file: 'app.contract', before, after: twice }]);
   } finally {
     builds.delete(key);
     await rm(dir, { recursive: true, force: true });

@@ -1,9 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cache, matchesRevision, revision, sdk } from './sdk.mjs';
+import { cache, matchesRevision, revision, sdk, target } from './sdk.mjs';
 
 const root = resolve(import.meta.dir, '..');
-const target = resolve(root, '.exact/exact3-target');
 mkdirSync(target, { recursive: true });
 
 function run(cmd: string[], cwd = root, capture = false) {

@@ -633,6 +633,21 @@ test('previews read their layer tree only after the page changes and send it onl
   forget=true;await ticks(3);expect(posts.length).toBe(count+4);
   expect(posts.at(-2).nodes).toBeUndefined();expect(posts.at(-1)).toMatchObject({tree:3});expect(posts.at(-1).nodes[0].label).toBe('Done');
   await ticks(2);expect(posts.length).toBe(count+4);
+  // Exact3's gate can open between reports, with the plan unchanged. Hold
+  // the acknowledgement to prove the first pick waits for the new tree.
+  context.exact.designHost=true;inspecting=true;element.dataset.site='9';
+  const fetch=context.fetch,ack=Promise.withResolvers<void>();
+  context.fetch=async(url:string,init:any)=>{
+    const response=await fetch(url,init);
+    if(url==='/__exact_design/tree')await ack.promise;
+    return response;
+  };
+  const pick=context.window.__exactDesignPick(10,10);
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(posts.at(-1)).toMatchObject({inspecting:true,nodes:[{site:9}]});
+  expect(picks).toHaveLength(1);
+  ack.resolve();await pick;
+  expect(picks).toHaveLength(2);
 });
 
 test('feedback for the app plan waits for a report that carries it',async()=>{

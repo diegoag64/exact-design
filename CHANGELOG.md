@@ -45,6 +45,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Exact3 Ember uses the SDK’s icon helpers. Activity charts stay editable and keyboard focus stays in place on resize. Rerun `bun run setup:exact3` and restart the launcher after updating. Each SDK revision now builds in its own directory.
 - Standalone Exact3 Ember now dims the page behind Add Food and Log Workout. Rerun `bun run setup:exact3` after upgrading. Setup can fetch the pinned SDK without switching your sibling Exact3 checkout.
 - [Exact3 Studio](docs/development.md#studio-data-on-exact3) now uses declared sources for project data, edits and live previews. Existing workspaces reopen on the same origin. Rerun `bun run setup:exact3` and restart the launcher. The web studio needs service workers and local storage enabled.
 - [Exact3 Ember](docs/development.md#ember-data-and-publication) saves journals in IndexedDB across web builds on the same origin. It imports earlier preview and published journals, lets you choose between different copies, and keeps simultaneous edits from overwriting each other. Rerun `bun run setup:exact3` to install the TypeScript driver.
@@ -67,6 +68,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Studio can select individual rows in reused preview components, even when two copies use the same row keys. The first click after entering Edit mode waits for the preview's layer tree.
 - Exact3 Ember keeps replacement meals safe from stale deletes in other tabs. The import screen highlights differences between similar journals, and save errors stay on the screen where the change started.
 - In the Exact3 preview, sheets prevent edits to the screen behind them. Ember returns to the tab that opened a sheet, keeps dismissed sheets out of Back navigation and separates the Reset and Cancel controls.
 - Exact3 Studio restores workspaces after a hard reload and keeps context menus on screen. Source edits can use `split()`, and the editor reports unsupported preview calls before saving.
