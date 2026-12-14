@@ -9,8 +9,38 @@ import { createHash } from 'node:crypto';
 
 type Address = { file: string; line: number; col: number };
 type Binding = { at?: Address; attr?: string; row: string; origin: string; state?: string };
-type Node = Address & { component: string; bindings: Binding[] };
-type MapData = { nodes: Node[]; digest: string };
+type Node = Address & { component: string; chain?: Address[]; bindings: Binding[] };
+type MapData = { nodes: Node[]; digest: string; component_uses?: Address[] };
+
+// The publisher emits compact keys for simple components and JSON frames
+// for scoped rows. Only the last component frame names the immediate use.
+function mountedUse(key: unknown) {
+  if (typeof key !== 'string') return;
+  const match = /^(?:n\d+|m\d+-\d+)(.*)$/s.exec(key);
+  if (!match) return;
+  const path = match[1];
+  if (!path.startsWith('[')) {
+    const compact = /:u(\d+)$/.exec(path);
+    return compact ? Number(compact[1]) : undefined;
+  }
+  try {
+    const frames = JSON.parse(path);
+    if (!Array.isArray(frames)) return;
+    const use = frames.findLast(frame => Array.isArray(frame) && frame[0] === 'u');
+    if (Number.isSafeInteger(use?.[1])) return use[1] as number;
+  } catch {
+    // An unknown key format leaves the declaration available without a caller.
+  }
+}
+
+// Inline calls are listed nearest first. Preview keys can only select a
+// display hint from the compiler map, never a writable binding.
+function caller(map: MapData, source: Node, instance: unknown[]) {
+  const use = mountedUse(instance.at(-1));
+  const at = source.chain?.[0] ?? (use === undefined ? undefined : map.component_uses?.[use]);
+  return at ? `${at.file}:${at.line}:${at.col}` : '';
+}
+
 export type Build = {
   dir: string;
   map: MapData;
@@ -77,6 +107,7 @@ export class LocalInspection {
           build: picked.build,
           site: node.site,
           instance: node.instance,
+          caller: caller(map, source, node.instance),
           source,
           rows,
         });

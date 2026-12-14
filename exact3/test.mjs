@@ -302,6 +302,13 @@ async function chartSelection() {
     const line = Number(source.split(':')[1]);
     const declaration = lines.slice(line - 1, line + 1).join('\n');
     assert.match(declaration, /^\s*column flex=1\s+height=pct\(v, top\)/, 'Expected the hourly bar source');
+    const location = (call) => {
+      const i = lines.findIndex(line => line.trimStart().startsWith(call));
+      assert.ok(i >= 0, call);
+      return `app.contract:${i + 1}:${lines[i].indexOf(call) + 1}`;
+    };
+    const hint = page.getByTestId('design-source').locator('..');
+    assert.equal(await hint.getAttribute('data-tip'), `Hourly · ${source} · Called at ${location('Hourly(')}`);
 
     // Pick the card's padding, then exercise the real draft channel. Apply
     // runs separately on a private copy so this test never edits the demo.
@@ -322,6 +329,16 @@ async function chartSelection() {
     await page.locator('[data-testid="apply-design"]:enabled').waitFor();
     await page.getByTestId('discard-design').click();
     await waitGap('16px');
+    // The heading comes from Head, even when its caller is another component.
+    await chart.getByRole('heading').evaluate((heading) => {
+      const rect = heading.getBoundingClientRect();
+      window.__exactDesignPick(rect.left + 5, rect.top + rect.height / 2);
+    });
+    const head = lines.findIndex(line => line === 'component Head:');
+    const title = lines.findIndex((line, i) => i > head && line.trim() === 'text title role="heading"');
+    const expected = `Head · app.contract:${title + 1} · Called at ${location('Head(title="Today"')}`;
+    await page.waitForFunction(text =>
+      document.querySelector('[data-testid="design-source"]')?.parentElement.dataset.tip === text, expected);
   } finally {
     await page.context().close();
   }

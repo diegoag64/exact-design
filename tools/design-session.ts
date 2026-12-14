@@ -282,6 +282,7 @@ export class DesignSession {
     const spacingId=s&&!this.pendingSelection&&!this.restoring?selected:'',spacingPlan=frame?.plan??'';
     if(frame)this.bridge?.measure?.(frame.frame,spacingId);
     return {source:s?.source?`${s.source.file}:${s.source.line}`:'',component:s?.source?.component??'',version:this.version,selectionRevision:this.selectionRevision,
+      ...(s?.caller ? {caller:s.caller} : {}),
       spacingId,spacingPlan,spacingFrame:frame?.frame??'',
       spacingInputs:spacingRows(rows.filter(r=>r.editable.mode!=='replace'||this.overrides.has(bindingKey(this.binding(r)))||this.drafts.patches.has(bindingKey(this.binding(r)))).map((r,i)=>({id:String(i),property:r.editable.row,value:r.editable.text,shared:r.editable.rung==='style'||r.editable.site?.shared===true}))),
       draftCount:this.drafts.count,draftState:this.drafts.serialize(),draftError:this.draftError||(this.drafts.conflict(this.files)?'The source changed. Discard this draft before editing the new source.':''),canApply:this.drafts.count>0&&!this.drafts.conflict(this.files)&&!this.draftError,

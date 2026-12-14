@@ -78,6 +78,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Studio identifies the component that defines a selected element inside a shared template. Hover its source location to see where the component was called.
+
 - Exact3 Studio's tree and Plan options buttons and Ember's Activity link are easier to tap. Ember keeps the underlying screen visible and inactive on direct sheet links. Opening Add Food or Log Workout moves focus to its heading. Icons, tab corners and sheet shadows match the original web app more closely.
 
 - In Exact3 Ember, Tab visits each radio group once and the arrow keys move focus and selection together. Studio's preview selectors and Ember's tab dividers now match the original web controls more closely.

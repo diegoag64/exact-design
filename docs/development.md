@@ -32,7 +32,7 @@ The Exact3 migration is experimental. The [launcher](../exact3/run.ts) uses the 
 
 The [Studio scenario runner](../exact3/tests/studio-probes.mjs) publishes a temporary copy with read-only data attributes for the values asserted in the test file. The SDK evaluates those expressions. Development and release builds omit these attributes.
 
-The preview associates each rendered element with its compiler site. Keyed ancestor paths distinguish repeated instances. See [missing inline call sites](https://github.com/expo/exact3/issues/1235) and [incorrect owner names](https://github.com/expo/exact3/issues/1236).
+The preview associates each rendered element with its compiler site. Keyed ancestor paths distinguish repeated instances. The SDK now preserves [inline calls](https://github.com/expo/exact3/issues/1235) and [shared component owners](https://github.com/expo/exact3/issues/1236). The source tooltip shows the declaring component and nearest call. Inline calls come from the compiler chain. Shared bodies use the mounted component-use index and the compiler's `component_uses` table. These hints never supply an edit address. Run `CASE='connection hourly chart|connection shared charts' bun run test:exact3` to check the source maps, selection and draft preview.
 
 Run `CASE='interactions|studio data publication' bun run test:exact3` to check sheet isolation, browser history, the reset dialog, menu positioning and recovery after a forced reload.
 

@@ -49,6 +49,7 @@ export async function connect(send, signal) {
       streams.get('expo')?.controller.abort();
       streams.delete('expo');
     }
+    if (name === 'design') return { caller: '', ...result };
     if (!result?.stream) return result;
 
     // Re-reading a stream returns its latest snapshot. Only a new input
