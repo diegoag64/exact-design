@@ -114,7 +114,9 @@ The development server keeps the approved bridges in memory until restart. Each 
 
 If the app is offline when onboarding opens, start it and click **Refresh screens**. Studio retries preview registration for that workspace. A setup link without a name keeps the default “Set up project” title.
 
-Run `CASE='^(runtime discovery|runtime recovery|tabs|connection)$' bun run test:exact3 --discover-previews` to exercise onboarding, offline recovery, switching from an older tab and connected previews.
+After a restart, open the same Studio origin to resume the last workspace or use its saved `?project=` link. For a dynamic route like `/note/:id`, enter a concrete path such as `/note/7` in **Add screen**. If a trusted app has no route manifest, declare it at launch with `--discover-previews --preview-project=http://127.0.0.1:5174`, choose **Connect only**, then add its paths manually. Discovery alone requires a readable manifest.
+
+Run `EXACT3_WEBKIT=1 CASE='^(runtime discovery|runtime recovery|reconnect|manual route|tabs|connection)$' bun run test:exact3 --discover-previews` after installing Playwright WebKit. Chrome checks the Projects dialog and connected Ember. Both browsers check offline recovery, reopening saved workspaces, manual routes and switching from an older tab.
 
 [The publisher](https://github.com/expo/exact3/blob/2edbcd1e6070c62709fe42167c0e95b45ada7129/web/AUTHORING.md#preview-another-app) accepts one `web_previews.origin` for bound URLs. The [launcher](../exact3/builtin-previews.ts) stages a temporary Studio copy with Contract `iframe` elements and Ember’s bridge. For additional projects, a publication step writes the same explicit bridge list to the generated `frame-src` policy and the SDK’s `data-preview-origins` attribute on every Studio page. It rejects unexpected markup. The SDK runtime stays unchanged. Use the same `DESIGN_PORT` and flags for publication and the running helper.
 
