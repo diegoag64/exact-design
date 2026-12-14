@@ -390,6 +390,8 @@ component App:
   derive proteinPlan = planProtein(goal, weight)
   derive fatPlan = planFat(kcalPlan)
   derive carbsPlan = planCarbs(kcalPlan, proteinPlan, fatPlan)
+  derive foodTitle = `Add to ${mealTitle(meal)}`
+  derive workoutTitle = "Log workout"
   derive paneId = sheetOpen ? top(back(nav)).id : top(nav).id
   derive visitError = errorVisit == top(nav).id ? storageError : ""
   task tick mount:
@@ -620,12 +622,12 @@ component App:
                     button data-fab="true" appearance="none" press=openAdd("dinner", (e.name == "diary" ? diaryDay : today)) position="absolute" right=20 bottom=20 width=58 height=58 aria-label="Log food" testId=`fab-${e.name}`:
                       image "symbol:add"
               if e.name == "addFood" && storageReady:
-                column navigationKey=`${e.id == top(nav).id ? paneId : e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
+                column navigationKey=`${e.id == top(nav).id ? paneId : e.id}` navigationPresentation="modal" aria-label=foodTitle navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" gap=16 padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
                       icon=mealIcon(meal),
                       tint=mealTint(meal),
-                      title=`Add to ${mealTitle(meal)}`,
+                      title=foodTitle,
                       detail=(query.trim() == "" ? `${foods.length} foods · tap + to log` : `${foods.length} ${foods.length == 1 ? "match" : "matches"} for “${query.trim()}”`)
                     ):
                       button id="back" press=back class=Round background-color="card-2" color="ink" aria-label="Close" testId="add-cancel":
@@ -665,12 +667,12 @@ component App:
                       add=add
                     )
               if e.name == "logWorkout" && storageReady:
-                column navigationKey=`${e.id == top(nav).id ? paneId : e.id}` navigationPresentation="modal" navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
+                column navigationKey=`${e.id == top(nav).id ? paneId : e.id}` navigationPresentation="modal" aria-label=workoutTitle navigationScroll=`content-${e.id}` data-sheet="large" position="absolute" inset=0 background-color="page":
                   header appearance="none" display="flex" flex-direction="column" padding="20px 20px 16px" border-bottom="1px solid line" background-color="page":
                     SheetTitle(
                       icon=workIcon(kind),
                       tint=workTint(kind),
-                      title="Log workout",
+                      title=workoutTitle,
                       detail=`${workTitle(kind)} · ${minutes} min · about ${round(minutes * workRate(kind))} kcal`
                     ):
                       button id="back" press=back class=Round background-color="card-2" color="ink" aria-label="Close" testId="log-cancel":
@@ -763,16 +765,16 @@ component App:
       if sheetOpen && storageReady:
         button press=back tabindex=-1 aria-label="Dismiss sheet" id="sheet-backdrop" width="100%" height="100%" background-color="#00000033" testId="sheet-backdrop"
       row role="tablist" inert=(sheetOpen || !storageReady) display=(flow ? "none" : "flex") testId="tabs":
-        button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pick("today") testId="tab-today" flex=1:
+        button role="tab" tabindex=(nav.tab == "today" ? 0 : -1) aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pick("today") testId="tab-today" flex=1:
           image "symbol:icon.flame"
           text "Today"
-        button role="tab" aria-controls="panel-diary" aria-selected=(nav.tab == "diary") press=pick("diary") testId="tab-diary" flex=1:
+        button role="tab" tabindex=(nav.tab == "diary" ? 0 : -1) aria-controls="panel-diary" aria-selected=(nav.tab == "diary") press=pick("diary") testId="tab-diary" flex=1:
           image "symbol:icon.fork"
           text "Diary"
-        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1:
+        button role="tab" tabindex=(nav.tab == "activity" ? 0 : -1) aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1:
           image "symbol:icon.bolt"
           text "Activity"
-        button role="tab" aria-controls="panel-profile" aria-selected=(nav.tab == "profile") press=pick("profile") testId="tab-profile" flex=1:
+        button role="tab" tabindex=(nav.tab == "profile" ? 0 : -1) aria-controls="panel-profile" aria-selected=(nav.tab == "profile") press=pick("profile") testId="tab-profile" flex=1:
           image "symbol:icon.person"
           text "Profile"
 

@@ -36,6 +36,16 @@ The preview associates each rendered element with its compiler site. Keyed ances
 
 Run `CASE='interactions|studio data publication' bun run test:exact3` to check sheet isolation, browser history, the reset dialog, menu positioning and recovery after a forced reload.
 
+Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
+
+```sh
+sdk=$(node --input-type=module -e "import { sdk } from './exact3/sdk.mjs'; console.log(sdk)")
+node "$sdk/node_modules/playwright-core/cli.js" install webkit
+EXACT3_WEBKIT=1 CASE='web input' bun run test:exact3
+```
+
+These checks run after startup. Safari, VoiceOver and physical touch devices still need separate verification.
+
 ### Studio data on Exact3
 
 Studio declares 18 same-origin JSON sources in [app.contract](../exact3/studio/app.contract). The [web module](../exact3/studio/modules/web/index.js) waits for a [service worker](../exact3/studio-worker.js) before loading a project. Use a top-level browser tab on loopback with service workers and local storage enabled. Restart the launcher after changing the worker, source adapter or shared service.
