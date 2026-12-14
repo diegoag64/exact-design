@@ -4,18 +4,21 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { validatePresenter } from './session.js';
+import { matchesRevision, revision, sdk } from './sdk.mjs';
 import { builds, digests } from '../tools/exact3-inspection';
 import { readdirSync, existsSync, watch } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
 const root = resolve(import.meta.dir, '..');
-const sdk = resolve(
-  process.env.EXACT3 ?? (existsSync('../exact3/contract/syntax') ? '../exact3' : '.exact/exact3-sdk'),
-);
-const bin = resolve(root, '.exact/exact3-target/debug');
-if (!existsSync(resolve(bin, 'design-presenter')) || !existsSync(resolve(bin, 'contract')))
+const target = resolve(root, '.exact/exact3-target');
+const bin = resolve(target, 'debug');
+const built = await Bun.file(resolve(target, 'revision')).text().catch(() => '');
+if (
+  built !== revision || !matchesRevision(sdk) ||
+  !['design-presenter', 'contract', 'exact'].every((name) => existsSync(resolve(bin, name)))
+)
   throw Error('Run bun run setup:exact3 before starting Exact3.');
 process.env.EXACT_ROOT = sdk;
-process.env.EXACT_TS_TOOLS_DIR ||= resolve(root, '.exact/exact3-target/ts-tools');
+process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 if (process.argv.includes('--publish-ember')) {
   const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
   const result = Bun.spawnSync(

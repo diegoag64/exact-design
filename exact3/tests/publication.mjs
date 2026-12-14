@@ -23,6 +23,7 @@ export async function mountPublication(page, directory) {
 export async function checkGraphics(browser, site) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
+    colorScheme: 'light',
     timezoneId: 'America/New_York',
     reducedMotion: 'reduce',
   });
@@ -47,12 +48,26 @@ export async function checkGraphics(browser, site) {
     await checkEnergy(1259);
     assert.equal(await proteinPercent(), Math.round(100 * 63 / 148));
     await page.getByTestId('add-dinner').first().click();
+    const mealIcon = () => page.getByTestId('sheet-icon').evaluate((tile) => ({
+      background: getComputedStyle(tile).backgroundColor,
+      path: tile.querySelector('svg path')?.getAttribute('d'),
+    }));
+    const dinner = await mealIcon();
+    assert.ok(dinner.path);
+    assert.equal(dinner.background, 'rgb(235, 233, 255)');
+    await page.getByTestId('meal-pick-breakfast').click();
+    const breakfast = await mealIcon();
+    assert.ok(breakfast.path);
+    assert.notEqual(breakfast.path, dinner.path);
+    assert.equal(breakfast.background, 'rgb(253, 241, 216)');
+    await page.getByTestId('meal-pick-dinner').click();
+    assert.deepEqual(await mealIcon(), dinner);
     await page.getByTestId('food-pizza').first().click();
     await checkEnergy(1799);
     assert.equal(await proteinPercent(), Math.round(100 * (63 + 22) / 148));
     await page.getByTestId('tab-activity').click();
     const chart = page.getByTestId('hourly').first();
-    for (const [width, height] of [[390, 844], [1440, 900]]) {
+    for (const [width, height] of [[390, 844], [1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction((wide) => {
         const tabs = document.querySelector('[role=tablist]');

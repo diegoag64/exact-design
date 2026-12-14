@@ -2,11 +2,8 @@
 // fresh storage, the same clock, reduced motion and a 1x device scale.
 import { mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { sdk } from './sdk.mjs';
 import { mkdir } from 'node:fs/promises';
-const sdk = resolve(
-  process.env.EXACT3 ?? (existsSync('../exact3/contract/syntax') ? '../exact3' : '.exact/exact3-sdk'),
-);
 const { chromium } = await import(resolve(sdk, 'node_modules/playwright-core/index.mjs'));
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),

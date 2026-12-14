@@ -164,7 +164,6 @@ main:has(> [role='tablist']) button:not([role='tab']) {
   position: fixed;
   inset: 0;
   z-index: 19;
-  background: #0003;
 }
 main:has(> [role='tablist']) [data-sheet] {
   position: fixed !important;

@@ -49,6 +49,8 @@ export async function emberInteractions(browser, origin, site) {
     await page.goto(origin);
     await tap('add-dinner');
     await path('/diary/add');
+    const backdrop = () => id('sheet-backdrop').evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.equal(await backdrop(), 'rgba(0, 0, 0, 0.2)');
     await page.reload();
     await tap('add-cancel');
     await path('/');
@@ -85,6 +87,7 @@ export async function emberInteractions(browser, origin, site) {
     await tap('tab-activity');
     await tap('log-workout');
     await path('/activity/log');
+    assert.equal(await backdrop(), 'rgba(0, 0, 0, 0.2)');
     assert.ok(await id('log-workout').evaluate((el) => !!el.closest('[inert]')));
     assert.ok(await id('tabs').evaluate((el) => el.inert));
     await page.keyboard.press('Escape');

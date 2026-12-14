@@ -44,6 +44,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Standalone Exact3 Ember now dims the page behind Add Food and Log Workout. Rerun `bun run setup:exact3` after upgrading. Setup can fetch the pinned SDK without switching your sibling Exact3 checkout.
 - [Exact3 Studio](docs/development.md#studio-data-on-exact3) now uses declared sources for project data, edits and live previews. Existing workspaces reopen on the same origin. Rerun `bun run setup:exact3` and restart the launcher. The web studio needs service workers and local storage enabled.
 - The Exact3 Ember demo now uses its own data sources. Existing preview journals reopen on the same origin, and concurrent tabs can append meals without dropping an entry in browsers with Web Locks. Rerun `bun run setup:exact3` to install the TypeScript driver.
 - Update the Exact SDK pin to `2c054acfd`, the December 6 upstream sync in the `diegoag64/exact` fork.
