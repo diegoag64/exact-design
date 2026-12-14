@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
+import { studioInteractions, emberInteractions } from './tests/interactions.mjs';
 import { publishedData, sharedJournal } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -133,18 +134,21 @@ async function run(origin, body) {
         const value = JSON.parse(line.slice(line.indexOf(' == ') + 4));
         await page.waitForFunction(([id, value]) => {
           const node = document.querySelector('[data-testid="' + id + '"]');
-          return node?.textContent === value;
+          return node?.checkVisibility() && node.textContent === value;
         }, [id, value]);
       } else if (published && line.startsWith('expect tree ')) {
-        await el.waitFor({ state: line.startsWith('expect tree has') ? 'attached' : 'detached' });
-      } else if (line.startsWith('expect text '))
+        await el.waitFor({ state: line.startsWith('expect tree has') ? 'visible' : 'detached' });
+      } else if (line.startsWith('expect text ')) {
+        if (origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
         assert.equal(
           await el.evaluate((e) => (e.matches('input,textarea,select') ? e.value : e.textContent)),
           JSON.parse(line.slice(line.indexOf(' == ') + 4)),
         );
-      else if (line.startsWith('expect tree '))
-        assert.equal((await el.count()) > 0, line.startsWith('expect tree has'));
-      else if (line.startsWith('expect focused '))
+      } else if (line.startsWith('expect tree ')) {
+        const present = line.startsWith('expect tree has');
+        assert.equal((await el.count()) > 0, present);
+        if (present && origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
+      } else if (line.startsWith('expect focused '))
         assert.ok(await el.evaluate((e) => document.activeElement === e));
       else if (line.startsWith('expect disabled ')) assert.ok(await el.isDisabled());
       else throw Error('Unknown test step');
@@ -259,6 +263,17 @@ async function publication() {
   return site;
 }
 try {
+  if (matches('studio interactions')) {
+    await studioInteractions(browser, studio);
+    console.log('PASS Studio modal focus, shortcuts and menu placement');
+    passed++;
+  }
+  for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
+    if (!matches(name + ' interactions')) continue;
+    await emberInteractions(browser, origin, origin === publishedOrigin ? await publication() : null);
+    console.log('PASS', name, 'sheet dismissal, keyboard containment, history and reset confirmation');
+    passed++;
+  }
   if (matches('studio data publication')) {
     await studioData(browser, studio, helper);
     console.log('PASS Studio data on the official Exact3 web publisher');

@@ -4,7 +4,7 @@ const events = new Set(
   ),
 );
 const attributes = new Set(
-  'id role href tabindex type src title alt autocomplete readonly rows enterkeyhint popover popovertarget popovertargetaction command commandfor sandbox placeholder checked selected disabled inert'.split(
+  'id role href tabindex type src title alt autocomplete readonly rows enterkeyhint popover popovertarget popovertargetaction contextPopover command commandfor sandbox placeholder checked selected disabled inert'.split(
     ' ',
   ),
 );
@@ -69,7 +69,47 @@ export function presenter(app, draw, hatch, views = {}) {
         objects.get(f)?.message?.(e.data);
     }
   });
+  const openers = new WeakMap();
+  const covered = new Set();
+  let presentation;
+  const controls = (pane) => [...pane.querySelectorAll('button,input,textarea,select,a[href],[tabindex]')]
+    .filter((el) => el.tabIndex >= 0 && !el.disabled && !el.closest('[inert]') && el.checkVisibility());
+  function present(top, focused) {
+    const previous = presentation;
+    presentation = top;
+    // Studio puts its menus outside the editor pane. Ember nests each stack
+    // inside a tab panel. Isolate all siblings along the active pane's path.
+    const inactive = new Set();
+    for (let pane = top; pane && pane !== root.firstElementChild; pane = pane.parentElement) {
+      for (const el of pane.parentElement.children) {
+        if (el !== pane && el.id !== 'sheet-backdrop') inactive.add(el);
+      }
+    }
+    for (const el of covered) {
+      if (!inactive.has(el)) el.inert = !!objects.get(el)?.props.inert;
+    }
+    covered.clear();
+    for (const el of inactive) {
+      if (!el.inert) el.inert = true;
+      covered.add(el);
+    }
+    if (top === previous) return;
+    const opener = openers.get(previous);
+    if (opener?.isConnected && (!top || top.contains(opener))) {
+      opener.focus({ preventScroll: true });
+    } else if (top) {
+      openers.set(top, focused?.isConnected ? focused : opener);
+      controls(top)[0]?.focus({ preventScroll: true });
+    }
+  }
   addEventListener('keydown', (e) => {
+    if (presentation && e.key === 'Tab' && !e.defaultPrevented && !root.querySelector('dialog[open],:popover-open')) {
+      const items = controls(presentation);
+      if (!items.includes(e.target) || e.target === (e.shiftKey ? items[0] : items.at(-1))) {
+        e.preventDefault();
+        (e.shiftKey ? items.at(-1) : items[0])?.focus();
+      }
+    }
     if (
       e.key === 'Escape' &&
       !e.defaultPrevented &&
@@ -78,7 +118,7 @@ export function presenter(app, draw, hatch, views = {}) {
     ) {
       const main = root.firstElementChild;
       const back = objects.get(main)?.props.navigationBack;
-      if (back && main.querySelector('[navigationpresentation]') && main.dataset.canGoBack === 'true') {
+      if (back && presentation && main.dataset.canGoBack === 'true') {
         e.preventDefault();
         objects.get(main).back();
         return;
@@ -139,8 +179,14 @@ export function presenter(app, draw, hatch, views = {}) {
           const menu = document.getElementById(objects.get(el).props.contextPopover);
           if (menu) {
             menu.showPopover();
-            menu.style.inset = e.clientY + 'px auto auto ' + e.clientX + 'px';
             menu.style.margin = '0';
+            menu.style.inset = '0 auto auto 0';
+            // Measure after the selection action has rendered its menu items.
+            queueMicrotask(() => {
+              const { width, height } = menu.getBoundingClientRect();
+              menu.style.left = Math.max(0, Math.min(e.clientX, innerWidth - width)) + 'px';
+              menu.style.top = Math.max(0, Math.min(e.clientY, innerHeight - height)) + 'px';
+            });
           }
         };
         break;
@@ -203,6 +249,10 @@ export function presenter(app, draw, hatch, views = {}) {
         set(el, 'data-testid', v);
         continue;
       }
+      if (k === 'destructive') {
+        el.toggleAttribute('data-destructive', !!v);
+        continue;
+      }
       if (k === 'buttonStyle') {
         set(el, 'data-button-style', v);
         continue;
@@ -245,6 +295,9 @@ export function presenter(app, draw, hatch, views = {}) {
   let activeTab;
   return ({ state, value, handler, transaction, bind, constants, def, pending }) => {
     activeTab = state.nav.tab;
+    const focused = document.activeElement;
+    const topKey = String(constants.top(state.nav).id);
+    let top;
     const canvas = [],
       mounted = [];
     function children(parent, body, s, slot, owner, instances, sv = false, callers = '') {
@@ -318,6 +371,7 @@ export function presenter(app, draw, hatch, views = {}) {
             if (site !== undefined) el.dataset.site = site;
             if (props.hatch) mounted.push(el);
           }
+          if (props.navigationPresentation && props.navigationKey === topKey) top = el;
           objects.get(el).keys = keys;
           patch(el, a, props, text, vector);
           if (Object.hasOwn(views, a)) views[a](el, props);
@@ -337,6 +391,7 @@ export function presenter(app, draw, hatch, views = {}) {
     }
     if (!objects.has(root)) objects.set(root, {});
     children(root, def.view, state, null, def, []);
+    present(top, focused);
     const main = root.firstElementChild,
       record = objects.get(main);
     if (record?.props.navigationBack) {

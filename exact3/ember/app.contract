@@ -334,6 +334,7 @@ component App:
   derive pad = w < 600 ? 16 : 32
   derive still = viewport.prefersReducedMotion
   derive flow = top(nav).name == "welcome" || top(nav).name == "onboardingGoal" || top(nav).name == "onboardingBody" || top(nav).name == "onboardingPlan"
+  derive sheetOpen = top(nav).name == "addFood" || top(nav).name == "logWorkout"
   derive hello = `${greeting(hourOf(time.epochAtZero + now, time.utcOffset))}, ${board.profile.name}`
   derive kcalPlan = planKcal(goal, weight, height, age, level)
   derive proteinPlan = planProtein(goal, weight)
@@ -649,7 +650,9 @@ component App:
                         button press=finish class=Pill disabled=pending(saved) testId="next-plan":
                           text "Start tracking"
                           image "symbol:icon.arrow" aria-hidden=true
-      row role="tablist" display=(flow ? "none" : "flex") testId="tabs":
+      if sheetOpen:
+        button press=back tabindex=-1 aria-label="Dismiss sheet" id="sheet-backdrop" width="100%" height="100%" testId="sheet-backdrop"
+      row role="tablist" inert=sheetOpen display=(flow ? "none" : "flex") testId="tabs":
         button role="tab" aria-controls="panel-today" aria-selected=(nav.tab == "today") press=pick("today") testId="tab-today" flex=1:
           image "symbol:icon.flame"
           text "Today"

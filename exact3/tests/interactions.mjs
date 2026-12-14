@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { mountPublication } from './publication.mjs';
+
+const desktop = { width: 1440, height: 900 };
+
+export async function studioInteractions(browser, studio) {
+  const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  const button = (name) => page.getByRole('button', { name, exact: true }).first();
+  const focused = (el) => el.evaluate((node) => node === document.activeElement);
+  try {
+    await page.goto(studio);
+    await button('Description').waitFor();
+    await button('New screen').click();
+    await page.getByTestId('close-library').waitFor();
+    assert.ok(await page.getByTestId('add-rectangle').evaluate((node) => !!node.closest('[inert]')));
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('h');
+    assert.ok(await page.evaluate(() => !!document.activeElement.closest('[navigationpresentation]')));
+    await page.keyboard.press('Escape');
+    await page.getByTestId('close-library').waitFor({ state: 'detached' });
+    assert.ok(await focused(button('New screen')));
+    assert.equal(await button('Pan').getAttribute('aria-pressed'), 'false');
+
+    const menu = page.locator('#studio-menu');
+    await button('Description').click({ button: 'right' });
+    await menu.waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await focused(button('Description')));
+    await page.mouse.click(1170, 890, { button: 'right' });
+    await menu.waitFor();
+    const { x, y, width, height } = await menu.boundingBox();
+    assert.ok(x >= 0 && y >= 0 && x + width <= desktop.width && y + height <= desktop.height);
+  } finally {
+    await page.close();
+  }
+}
+
+export async function emberInteractions(browser, origin, site) {
+  const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce', colorScheme: 'dark' });
+  page.setDefaultTimeout(6000);
+  const id = (name) => page.getByTestId(name).first();
+  const tap = (name) => id(name).click();
+  const path = (name) => page.waitForURL((url) => url.pathname === name);
+  try {
+    if (site) await mountPublication(page, site);
+    await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
+    await page.goto(origin);
+    await tap('add-dinner');
+    await tap('add-cancel');
+    await path('/');
+    await tap('tab-diary');
+    await path('/diary');
+    for (const target of ['remove-2026-11-11-lunch-poke', 'tab-activity']) {
+      await tap('fab-diary');
+      await id('add-cancel').waitFor();
+      assert.ok(await id(target).evaluate((el) => !!el.closest('[inert]')), target);
+      await id('add-cancel').focus();
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await page.evaluate(() => document.activeElement === document.body ||
+        !!document.activeElement.closest('[data-sheet]')));
+      const box = await id(target).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await path('/diary');
+      assert.equal(await id('diary-kcal').textContent(), '1,259');
+    }
+    await tap('fab-diary');
+    await id('add-cancel').waitFor();
+    await page.keyboard.press('Escape');
+    await path('/diary');
+    await page.goBack();
+    await path('/');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await tap('tab-activity');
+    await tap('log-workout');
+    await path('/activity/log');
+    assert.ok(await id('log-workout').evaluate((el) => !!el.closest('[inert]')));
+    assert.ok(await id('tabs').evaluate((el) => el.inert));
+    await page.keyboard.press('Escape');
+    await path('/activity');
+    await tap('tab-profile');
+    await tap('reset');
+    const reset = id('confirm-reset');
+    await reset.waitFor();
+    const dialog = await reset.evaluate((button) => {
+      const node = button.closest('dialog');
+      const [a, b] = [...node.querySelectorAll('button')].map((el) => el.getBoundingClientRect());
+      return {
+        title: getComputedStyle(node, '::before').content,
+        height: Math.min(a.height, b.height),
+        gap: b.left - a.right,
+        distinct: getComputedStyle(button).color !== getComputedStyle(node.querySelectorAll('button')[1]).color,
+      };
+    });
+    assert.match(dialog.title, /Reset demo data/);
+    assert.ok(dialog.height >= 36 && dialog.gap >= 8 && dialog.distinct, JSON.stringify(dialog));
+  } finally {
+    await page.close();
+  }
+}
