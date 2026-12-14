@@ -1,10 +1,10 @@
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { readRoutes } from '../tools/discovery-server';
 import { localPreview, projectUrl } from '../studio/project';
-import { bridgePort } from '../tools/element-bridge';
+import { bridgeFor, bridgePort } from '../tools/element-bridge';
 
-// Only launcher arguments can add projects. A connect link or a discovered
-// manifest cannot grant itself a place in the document's frame policy.
+// Only the launcher chooses bridge addresses. Never copy URLs from a manifest into CSP.
 export function previewProjects(values: string[], port: number) {
   const projects = new Map<string, string>();
   for (const value of values) {
@@ -34,15 +34,8 @@ export async function publishPreviewPolicy(site: string, projects: Map<string, s
   const origins = [...projects.values()];
   const files = new Map<string, string>();
   for await (const path of new Bun.Glob('**/*.html').scan({ cwd: site, absolute: true })) {
-    let html = await readFile(path, 'utf8');
-    for (const prefix of ['<meta http-equiv="Content-Security-Policy" content="frame-src ',
-      '<script type="module" src="/exact-preview.mjs" data-preview-origins="']) {
-      const tag = prefix + origins[0] + '">';
-      if (html.split(prefix).length !== 2 || !html.includes(tag))
-        throw Error('Unexpected Exact3 preview policy in ' + path);
-      html = html.replace(tag, prefix + origins.join(' ') + '">');
-    }
-    files.set(path, html);
+    const html = await readFile(path, 'utf8');
+    files.set(path, previewDocument(html, origins[0], origins.join(' ')));
   }
   if (!files.size) throw Error('Missing Exact3 preview documents');
   for (const [path, html] of files) await writeFile(path, html);
@@ -67,4 +60,52 @@ export async function stagePreviews(source: string, temp: string, bridge: string
     throw Error('Cannot project the Studio preview bindings');
   await writeFile(file, frames);
   return app;
+}
+
+// Use the same guarded replacement for a publication and for fresh documents
+// served by the discovery launcher. Never mutate another tab's active policy.
+export function previewDocument(html: string, previous: string, next: string) {
+  for (const prefix of ['<meta http-equiv="Content-Security-Policy" content="frame-src ',
+    '<script type="module" src="/exact-preview.mjs" data-preview-origins="']) {
+    const tag = prefix + previous + '">';
+    if (html.split(prefix).length !== 2 || !html.includes(tag))
+      throw Error('Unexpected Exact3 preview policy');
+    html = html.replace(tag, prefix + next + '">');
+  }
+  return html;
+}
+
+export function previewRegistry(initial: Map<string, string>, port: number) {
+  const editor = 'http://127.0.0.1:' + port;
+  const original = [...initial.values()].join(' ');
+  const projects = new Map(initial);
+  return {
+    async register(req: Request) {
+      if (req.method !== 'POST' || req.headers.get('origin') !== editor ||
+          req.headers.get('content-type') !== 'application/json') return new Response(null, { status: 403 });
+      try {
+        const { project } = await req.json();
+        const origin = new URL(projectUrl(project)).origin;
+        if (!projects.has(origin)) {
+          // Validate the address before requesting its manifest. Only local apps
+          // with readable routes can add a bridge to subsequent documents.
+          previewProjects([...projects.keys(), origin], port);
+          await readRoutes(origin);
+          // Another tab may have registered a project during the read.
+          const next = previewProjects([...projects.keys(), origin], port);
+          const bridge = bridgeFor(origin);
+          bridge.previewEditor = editor;
+          projects.set(origin, next.get(origin)!);
+        }
+        return Response.json({ bridge: projects.get(origin) });
+      } catch {
+        return Response.json({ error: 'Choose a local HTTP app with a separate, available bridge port.' }, { status: 400 });
+      }
+    },
+    async document(file: Blob) {
+      if (projects.size === initial.size) return file;
+      const html = previewDocument(await file.text(), original, [...projects.values()].join(' '));
+      return new Blob([html], { type: file.type });
+    },
+  };
 }

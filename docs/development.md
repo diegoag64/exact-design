@@ -106,7 +106,15 @@ bun run dev:exact3 --builtin-previews --preview-project=http://127.0.0.1:5174
 
 Open the printed link for Ember. Connect the second app through Projects using the same address you declared. Repeat `--preview-project` for more apps. Each app gets a separate loopback bridge and storage origin. Studio rejects conflicting ports. Use a separate port for each app and match the hostname exactly, including `localhost` versus `127.0.0.1`.
 
-Only declared bridge origins can load. Connecting an undeclared app does not grant it preview access. Restart with its origin or omit both flags to use the default [frame module](../exact3/studio/modules/web/frame.js) for projects discovered at runtime. Both modes use the same workspace on the same Studio origin.
+With `--builtin-previews` alone, the list stays fixed until restart. Omit the flags to use the default [frame module](../exact3/studio/modules/web/frame.js). All modes share workspaces when served on the same Studio origin.
+
+For trusted local apps, run `bun run dev:exact3 --discover-previews`. This enables built-in previews and lets you connect another project from Projects or a setup link while Studio runs. Ember and any `--preview-project` entries are available immediately. New projects need a loopback HTTP origin, a readable Exact `/routes.json` and a free bridge port.
+
+The development server keeps the approved bridges in memory until restart. Each tab reloads once when it first needs a bridge missing from its document policy. Studio resumes the prepared project and onboarding choices in that tab. Finish transient edits before switching projects. Reopening a saved local project after restart checks its connection again. Standalone builds still require an explicit list.
+
+If the app is offline when onboarding opens, start it and click **Refresh screens**. Studio retries preview registration for that workspace. A setup link without a name keeps the default “Set up project” title.
+
+Run `CASE='^(runtime discovery|runtime recovery|tabs|connection)$' bun run test:exact3 --discover-previews` to exercise onboarding, offline recovery, switching from an older tab and connected previews.
 
 [The publisher](https://github.com/expo/exact3/blob/2edbcd1e6070c62709fe42167c0e95b45ada7129/web/AUTHORING.md#preview-another-app) accepts one `web_previews.origin` for bound URLs. The [launcher](../exact3/builtin-previews.ts) stages a temporary Studio copy with Contract `iframe` elements and Ember’s bridge. For additional projects, a publication step writes the same explicit bridge list to the generated `frame-src` policy and the SDK’s `data-preview-origins` attribute on every Studio page. It rejects unexpected markup. The SDK runtime stays unchanged. Use the same `DESIGN_PORT` and flags for publication and the running helper.
 
