@@ -51,10 +51,12 @@ export async function checkGraphics(browser, site) {
     const sheetIcon = () => page.getByTestId('sheet-icon').evaluate((tile) => ({
       background: getComputedStyle(tile).backgroundColor,
       path: tile.querySelector('svg path')?.getAttribute('d'),
+      mask: decodeURIComponent(getComputedStyle(tile.querySelector('svg')).maskImage),
     }));
     const iconPath = (id) => page.getByTestId(id).locator('svg path').first().getAttribute('d');
     const dinner = await sheetIcon();
     assert.ok(dinner.path);
+    assert.ok(dinner.mask.includes(dinner.path));
     assert.equal(await iconPath('meal-pick-dinner'), dinner.path);
     assert.equal(dinner.background, 'rgb(235, 233, 255)');
     await page.getByTestId('meal-pick-breakfast').click();
@@ -62,9 +64,14 @@ export async function checkGraphics(browser, site) {
     assert.ok(breakfast.path);
     assert.equal(await iconPath('meal-pick-breakfast'), breakfast.path);
     assert.notEqual(breakfast.path, dinner.path);
+    assert.ok(breakfast.mask.includes(breakfast.path));
     assert.equal(breakfast.background, 'rgb(253, 241, 216)');
     await page.getByTestId('meal-pick-dinner').click();
     assert.deepEqual(await sheetIcon(), dinner);
+    await page.emulateMedia({ forcedColors: 'active' });
+    assert.equal((await sheetIcon()).mask, 'none');
+    assert.equal(await page.getByTestId('sheet-icon').locator('svg path').evaluate(path => getComputedStyle(path).opacity), '1');
+    await page.emulateMedia({ forcedColors: 'none' });
     // The tile and the Add button are separate icons in each library row.
     const foodPath = (id) => page.getByTestId('food-' + id).evaluate((button) =>
       button.parentElement.firstElementChild.querySelector('svg path')?.getAttribute('d'));

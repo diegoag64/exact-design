@@ -213,6 +213,10 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    /* Give the plan chevron four pixels from each adjacent button while
+       keeping the icons and toolbar edges in place. */
+    main [data-testid="toggle-plan"] { width: 28px !important; padding-right: 2px !important; }
+    main [data-testid="toggle-chat"] { width: 28px !important; padding-left: 2px !important; }
     @media (forced-colors: none) {
       main select:not([multiple]) {
         --caret: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));

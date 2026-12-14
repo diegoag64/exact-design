@@ -8,7 +8,7 @@ import { publishedCanvas, sharedControls, studioSettings } from './tests/publish
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
-import { studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
+import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 
 const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -246,6 +246,8 @@ async function connection() {
       await frame.getByTestId('add-cancel').first().evaluate((el) => el.click());
     await get('edit-app').click();
     await get('element-0').waitFor();
+    await checkTarget(get('fold-element-0'));
+    await checkTarget(get('element-0'));
     // macOS delivers contextmenu before the right button is released.
     // Escape here must cancel the pending menu without finishing Edit mode.
     await get('canvas-stage').evaluate((stage) => {

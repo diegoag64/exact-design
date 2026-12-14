@@ -1,5 +1,6 @@
 /* Forma colors used by the web module, outside the Contract style compiler. */
 :root {
+  --curve-reach: 1;
   --tab-divider: light-dark(rgb(60 60 67 / 12%), rgb(84 84 88 / 50%));
   --AccentColor: light-dark(#e8461f, #e5461d);
   --glass-edge: light-dark(#ffffffe6, #ffffff24);
@@ -12,6 +13,9 @@
   --fern: light-dark(#4f9e17, #a3e84a);
   --fern-2: light-dark(#16b38a, #3fe0b0);
   --fern-soft: light-dark(#e7f5dc, #16240c);
+}
+@supports (corner-shape: superellipse(1.6)) {
+  :root { --curve-reach: 1.52; }
 }
 body {
   overflow: hidden;
@@ -75,6 +79,16 @@ svg:not(ember-ring > svg) {
   height: 1.2em;
   flex-shrink: 0;
 }
+@supports (mask-image: none) {
+  @media (forced-colors: none) {
+    svg[data-ember-mask] {
+      background-color: currentColor;
+      mask: var(--ember-mask) center / 100% 100% no-repeat;
+    }
+    /* Paint translucent tints once, including on inactive tabs. */
+    svg[data-ember-mask] > path { opacity: 0; }
+  }
+}
 [data-stagger] {
   animation-delay: attr(data-stagger ms, 0ms) !important;
 }
@@ -88,7 +102,10 @@ svg:not(ember-ring > svg) {
   backdrop-filter: blur(20px) saturate(1.5);
   box-shadow:
     0 8px 24px rgb(0 0 0 / 5%),
-    inset 0 0 1px #fffc;
+    inset 0 0 1px light-dark(#fffc, #fff3);
+}
+[data-fab] svg path {
+  stroke-width: 2.1;
 }
 [data-fab]:active {
   background-image: linear-gradient(#fff3, #fff3) !important;
@@ -144,7 +161,8 @@ svg:not(ember-ring > svg) {
     padding: 6px 10px;
     height: 36px;
     font-size: 16px;
-    border-radius: 12px;
+    border-radius: calc(8px * var(--curve-reach));
+    corner-shape: superellipse(1.6);
   }
   [role='tab'] :is([data-kind='image'], svg) {
     width: 18px;
@@ -164,10 +182,6 @@ main:has(> [role='tablist']) button:not([role='tab']) {
   height: 24px;
   margin: -4px;
 }
-/* The inert background remains visible through the sheet's scrim. */
-[role='tabpanel']:has([data-sheet]) > [data-route-pane][inert] {
-  visibility: visible !important;
-}
 #sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -176,7 +190,8 @@ main:has(> [role='tablist']) button:not([role='tab']) {
 main:has(> [role='tablist']) [data-sheet] {
   position: fixed !important;
   inset: 12px 0 0 !important;
-  border-radius: 14px 14px 0 0;
+  border-radius: calc(12px * var(--curve-reach)) calc(12px * var(--curve-reach)) 0 0;
+  corner-shape: superellipse(1.6);
   overflow: hidden;
   z-index: 20;
 }
@@ -187,9 +202,10 @@ main:has(> [role='tablist']) input::placeholder {
   main:has(> [role='tablist']) [data-sheet] {
     inset: 0 !important;
     width: 560px;
-    height: min(720px, calc(100% - 48px));
+    height: min(720px, calc(100% - 64px));
     margin: auto;
-    border-radius: 36px;
+    border-radius: calc(32px * var(--curve-reach));
+    box-shadow: 0 0 0 1px var(--tab-divider), 0 16px 48px rgb(0 0 0 / 24%);
   }
 }
 main:has(> [role='tablist']) button[style*='appearance: none'] {
