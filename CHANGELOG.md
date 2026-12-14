@@ -76,6 +76,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Published Ember previews keep Auto height for every list sample and preserve canvas settings in **Before**. Opening another meal clears the previous search across viewports.
+
 - Published Exact3 Studio restores middle-button panning, wheel input from previews and Plan view. Scrolling the chat or native drawer leaves the canvas in place, and context menus keep their position when the window resizes.
 
 - Exact3 Studio flips right-click menus near window edges and keeps them on screen as actions change. Escape cancels a held right-click without exiting Edit mode and returns focus to the source button or canvas when a menu is open.

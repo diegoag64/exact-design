@@ -465,6 +465,19 @@ try {
     console.log('PASS published storage migration, large diaries and failure recovery');
     passed++;
   }
+  if (process.env.PUBLISHED_PAIR) {
+    const { publishedCanvas, sharedControls } = await import('./tests/published-preview.mjs');
+    if (matches('connection published canvas')) {
+      await publishedCanvas(browser, helper, ember, process.env.SHARED_CHART_BUILD);
+      console.log('PASS published Auto height and Before canvas settings');
+      passed++;
+    }
+    if (matches('connection published controls')) {
+      await sharedControls(browser, ember);
+      console.log('PASS multi-field changes across three published Ember previews');
+      passed++;
+    }
+  }
   if (matches('connection')) {
     await connection();
     console.log('PASS Studio connection, Ember source selection, shared search and water log');

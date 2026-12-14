@@ -23,7 +23,7 @@
     if (held || !params.has('__ed_frame') || window.__exactDesignPreviewState || !window.BroadcastChannel) return;
     const channel = new BroadcastChannel('ember-controls:' + plan);
     const id = crypto.randomUUID();
-    let current, joined = false;
+    let current, joined = false, receiving = false;
     channel.onmessage = ({ data }) => {
       if (data.request) {
         channel.postMessage({ to: data.request, values: current });
@@ -31,16 +31,19 @@
       }
       if (data.to && (data.to !== id || joined)) return;
       joined = true;
+      // Exact3 dispatches each module event in a microtask. Keep updating
+      // our baseline, but never broadcast a partially applied peer edit.
+      receiving = true;
       for (const [name, value] of Object.entries(data.values)) {
         if (!Object.hasOwn(current, name) || current[name] === value) continue;
-        current[name] = value;
         send('message', name + ':' + value);
       }
+      queueMicrotask(() => { receiving = false; });
     };
     channel.postMessage({ request: id });
     return {
       update(props) {
-        if (current) {
+        if (current && !receiving) {
           const changes = Object.entries(props).filter(([name, value]) => current[name] !== value);
           if (changes.length) {
             joined = true;

@@ -1,6 +1,7 @@
 // Presentation changes belong to the preview, never to the application's source.
 export function fullPage(report){
-  const query=new URL(window.__exactDesignEntry || location.href).searchParams,url=location.pathname+location.search;
+  const entry=new URL(window.__exactDesignEntry || location.href);
+  const query=entry.searchParams,url=entry.pathname+entry.search;
   const enabled=query.get('__ed_full')==='1',minimum=Math.max(100,Math.min(10000,Number(query.get('__ed_height'))||innerHeight));
   const requested=Number(query.get('__ed_rows')??5),rows=query.get('__ed_canvas')==='1'&&[5,10,20].includes(requested)?requested:0;
   const sampleSheet=document.createElement('style');sampleSheet.dataset.edListSamples='';document.head.append(sampleSheet);
