@@ -213,6 +213,18 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    @media (forced-colors: none) {
+      main select:not([multiple]) {
+        --caret: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));
+        appearance: none;
+        line-height: 1.4;
+        background-image: linear-gradient(45deg, transparent 50%, var(--caret) 50%),
+          linear-gradient(135deg, var(--caret) 50%, transparent 50%);
+        background-size: 4px 4px;
+        background-position: right 13px center, right 9px center;
+        background-repeat: no-repeat;
+      }
+    }
     main [data-center="x"] { translate: -50% 0; }
     main [data-center="xy"] { translate: -50% -50%; }
     main [data-slide="240"] { transition: translate 240ms ease-out; }

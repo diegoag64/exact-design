@@ -168,6 +168,63 @@ export async function studioInteractions(browser, studio) {
   }
 }
 
+export async function emberRadios(browser, origin, site) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', timezoneId: 'UTC' });
+  page.setDefaultTimeout(8000);
+  try {
+    if (site) await mountPublication(page, site);
+    await page.clock.install({ time: new Date('2026-11-11T23:59:30Z') });
+    for (const [route, name] of [
+      ['/diary', 'Day'], ['/diary/add', 'Meal'], ['/activity/log', 'Workout type'],
+      ['/onboarding', 'Goal'], ['/onboarding/body', 'Activity'],
+    ]) {
+      await page.goto(origin + route);
+      const group = page.getByRole('radiogroup', { name, exact: true });
+      const buttons = group.getByRole('radio');
+      const selected = group.getByRole('radio', { checked: true });
+      // Wait for journal hydration and the route's initial focus before
+      // exercising the keyboard from the checked control.
+      await selected.click();
+      const count = await buttons.count();
+      assert.ok(count > 1, name);
+      let index = await buttons.evaluateAll(nodes => nodes.indexOf(document.activeElement));
+      assert.ok(index >= 0, name + ' did not receive focus');
+      const check = async () => {
+        const states = await buttons.evaluateAll(nodes =>
+          nodes.map(n => [n.tabIndex, n.getAttribute('aria-checked'), n === document.activeElement]));
+        assert.deepEqual(states, states.map((_, i) => i === index ? [0, 'true', true] : [-1, 'false', false]), name);
+      };
+      await check();
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        index = (index + (key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1) + count) % count;
+        await page.keyboard.press(key);
+        await buttons.nth(index).and(selected).waitFor();
+        await check();
+      }
+      await page.keyboard.press('Tab');
+      assert.equal(await group.evaluate(el => el.contains(document.activeElement)), false, name);
+      if (name === 'Day') {
+        // The selected date can leave the week while the diary stays open.
+        await group.getByTestId('day-5').click();
+        await group.getByTestId('day-5').and(selected).waitFor();
+        await page.keyboard.press('Tab');
+        await page.clock.fastForward(61000);
+        await group.getByTestId('day-12').waitFor();
+        assert.equal(await selected.count(), 0);
+        assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(n => n.tabIndex)), [0, -1, -1, -1, -1, -1, -1]);
+        await page.keyboard.press('Shift+Tab');
+        assert.ok(await group.getByTestId('day-6').evaluate(el => el === document.activeElement));
+        await page.keyboard.press('ArrowRight');
+        await group.getByTestId('day-7').and(selected).waitFor();
+        index = 1;
+        await check();
+      }
+    }
+  } finally {
+    await page.context().close();
+  }
+}
+
 export async function emberInteractions(browser, origin, site) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce', colorScheme: 'dark' });
   page.setDefaultTimeout(6000);

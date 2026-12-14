@@ -1,5 +1,6 @@
 /* Forma colors used by the web module, outside the Contract style compiler. */
 :root {
+  --tab-divider: light-dark(rgb(60 60 67 / 12%), rgb(84 84 88 / 50%));
   --AccentColor: light-dark(#e8461f, #e5461d);
   --glass-edge: light-dark(#ffffffe6, #ffffff24);
   --ember: light-dark(#e8461f, #ff6a45);
@@ -95,7 +96,7 @@ svg:not(ember-ring > svg) {
 [role='tablist'] {
   box-sizing: border-box;
   background: light-dark(white, black);
-  border-top: 1px solid #80808035;
+  border-top: 1px solid var(--tab-divider);
   flex-shrink: 0;
 }
 [role='tab'] {
@@ -134,7 +135,7 @@ svg:not(ember-ring > svg) {
     gap: 2px;
     background: light-dark(#f2f2f7, #1c1c1e);
     border: 0;
-    border-right: 1px solid #80808035;
+    border-right: 1px solid var(--tab-divider);
   }
   [role='tablist'] [role='tab'] {
     flex: 0 0 auto !important;

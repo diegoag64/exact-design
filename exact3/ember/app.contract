@@ -1223,8 +1223,9 @@ component DiaryView:
     column gap=18:
       TopBar(eyebrow=d.label.toUpperCase(), title="Food diary", phone=phone)
       row gap=(phone ? 6 : 10) role="radiogroup" aria-label="Day":
-        for s in b.week key=s.day:
-          button press=pickDay(s.day) role="radio" aria-checked=(s.day == d.day) appearance="none" flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=4 padding="10px 0 8px" border-radius=18 border=(s.day == d.day ? "1px solid ink" : "1px solid line") background-color=(s.day == d.day ? "ink" : "card") color=(s.day == d.day ? "page" : "ink") testId=`day-${s.date}`:
+        // After midnight the selected date may have left the week. Keep a Tab stop without changing the diary.
+        for s, i in b.week key=s.day:
+          button press=pickDay(s.day) role="radio" aria-checked=(s.day == d.day) tabindex=(s.day == d.day || (i == 0 && b.week.filter(day => day.day == d.day).length == 0) ? 0 : -1) appearance="none" flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=4 padding="10px 0 8px" border-radius=18 border=(s.day == d.day ? "1px solid ink" : "1px solid line") background-color=(s.day == d.day ? "ink" : "card") color=(s.day == d.day ? "page" : "ink") testId=`day-${s.date}`:
             text s.weekday.slice(0, 3) font-size="0.6875rem"
               font-weight=700
               letter-spacing="0.4px"
@@ -1712,7 +1713,7 @@ component AddFood:
     column width="100%" max-width="42.5rem" box-sizing="border-box" margin-left="auto" margin-right="auto" padding=16 gap=14:
       row role="radiogroup" aria-label="Meal" gap=4 padding=4 border-radius=18 background-color="card-2":
         for m in ["breakfast", "lunch", "dinner", "snacks"] key=m:
-          button role="radio" aria-checked=(meal == m) press=chooseMeal(m) appearance="none" flex=1 min-width=0 display="flex" align-items="center" justify-content="center" gap=6 height=40 padding="0 6px" border-width=0 border-radius=14 background-color=(meal == m ? "card" : "transparent") box-shadow=(meal == m ? "0 1px 2px glass-shade, 0 6px 16px -8px glass-shade" : "none") color=(meal == m ? mealTint(m) : "ink-3") testId=`meal-pick-${m}`:
+          button role="radio" aria-checked=(meal == m) tabindex=(meal == m ? 0 : -1) press=chooseMeal(m) appearance="none" flex=1 min-width=0 display="flex" align-items="center" justify-content="center" gap=6 height=40 padding="0 6px" border-width=0 border-radius=14 background-color=(meal == m ? "card" : "transparent") box-shadow=(meal == m ? "0 1px 2px glass-shade, 0 6px 16px -8px glass-shade" : "none") color=(meal == m ? mealTint(m) : "ink-3") testId=`meal-pick-${m}`:
             if meal == m:
               image mealIcon(m) font-size="0.875rem" aria-hidden=true
             text mealTitle(m) font-size="0.8125rem"
@@ -1763,7 +1764,7 @@ component LogWorkout:
         text "TYPE" class=Eyebrow
         row flex-wrap="wrap" gap=10 role="radiogroup" aria-label="Workout type":
           for k in ["run", "walk", "cycle", "strength", "yoga", "swim"] key=k:
-            button press=chooseKind(k) role="radio" aria-checked=(kind == k) appearance="none" flex="1 1 30%" min-width=96 display="flex" flex-direction="column" align-items="center" gap=8 padding="16px 8px" border-radius=20 border=(kind == k ? "2px solid ember" : "2px solid line") background-color=(kind == k ? "ember-soft" : "card") color="ink" testId=`kind-${k}`:
+            button press=chooseKind(k) role="radio" aria-checked=(kind == k) tabindex=(kind == k ? 0 : -1) appearance="none" flex="1 1 30%" min-width=96 display="flex" flex-direction="column" align-items="center" gap=8 padding="16px 8px" border-radius=20 border=(kind == k ? "2px solid ember" : "2px solid line") background-color=(kind == k ? "ember-soft" : "card") color="ink" testId=`kind-${k}`:
               column class=Tile width=40 height=40 border-radius=13 background-color=`${workTint(k)}-soft` color=workTint(k):
                 image workIcon(k) font-size="1.25rem" aria-hidden=true
               text workTitle(k) font-size="0.875rem" font-weight=650
@@ -1883,7 +1884,7 @@ component GoalStep:
           testId="ob-name"
       column gap=12 role="radiogroup" aria-label="Goal":
         for g in ["lose", "maintain", "gain"] key=g:
-          button press=chooseGoal(g) role="radio" aria-checked=(goal == g) appearance="none" class=Glass display="flex" align-items="center" gap=16 padding=18 border-radius=24 border=(goal == g ? "2px solid ember" : "2px solid glass-edge") background-color=(goal == g ? "glass-strong" : "glass") color="ink" text-align="left" testId=`goal-${g}`:
+          button press=chooseGoal(g) role="radio" aria-checked=(goal == g) tabindex=(goal == g ? 0 : -1) appearance="none" class=Glass display="flex" align-items="center" gap=16 padding=18 border-radius=24 border=(goal == g ? "2px solid ember" : "2px solid glass-edge") background-color=(goal == g ? "glass-strong" : "glass") color="ink" text-align="left" testId=`goal-${g}`:
             column class=Tile width=48 height=48 border-radius=16 background-color=(goal == g ? "ember" : "ember-soft") color=(goal == g ? "on-accent" : "ember"):
               image goalIcon(g) font-size="1.375rem" aria-hidden=true
             column flex=1 min-width=0 gap=3:
@@ -2000,7 +2001,7 @@ component Level:
     level: string
     choose: action
   view:
-    button press=choose(id) role="radio" aria-checked=(level == id) appearance="none" class=Glass flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=8 padding="16px 6px" border-radius=20 border=(level == id ? "2px solid ember" : "2px solid glass-edge") background-color=(level == id ? "glass-strong" : "glass") color=(level == id ? "ember" : "ink-2") testId=`level-${id}`:
+    button press=choose(id) role="radio" aria-checked=(level == id) tabindex=(level == id ? 0 : -1) appearance="none" class=Glass flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" gap=8 padding="16px 6px" border-radius=20 border=(level == id ? "2px solid ember" : "2px solid glass-edge") background-color=(level == id ? "glass-strong" : "glass") color=(level == id ? "ember" : "ink-2") testId=`level-${id}`:
       image icon font-size="1.5rem" aria-hidden=true
       text title font-size="0.875rem" font-weight=650 color="ink"
 
