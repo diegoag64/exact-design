@@ -84,7 +84,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Reopening Exact3 Studio at its root address after restarting `--discover-previews` keeps the live preview when Studio adds the saved project key to the address during reconnection.
+- Reopening Exact3 Studio at its root address after restarting `--discover-previews` keeps the live preview when Studio restores the saved project key and layout, including Collage.
 
 - Onboarding previews now use the same bridge as the canvas when a local app address includes an explicit HTTP port 80 or leading zeros in the port.
 

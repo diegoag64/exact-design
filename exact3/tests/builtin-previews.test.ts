@@ -11,6 +11,10 @@ test('a late preview registration follows the saved workspace but never a switch
   const root = new URL('http://127.0.0.1:5273/');
   const saved = root.href + '?project=saved';
   expect(samePreviewVisit(root, saved, 'saved')).toBe(true);
+  expect(samePreviewVisit(root, saved + '&layout=collage', 'saved')).toBe(true);
+  expect(samePreviewVisit(root, saved + '&layout=collage', 'other')).toBe(false);
+  expect(samePreviewVisit(root, saved + '&layout=unknown', 'saved')).toBe(false);
+  expect(samePreviewVisit(root, saved + '&layout=collage&connect=other', 'saved')).toBe(false);
   expect(samePreviewVisit(new URL('?layout=collage', root), saved + '&layout=collage', 'saved')).toBe(true);
   expect(samePreviewVisit(root, saved, 'other')).toBe(false);
   expect(samePreviewVisit(root, saved, false)).toBe(false);

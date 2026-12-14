@@ -9,7 +9,9 @@ export function samePreviewVisit(start, href, key) {
   if (!key || start.searchParams.has('project')) return false;
   const named = new URL('/', start.origin);
   named.searchParams.set('project', key);
-  if (start.searchParams.get('layout') === 'collage') named.searchParams.set('layout', 'collage');
+  // projectLocation can restore Collage from settings even on a bare URL.
+  if (named.href === href) return true;
+  named.searchParams.set('layout', 'collage');
   return named.href === href;
 }
 

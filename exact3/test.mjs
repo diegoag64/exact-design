@@ -438,7 +438,7 @@ async function recoverDiscovery(engine, origin, setOnline) {
   }
 }
 
-async function reconnectProject(engine, origin) {
+async function reconnectProject(engine, origin, collage = false) {
   const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(20000);
   try {
@@ -449,17 +449,30 @@ async function reconnectProject(engine, origin) {
     await seed.getByTestId('document-name').filter({ hasText: 'Saved' }).waitFor();
     await seed.waitForURL(url => url.searchParams.has('project'));
     const key = new URL(seed.url()).searchParams.get('project');
+    if (collage) {
+      await seed.getByTestId('layout-options').click();
+      await seed.getByTestId('layout-collage').click();
+    }
     await seed.close();
 
     const page = await context.newPage();
     const canvas = page.getByTestId('canvas-stage');
+    if (collage) {
+      // Allow Studio to name the workspace before registration completes.
+      await page.route('**/_preview-project', async route => {
+        await page.waitForURL(url => url.searchParams.get('project') === key &&
+          url.searchParams.get('layout') === 'collage');
+        await route.continue();
+      }, { times: 1 });
+    }
     await page.goto(studio);
     await canvas.locator('iframe').first().contentFrame().getByText('Screen preview').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('project'), key);
+    assert.equal(new URL(page.url()).searchParams.get('layout'), collage ? 'collage' : null);
     assert.equal(await page.getByTestId('document-name').textContent(), 'Saved');
 
     // Enter a concrete path for a dynamic route on the approved project.
-    await manualScreen(page, '/note/7');
+    if (!collage) await manualScreen(page, '/note/7');
   } finally {
     await context.close();
   }
@@ -748,6 +761,9 @@ try {
     if (process.env.DISCOVERY_APP && matches('reconnect')) {
       await withLocalApp(origin => reconnectProject(engine, origin));
       console.log('PASS', name, 'reopen saved project and persist manual route');
+      passed++;
+      await withLocalApp(origin => reconnectProject(engine, origin, true));
+      console.log('PASS', name, 'reconnect from root with saved Collage layout');
       passed++;
     }
     if (process.env.DECLARED_APP && matches('manual route')) {
