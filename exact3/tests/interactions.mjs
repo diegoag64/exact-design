@@ -248,6 +248,12 @@ export async function emberInteractions(browser, origin, site) {
   const id = (name) => page.getByTestId(name).first();
   const tap = (name) => id(name).click();
   const path = (name) => page.waitForURL((url) => url.pathname === name);
+  const checkSheetFocus = async () => {
+    const title = page.locator('[data-sheet] > header').getByRole('heading');
+    await title.waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await title.evaluate(el => el === document.activeElement), 'Opening a sheet should focus its heading');
+  };
   try {
     if (site) await mountPublication(page, site);
     await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
@@ -257,6 +263,7 @@ export async function emberInteractions(browser, origin, site) {
     await checkTarget(activity);
     await tap('add-dinner');
     await path('/diary/add');
+    await checkSheetFocus();
     const backdrop = () => id('sheet-backdrop').evaluate((el) => getComputedStyle(el).backgroundColor);
     assert.equal(await backdrop(), 'rgba(0, 0, 0, 0.2)');
     await page.reload();
@@ -313,11 +320,13 @@ export async function emberInteractions(browser, origin, site) {
     }
     await page.keyboard.press('Enter');
     await path('/activity/log');
+    await checkSheetFocus();
     assert.equal(await backdrop(), 'rgba(0, 0, 0, 0.2)');
     assert.ok(await id('log-workout').evaluate((el) => !!el.closest('[inert]')));
     assert.ok(await id('tabs').evaluate((el) => el.inert));
     await page.keyboard.press('Escape');
     await path('/activity');
+    await page.waitForSelector('[data-testid="log-workout-inline"]:focus');
     await page.setViewportSize({ width: 390, height: 844 });
     // Returning from a sheet and then switching tabs must keep the tab's
     // own scroll frame. A generic inert wrapper loses that association.
@@ -327,10 +336,12 @@ export async function emberInteractions(browser, origin, site) {
     await diary.evaluate(el => { el.scrollTop = 200; });
     const saved = await diary.evaluate(el => el.scrollTop);
     assert.ok(saved > 0);
-    await tap('fab-diary');
+    await id('fab-diary').press('Enter');
     await id('add-cancel').waitFor();
+    await checkSheetFocus();
     await page.keyboard.press('Escape');
     await path('/diary');
+    await page.waitForSelector('[data-testid="fab-diary"]:focus');
     await tap('tab-activity');
     await tap('tab-diary');
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
