@@ -8,7 +8,7 @@ import { publishedCanvas, sharedControls, studioSettings } from './tests/publish
 import { cli } from './sdk.mjs';
 import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
 import { studioData } from './tests/studio-data.mjs';
-import { checkTarget, fixturePublication, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
+import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
 import { emberInput, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
@@ -89,7 +89,6 @@ async function run(origin, body) {
         continue;
       }
       if (!started) {
-        if (origin === studio) await fixturePublication(page, studio);
         await page.goto(origin + JSON.parse(config('at') || '"/"'));
         started = true;
         await settle();
@@ -403,6 +402,19 @@ async function projectTabs() {
     await wait(page, name);
     return page;
   };
+  async function loaded(page, name) {
+    const frame = page.locator('[data-testid="canvas-stage"] iframe[src*="__ed_frame="]').first();
+    const content = frame.contentFrame();
+    const target = name === 'Ember' ? content.getByTestId('water-count').first() : content.getByText('Screen preview');
+    await target.waitFor({ state: 'attached' });
+    const origin = await frame.evaluate(el => new URL(el.src).origin);
+    if (process.env.BUILTIN_PREVIEWS === '1') {
+      assert.ok(await frame.evaluate(el => el.getRootNode().host?.matches('exact-preview[data-exact-preview]')));
+      const allowed = await page.locator('script[data-preview-origins]').getAttribute('data-preview-origins');
+      assert.ok(allowed.split(' ').includes(origin));
+    }
+    return origin;
+  }
   const resize = async (page, width) => {
     await page.locator('[data-testid^="view-view-"]').first().click();
     const field = page.getByTestId('frame-width');
@@ -421,6 +433,23 @@ async function projectTabs() {
   try {
     const a = await open(ember, 'Ember'),
       b = await open(fixture, 'Library');
+    const first = await loaded(a, 'Ember'), second = await loaded(b, 'Library');
+    assert.notEqual(first, second);
+    if (process.env.BUILTIN_PREVIEWS === '1') {
+      const policy = await a.evaluate(async unknown => {
+        const list = document.querySelector('script[data-preview-origins]').dataset.previewOrigins;
+        const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+        const probe = document.querySelector('exact-preview[data-exact-preview]').cloneNode(false);
+        probe.setAttribute('src', unknown);
+        document.body.append(probe);
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const blocked = !probe.shadowRoot?.querySelector('iframe');
+        probe.remove();
+        return { list, csp, blocked };
+      }, unconnected);
+      assert.equal(policy.csp, 'frame-src ' + policy.list);
+      assert.ok(!policy.list.split(' ').includes(unconnected) && policy.blocked);
+    }
     await Promise.all([resize(a, '512'), resize(b, '640')]);
     await Promise.all([a.reload(), b.reload()]);
     await check(a, 'Ember', '512');
@@ -430,6 +459,7 @@ async function projectTabs() {
     await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
     await a.getByRole('menuitemradio', { name: /^Library/ }).click();
     await check(a, 'Library', '640');
+    assert.equal(await loaded(a, 'Library'), second);
     const retained = await previousMarks.evaluate((node) => node.isConnected);
     if (!retained) assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
       'The retired editor must release its drawing surface');
@@ -438,6 +468,11 @@ async function projectTabs() {
     assert.equal(await canvas.count(), 1);
     assert.notEqual(await canvas.evaluate((node) => node.toDataURL()), before,
       'Switching from a 512px to a 640px frame must repaint the drawing surface');
+    await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await a.getByRole('menuitemradio', { name: /^Ember/ }).click();
+    await check(a, 'Ember', '512');
+    assert.equal(await loaded(a, 'Ember'), first);
+    assert.equal(await loaded(b, 'Library'), second);
   } finally {
     await context.close();
   }

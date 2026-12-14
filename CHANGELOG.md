@@ -6,7 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- Run `bun run dev:exact3 --builtin-previews` to use [SDK-managed previews](docs/development.md#published-studio-previews) for the paired Ember app. Omit the flag when switching between projects.
+- Run `bun run dev:exact3 --builtin-previews` to use [SDK-managed previews](docs/development.md#published-studio-previews) for the paired Ember app. Add `--preview-project=http://127.0.0.1:5174` for each additional local app you want to preview and switch between.
 
 - Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
 
