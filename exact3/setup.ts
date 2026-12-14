@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cache, matchesRevision, revision, sdk } from './sdk.mjs';
 
@@ -6,14 +6,15 @@ const root = resolve(import.meta.dir, '..');
 const target = resolve(root, '.exact/exact3-target');
 mkdirSync(target, { recursive: true });
 
-function run(cmd: string[], cwd = root) {
+function run(cmd: string[], cwd = root, capture = false) {
   const result = Bun.spawnSync(cmd, {
     cwd,
-    stdout: 'inherit',
+    stdout: capture ? 'pipe' : 'inherit',
     stderr: 'inherit',
     env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_DEV_DEBUG: '0' },
   });
   if (!result.success) process.exit(result.exitCode || 1);
+  return result.stdout?.toString() ?? '';
 }
 if (sdk === cache && !existsSync(sdk)) {
   // Only expose a complete checkout, so a failed fetch can be retried.
@@ -27,7 +28,15 @@ if (!matchesRevision(sdk))
   throw Error('Set EXACT3 to an Exact3 checkout at ' + revision);
 if (!existsSync(resolve(sdk, 'node_modules/playwright-core/index.mjs')))
   run(['bun', 'install', '--frozen-lockfile'], sdk);
-run(['cargo', 'build', '--locked', '-p', 'exact-cli', '-p', 'contract', '-p', 'exact-js-ts-build', '--bins'], sdk);
+// Use the reader built for this exact publisher, even when Cargo has
+// retained output directories for older pins or build profiles.
+const messages = run(['cargo', 'build', '--locked', '--message-format=json-render-diagnostics',
+  '-p', 'exact-cli', '-p', 'contract', '-p', 'exact-js-ts-build', '--bins'], sdk, true);
+const readers = messages.trim().split('\n').map((line) => JSON.parse(line))
+  .filter((m) => m.reason === 'build-script-executed' && m.package_id.includes('exact-static-web'))
+  .map((m) => resolve(m.out_dir, 'reader.wasm'));
+if (readers.length !== 1) throw Error('Expected one Exact3 web Markdown reader');
+copyFileSync(readers[0], resolve(target, 'reader.wasm'));
 // Match the native driver versions in the pinned SDK's js/ts-build.
 if (!process.env.EXACT_TS_TOOLS_DIR) {
   const tools = resolve(target, 'ts-tools');

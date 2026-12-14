@@ -188,6 +188,7 @@ async function build(name: string) {
     ? await (await import('./tests/studio-site')).studioSite(dir, bin + '/exact')
     : new Map<string, Blob>();
   if (name === 'studio') {
+    files.set('/studio-reader.wasm', Bun.file(resolve(target, 'reader.wasm')));
     files.set('/studio-data.js', await bundleJS('studio-data'));
     files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));
   }

@@ -1,6 +1,7 @@
 import { session } from './session';
 import { presenter } from './dom';
 import { create } from './studio/modules/web/index';
+import { renderReply } from './studio/modules/web/reply';
 import { render } from '../studio/render';
 import { element } from '../studio/modules/web/index';
 
@@ -23,6 +24,9 @@ async function answer(name, args, signal) {
 }
 
 const views = {
+  'studio-reply'(node, props) {
+    renderReply(node, props.reply);
+  },
   'studio-data'(node, props) {
     if (node.isConnected) return;
     create('studio-data', node, '{}', (event, ...args) => props[event](null, ...args));

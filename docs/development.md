@@ -40,7 +40,11 @@ The worker forwards only `/_studio/` requests to the requesting tab. The [adapte
 
 Run `CASE='^studio data publication' bun run test:exact3` for the [published data screen](../exact3/tests/studio-data.contract). It exercises all 18 endpoints, including idle and error responses, with fixture replies for live previews, Expo setup and agent records. It checks that two preview updates use one subscription. It also tests a second tab, undo, redo, camera persistence and reload. The launcher supplies the adapter bundle and worker alongside the publisher output.
 
-Full Studio publication still stops at [live chat Markdown](https://github.com/expo/exact3/issues/1134). Isolating that view in a scratch copy exposed the preview-engine hatch and dynamic pressed styles. Further checks with those isolated reached drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms and other dynamic styles. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+**Chat replies.** Rerun `bun run setup:exact3` after upgrading the SDK. Setup copies the Markdown reader from the pinned web publisher's Cargo output. The launcher serves it at `/studio-reader.wasm` and the [reply module](../exact3/studio/modules/web/reply.js) loads it on the first assistant reply. When upgrading, check the reader's binary format against `web/src/live_reader.rs` in the SDK.
+
+[Exact3's live Markdown support](https://github.com/expo/exact3/issues/1134) accepts a keyed loop with a single text node per row. The Studio transcript interleaves assistant replies with user messages, steps and interactive diffs. It keeps these in one ordered loop and uses the same reader for assistant text only. Links, images, values above 16 KiB or 512 pieces and replies without a working reader stay literal. Run `CASE='studio data publication|the chat changes' bun run test:exact3` to compare mixed rows with the built-in reader and exercise chat, undo and the timeline.
+
+Full Studio publication now stops at the preview-engine hatch and a dynamic pressed style in the layer tree. Earlier checks with those isolated reached drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms and other dynamic styles. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

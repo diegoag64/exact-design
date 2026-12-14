@@ -194,12 +194,8 @@ component ChatDrawer:
                         white-space="nowrap"
                         text-overflow="ellipsis"
               if e.kind == "text":
-                text e.text markup="markdown"
-                  font="type.heading"
-                  line-height=1.55
-                  color="ink.primary"
-                  overflow-wrap="break-word"
-                  testId=`chat-text-${e.id}`
+                column font="type.heading" white-space="pre-wrap" line-height=1.55 color="ink.primary" overflow-wrap="break-word" testId=`chat-text-${e.id}`:
+                  studio-reply reply=e.text
               if e.kind == "step":
                 row gap=8 align-items="center" color="ink.muted" min-width=0 testId=`chat-step-${e.id}`:
                   if e.state == "active":
