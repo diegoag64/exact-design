@@ -91,11 +91,23 @@ export async function connect(send, signal) {
     }
   }, { signal });
 
-  const registration = await worker.register('/studio-worker.js');
-  await worker.ready;
-  if (worker.controller !== registration.active) {
-    await new Promise((resolve) => worker.addEventListener('controllerchange', resolve, { once: true, signal }));
-  }
-  if (worker.controller !== registration.active) throw Error('Studio worker did not take control');
+  // Hard reload bypasses the existing worker without activating a new one.
+  // Listen before requesting control, and surface a failed startup to Contract.
+  const startup = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+  await new Promise((resolve, reject) => {
+    startup.addEventListener('abort', () => reject(startup.reason), { once: true });
+    worker.register('/studio-worker.js').then(() => worker.ready).then((registration) => {
+      if (startup.aborted) return;
+      const check = () => {
+        if (worker.controller && worker.controller === registration.active) {
+          worker.removeEventListener('controllerchange', check);
+          resolve();
+        }
+      };
+      worker.addEventListener('controllerchange', check, { signal: startup });
+      if (!worker.controller) registration.active.postMessage('claim');
+      check();
+    }).catch(reject);
+  });
   if (!signal.aborted) send('load');
 }

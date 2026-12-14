@@ -1,6 +1,11 @@
 // Same-origin Exact3 sources belong to the tab that made the request. Keep
 // the editor and its file handles there, even if the worker is restarted.
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', (event) => {
+  if (event.data === 'claim' && event.source?.type === 'window' &&
+      event.source.frameType === 'top-level' && event.origin === self.location.origin)
+    event.waitUntil(self.clients.claim());
+});
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);

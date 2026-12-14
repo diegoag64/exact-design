@@ -50,6 +50,10 @@ export async function studioData(browser, studio, helper) {
     await expect('camera 14 -9 1.25');
     await page.reload();
     await expect('camera 14 -9 1.25');
+    const session = await context.newCDPSession(page);
+    await Promise.all([page.waitForEvent('load'), session.send('Page.reload', { ignoreCache: true })]);
+    await session.detach();
+    await expect('camera 14 -9 1.25');
     await expect(key);
     await expect('screens 2');
     await expect('drafts 0');
