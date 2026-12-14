@@ -1,10 +1,9 @@
 import { publishEmber, type Site } from './published-ember';
-import { mkdtemp, cp, copyFile, rm, symlink, writeFile, unlink, mkdir } from 'node:fs/promises';
+import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
-import { validatePresenter } from './session.js';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { builds, digests } from '../tools/exact3-inspection';
 import { readdirSync, existsSync, watch } from 'node:fs';
@@ -14,19 +13,22 @@ const bin = resolve(target, 'debug');
 const built = await Bun.file(resolve(target, 'revision')).text().catch(() => '');
 if (
   built !== revision || !matchesRevision(sdk) ||
-  !['design-presenter', 'contract', 'exact'].every((name) => existsSync(resolve(bin, name)))
+  !['design-metadata', 'contract', 'exact'].every((name) => existsSync(resolve(bin, name)))
 )
   throw Error('Run bun run setup:exact3 before starting Exact3.');
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
-if (process.argv.includes('--publish-ember')) {
-  const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
+const buildOnly = process.argv.includes('--build');
+const outputRoot = resolve('.exact/exact3-web', randomUUID());
+if (buildOnly || process.argv.includes('--publish-ember')) {
+  const site = buildOnly ? resolve(outputRoot, 'ember') :
+    resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
   const result = Bun.spawnSync(
     [cli, '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
     { stdout: 'inherit', stderr: 'inherit' },
   );
   if (result.success) console.log('Published Ember at ' + site);
-  process.exit(result.exitCode);
+  if (!buildOnly || !result.success) process.exit(result.exitCode);
 }
 // Keep both diagnostics visible even when the first app fails publication.
 if (process.argv.includes('--check-web')) {
@@ -57,24 +59,18 @@ const testing = process.argv.includes('--test');
 if (testing) process.env.EXACT_DESIGN_TEST = '1';
 const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
-const buildOnly = process.argv.includes('--build');
-const connected = process.argv.includes('--published');
 const snapshots = new Map<string, Site>();
-const publishedStudio = connected || process.argv.includes('--published-studio');
-const publishStudio = process.argv.includes('--publish-studio') || (buildOnly && publishedStudio);
-const previous = new Map<string, string>();
+const publishStudio = process.argv.includes('--publish-studio') || buildOnly;
 const contractFiles = (dir: string) =>
   readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
-function project(dir: string, files = contractFiles(dir)) {
-  const result = Bun.spawnSync([bin + '/design-presenter', ...files], {
+function metadata(dir: string, files: string[]) {
+  const result = Bun.spawnSync([bin + '/design-metadata', ...files], {
     cwd: dir,
     env: { ...process.env, EXACT_ROOT: sdk },
     stderr: 'inherit',
   });
-  if (!result.success) throw Error('The comparison preview cannot project this Contract.');
-  const app = JSON.parse(result.stdout.toString());
-  validatePresenter(app);
-  return app;
+  if (!result.success) throw Error('Cannot read Contract service parameters and routes.');
+  return JSON.parse(result.stdout.toString());
 }
 async function compile(name: string, dir: string, stage = false) {
   const files = contractFiles(dir);
@@ -90,27 +86,9 @@ async function compile(name: string, dir: string, stage = false) {
     { cwd: dir, env: { ...process.env, EXACT_ROOT: sdk }, stderr: 'inherit', stdout: 'inherit' },
   );
   if (await proc.exited) throw Error(name + ' compilation failed');
-  const app = project(dir, files);
+  const app = metadata(dir, files);
   const map = await Bun.file(plan + '.map.json').json();
   app.digest = map.digest;
-  app.testing = testing;
-  app.sites = {};
-  app.sharedSites = {};
-  const rootComponent = name === 'ember' ? 'App' : 'Studio';
-  const address = ({ file, line, col }: { file: string; line: number; col: number }) =>
-    [basename(file), line, col].join(':');
-  map.nodes.forEach((node: any, i: number) => {
-    // Compiled-once bodies have a declaration but no caller chain. A nested
-    // inline expansion can leave multiple sites at one address (exact3#1235).
-    // Never choose an arbitrary edit target in that case.
-    if (!node.chain.length && node.component !== rootComponent) {
-      const key = address(node);
-      app.sharedSites[key] = Object.hasOwn(app.sharedSites, key) ? null : i;
-      return;
-    }
-    const key = [node, ...node.chain].map(address).join('/');
-    app.sites[key] ??= i;
-  });
   const forma = Bun.spawnSync([bin + '/contract', 'forma', 'ir', dir], {
     cwd: dir,
     env: { ...process.env, EXACT_ROOT: sdk },
@@ -121,28 +99,20 @@ async function compile(name: string, dir: string, stage = false) {
   app.tokens = Object.fromEntries(
     ir.tokens.map((t: { name: string; values: string[] }) => [t.name, t.values[0]]),
   );
-  app.icons = Object.fromEntries(
-    (ir.icons ?? [])
-      .filter((i: { svg?: string }) => i.svg)
-      .map((i: { name: string; svg: string }) => [i.name, i.svg]),
-  );
   const after = await digests(dir, sources);
   if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Source changed during compilation.');
   app.version = createHash('sha256').update(JSON.stringify(after)).digest('hex');
-  return { app, map, ir, after, plan };
+  return { app, map, ir, after };
 }
-// The comparison iframe uses the current route, shared board and a separately
-// compiled copy of the Contract and theme. Drop it when chat releases the build.
 async function build(name: string) {
   const dir = resolve(import.meta.dir, name);
-  const { app, map, ir, after, plan } = await compile(name, dir);
-  async function bundleJS(entry = name) {
+  const { app, map, ir, after } = await compile(name, dir);
+  async function bundleData() {
     const bundle = await Bun.build({
-      entrypoints: [resolve(import.meta.dir, entry + '.js')],
+      entrypoints: [resolve(import.meta.dir, 'studio-data.js')],
       target: 'browser',
       external: ['/studio-data.js', '/exact-pkg/clipboard/clipboard.mjs'],
       define: {
-        STUDIO_GRANTS: JSON.stringify(manifest.grants ?? []),
         STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
         STUDIO_SOURCES: JSON.stringify(app.sources),
         STUDIO_PRESS: JSON.stringify({
@@ -156,18 +126,18 @@ async function build(name: string) {
     return bundle.outputs[0];
   }
 
-  const manifest = await Bun.file(dir + '/app.json').json();
-  if (name === 'studio' && (publishedStudio || publishStudio)) {
+  if (name === 'studio') {
     const temp = publishStudio ? null : await mkdtemp(resolve(tmpdir(), 'studio-release-'));
-    const site = temp ? resolve(temp, 'site') :
+    const site = temp ? resolve(temp, 'site') : buildOnly ? resolve(outputRoot, 'studio') :
       resolve(process.env.STUDIO_SITE || '.exact/exact3-published/studio-' + randomUUID());
     try {
-      const proc = Bun.spawn([cli, '--static-web', 'build', dir, '--out', site], {
+      const source = testing && temp ? await (await import('./tests/studio-probes.mjs')).probeStudio(dir, temp) : dir;
+      const proc = Bun.spawn([cli, '--static-web', 'build', source, '--out', site], {
         stdout: 'inherit', stderr: 'inherit',
       });
       if (await proc.exited) throw Error('Studio publication failed');
       // The local data service and Markdown reader live at the worker's root.
-      await Bun.write(resolve(site, 'studio-data.js'), await bundleJS('studio-data'));
+      await Bun.write(resolve(site, 'studio-data.js'), await bundleData());
       await copyFile(resolve(import.meta.dir, 'studio-worker.js'), resolve(site, 'studio-worker.js'));
       await copyFile(resolve(target, 'reader.wasm'), resolve(site, 'studio-reader.wasm'));
       if (publishStudio) {
@@ -195,37 +165,17 @@ async function build(name: string) {
       if (temp) await rm(temp, { recursive: true, force: true });
     }
   }
-  const published = connected && name === 'ember' ? await publishEmber(dir, { app, after }) : null;
-  let css = published ? '' : await Bun.file(resolve(import.meta.dir, 'base.css')).text();
-  if (!published && name === 'ember') css += await Bun.file(resolve(dir, 'modules/web/ember.css')).text();
-  const html =
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>' +
-    manifest.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
-    '</title><link rel="stylesheet" href="/base.css"></head><body><div id="exact-root"></div><script type="module" src="/main.js"></script></body></html>';
-  const routes = app.routes.map((r: any) => ({ name: r.name, pattern: r.path }));
-  const assets = new Set<string>(Object.values(app.icons));
-  for (const asset of assets) {
-    if (
-      asset.startsWith('/') ||
-      !/^[\w./-]+$/.test(asset) ||
-      asset.split('/').includes('..') ||
-      !existsSync(resolve(dir, 'assets', asset))
-    )
-      throw Error('Invalid icon path ' + asset);
-  }
-  const data = published ? '' : JSON.stringify(app);
+  const manifest = await Bun.file(dir + '/app.json').json();
+  const published = await publishEmber(dir, { app, after });
   async function hold(changes?: SourceChange[]) {
     const id = randomUUID().replaceAll('-', '');
     if (!changes) {
-      if (published) snapshots.set(id, published);
-      else previous.set(id, data);
+      snapshots.set(id, published);
     } else {
       const temp = await mkdtemp(resolve(tmpdir(), 'exact3-compare-'));
       try {
-        if (published) {
-          for (const folder of ['assets', 'modules'])
-            await cp(resolve(dir, folder), resolve(temp, folder), { recursive: true });
-        } else await symlink(resolve(dir, 'assets'), resolve(temp, 'assets'), 'dir');
+        for (const folder of ['assets', 'modules'])
+          await cp(resolve(dir, folder), resolve(temp, folder), { recursive: true });
         for (const file of Object.keys(after)) await copyFile(resolve(dir, file), resolve(temp, file));
         for (const change of changes) {
           if (basename(change.file) !== change.file || !change.file.match(/\.(contract|forma)$/))
@@ -235,8 +185,7 @@ async function build(name: string) {
           else await writeFile(path, change.after);
         }
         const staged = await compile(name, temp, true);
-        if (published) snapshots.set(id, await publishEmber(temp, staged));
-        else previous.set(id, JSON.stringify(staged.app));
+        snapshots.set(id, await publishEmber(temp, staged));
       } finally {
         await rm(temp, { recursive: true, force: true });
       }
@@ -244,69 +193,26 @@ async function build(name: string) {
     return {
       id,
       release() {
-        previous.delete(id);
         snapshots.delete(id);
       },
     };
   }
-  const origin = 'http://127.0.0.1:' + (name === 'studio' ? port : port + 1);
-  const bundle = published ? null : await bundleJS();
-  const files = testing && name === 'studio'
-    ? await (await import('./tests/studio-site')).studioSite(dir, cli)
-    : new Map<string, Blob>();
-  if (name === 'studio') {
-    files.set('/exact-pkg/clipboard/clipboard.mjs', Bun.file(resolve(sdk, 'modules/packages/clipboard/web/clipboard.mjs')));
-    files.set('/studio-reader.wasm', Bun.file(resolve(target, 'reader.wasm')));
-    files.set('/studio-data.js', await bundleJS('studio-data'));
-    files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));
-  }
-  if (name === 'ember') {
-    builds.set(origin, {
-      dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold, published: !!published,
-      async validate(stage) {
-        project(stage);
-        if (!published) return;
-        const check = Bun.spawn([cli, 'check', 'web', 'app.contract', '--json'], {
-          cwd: stage, stdout: 'pipe', stderr: 'inherit',
-        });
-        const report = await new Response(check.stdout).json();
-        if (await check.exited)
-          throw Error(report.findings.find((item: any) => item.severity === 'error')?.message ?? 'Web publication refused');
-      },
-    });
-  }
-  if (buildOnly && bundle) {
-    const out = resolve(root, '.exact/exact3-web', name);
-    await mkdir(out, { recursive: true });
-    for (const [path, file] of files) await Bun.write(out + path, file);
-    for (const file of assets) {
-      const target = resolve(out, 'assets', file);
-      await mkdir(resolve(target, '..'), { recursive: true });
-      await copyFile(resolve(dir, 'assets', file), target);
-    }
-    await Promise.all([
-      Bun.write(resolve(out, 'main.js'), bundle),
-      Bun.write(resolve(out, 'contract.json'), data),
-      Bun.write(resolve(out, 'index.html'), html),
-      Bun.write(resolve(out, 'base.css'), css),
-      copyFile(plan, resolve(out, 'app.plan')),
-      copyFile(plan + '.map.json', resolve(out, 'app.plan.map.json')),
-    ]);
-  }
+  const origin = 'http://127.0.0.1:' + (port + 1);
+  builds.set(origin, {
+    dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
+    async validate(stage) {
+      const check = Bun.spawn([cli, 'check', 'web', 'app.contract', '--json'], {
+        cwd: stage, stdout: 'pipe', stderr: 'inherit',
+      });
+      const report = await new Response(check.stdout).json();
+      if (await check.exited)
+        throw Error(report.findings.find((item: any) => item.severity === 'error')?.message ?? 'Web publication refused');
+    },
+  });
   return async function serve(req: Request) {
     const url = new URL(req.url);
     const path = url.pathname;
     if (url.origin !== origin) return new Response('Forbidden', { status: 403 });
-    if (files.has(path)) return new Response(files.get(path));
-    const saved =
-      name === 'ember' && path.match(/^\/\.exact\/gen\/([a-f0-9]{32})\/(index\.html|contract\.json)$/);
-    if (saved && previous.has(saved[1])) {
-      if (saved[2] === 'contract.json')
-        return new Response(previous.get(saved[1]), { headers: { 'content-type': 'application/json' } });
-      return new Response(html.replace('<html ', '<html data-before="' + saved[1] + '" '), {
-        headers: { 'content-type': 'text/html' },
-      });
-    }
     if (path === '/__dev/inspect.js') return new Response(Bun.file(resolve(import.meta.dir, 'inspect.js')));
     if (path === '/__dev/digest')
       return new Response(app.version, { headers: { 'cache-control': 'no-store' } });
@@ -315,41 +221,26 @@ async function build(name: string) {
         plan: app.digest,
         tokens: Object.fromEntries(Object.entries(app.tokens).map(([k, v]) => [k, [v]])),
       });
-    if (path === '/routes.json') return Response.json({ routes });
+    if (path === '/routes.json') return Response.json({ routes: app.routes });
     if (path === '/manifest.json') return Response.json(manifest);
-    if (published) {
-      if (path === '/__dev/preview.js') return new Response(Bun.file(resolve(import.meta.dir, 'published-preview.js')));
-      const id = url.searchParams.get('__ed_before');
-      const site = id === null ? published : snapshots.get(id);
-      const index = path.endsWith('/') ? path + 'index.html' : path + '/index.html';
-      let file = site?.get(path) ?? site?.get(index);
-      // SDK data modules have content-addressed URLs. A held page can
-      // still import its own module after the active app.ts changes.
-      if (!file && id === null && path.startsWith('/assets/')) {
-        for (const snapshot of snapshots.values()) {
-          file = snapshot.get(path);
-          if (file) break;
-        }
+    if (path === '/__dev/preview.js') return new Response(Bun.file(resolve(import.meta.dir, 'published-preview.js')));
+    const id = url.searchParams.get('__ed_before');
+    const site = id === null ? published : snapshots.get(id);
+    const index = path.endsWith('/') ? path + 'index.html' : path + '/index.html';
+    let file = site?.get(path) ?? site?.get(index);
+    // SDK data modules have content-addressed URLs. A held page can
+    // still import its own module after the active app.ts changes.
+    if (!file && id === null && path.startsWith('/assets/')) {
+      for (const snapshot of snapshots.values()) {
+        file = snapshot.get(path);
+        if (file) break;
       }
-      if (!file) return new Response('Not found', { status: 404 });
-      return new Response(file, { headers: {
-        'cache-control': 'no-store',
-        'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:" + port,
-      } });
     }
-    if (path === '/contract.json')
-      return new Response(data, { headers: { 'content-type': 'application/json' } });
-    if (path === '/base.css') return new Response(css, { headers: { 'content-type': 'text/css' } });
-    if (path === '/main.js') return new Response(bundle);
-    if (path.startsWith('/assets/') && assets.has(path.slice(8))) return new Response(Bun.file(dir + path));
-    if (routes.some((r: any) => r.pattern === path))
-      return new Response(html, {
-        headers: {
-          'content-type': 'text/html',
-          'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:" + port,
-        },
-      });
-    return new Response('Not found', { status: 404 });
+    if (!file) return new Response('Not found', { status: 404 });
+    return new Response(file, { headers: {
+      'cache-control': 'no-store',
+      'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:" + port,
+    } });
   };
 }
 if (publishStudio) await build('studio');
@@ -390,7 +281,7 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk, PUBLISHED_PAIR: connected ? '1' : '', SHARED_CHART_BUILD: charts.id }, stdout: 'inherit', stderr: 'inherit' },
+      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
     charts.release();

@@ -57,8 +57,6 @@ dialog[role='alertdialog']::before,
 dialog[role='alertdialog'] > :not(button) {
   grid-column: 1 / -1;
 }
-/* The official renderer groups the actions, the comparison host places
-   the buttons directly in the dialog grid. */
 dialog[role='alertdialog'] > :has(> button) {
   gap: 12px;
 }

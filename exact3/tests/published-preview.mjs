@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
+import { probe } from './studio-probes.mjs';
+
+export async function studioSettings(browser, studio) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  try {
+    // Seed a clean origin before Studio's first script reads settings.
+    await page.goto(studio + '/studio-worker.js');
+    await page.evaluate(() => {
+      const old = { studioTheme: 'dark', screenTheme: 'dark', previewBlur: false, planView: true, px: 432, py: 123, zoom: 1.5 };
+      for (const [key, value] of Object.entries(old)) localStorage.setItem('state:' + key, JSON.stringify(value));
+      localStorage.setItem('exact:persist:v1:1458b33ae464:screenTheme', '"light"');
+    });
+    await page.goto(studio);
+    const editor = page.getByTestId('editor');
+    await page.getByTestId('layer-title').waitFor();
+    for (const [key, value] of Object.entries({
+      studioTheme: 'dark', screenTheme: 'light', previewBlur: false, planView: true, px: 432, py: 123, zoom: 1.5,
+    })) assert.equal(await editor.getAttribute(probe(key)), String(value), key);
+    await page.getByTestId('toggle-plan').click();
+    await page.locator('[data-testid="editor"][data-plan-view="off"]').waitFor();
+    await page.reload();
+    await page.getByTestId('layer-title').waitFor();
+    assert.equal(await editor.getAttribute('data-plan-view'), 'off');
+    assert.equal(await page.evaluate(() => localStorage.getItem('state:planView')), 'true');
+    assert.equal(await page.evaluate(() => localStorage.getItem('exact:settings:dev.exactdesign.studio:1:planView')), 'false');
+  } finally {
+    await page.context().close();
+  }
+}
 
 // Drive Studio's preview subscription so a measurement only passes if the
 // helper accepts it for this frame's route, dimensions and list sample.
@@ -40,6 +70,15 @@ export async function publishedCanvas(browser, helper, ember, build) {
     for (const rows of [5, 10, 20, 0]) await autoFrame(page, helper, ember, rows);
     // Navigate away from the entry route before loading the held build.
     await page.getByTestId('tab-activity').first().click();
+    await page.getByTestId('hourly').waitFor();
+    // Trigger one live rebuild without writing to the demo source. The new
+    // document must retain both the current route and the original frame.
+    const oldBuild = await page.evaluate(() => window.__exactDesignBuild);
+    await page.route('**/__dev/digest', route => route.fulfill({ body: 'rebuilt' }), { times: 1 });
+    await page.waitForFunction(old => window.__exactDesignBuild && window.__exactDesignBuild !== old, oldBuild);
+    const entry = new URL(await page.evaluate(() => window.__exactDesignEntry));
+    assert.equal(entry.pathname, '/activity');
+    assert.equal(entry.searchParams.get('__ed_frame'), 'sample-0');
     await page.getByTestId('hourly').waitFor();
     await page.evaluate(async (id) => {
       const { compare } = await import('/__exact_design/compare-client.js');

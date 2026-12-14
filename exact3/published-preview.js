@@ -61,8 +61,22 @@
     event.stopImmediatePropagation();
     event.preventDefault();
   }, true);
-  if (!held) setInterval(async () => {
+  if (held) return;
+  // Register before the SDK router so only a rebuild bypasses in-app
+  // navigation and loads the new document.
+  let rebuilding;
+  window.navigation?.addEventListener('navigate', event => {
+    if (event.destination.url === rebuilding) event.stopImmediatePropagation();
+  }, true);
+  setInterval(async () => {
     const reply = await fetch('/__dev/digest').catch(() => null);
-    if (reply?.ok && (await reply.text()) !== version) location.replace(window.__exactDesignEntry || location.href);
+    if (!reply?.ok || (await reply.text()) === version) return;
+    // The app may have navigated since the frame opened. Restore only the
+    // Studio parameters stripped before the router started.
+    const current = new URL(location.href);
+    for (const [name, value] of params)
+      if (name.startsWith('__ed_')) current.searchParams.set(name, value);
+    rebuilding = current.href;
+    location.replace(rebuilding);
   }, 2000);
 })();

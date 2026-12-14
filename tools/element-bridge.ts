@@ -288,7 +288,7 @@ export class ElementBridge {
     if(before){
       if(!/^[a-f0-9]{32}$/.test(before))return new Response(null,{status:400});
       // Published Ember has a different entry document for each route.
-      if(exact3Builds.get(this.target)?.published)target.searchParams.set('__ed_before',before);
+      if(exact3Builds.has(this.target))target.searchParams.set('__ed_before',before);
       else target.pathname=`/.exact/gen/${before}/index.html`;
     }
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);

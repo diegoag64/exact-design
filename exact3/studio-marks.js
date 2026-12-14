@@ -31,8 +31,7 @@ export function mountMarks(node) {
   document.fonts.addEventListener('loadingdone', fonts);
   return {
     update(p) {
-      // The web publisher serializes module props as strings. The comparison
-      // host passes Contract numbers and booleans directly.
+      // The web publisher serializes module props as strings.
       const next = [
         p.drawing, p.selection, Number(p.magnification), Number(p.panX), Number(p.panY),
         Number(p.dragX), Number(p.dragY), String(p.resizing) === 'true',
