@@ -3,9 +3,26 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { previewProjects, publishPreviewPolicy } from '../builtin-previews';
+import { bridgeFor, stopElementBridges } from '../../tools/element-bridge';
+import { projectUrl } from '../../studio/project';
 
 const ember = 'http://127.0.0.1:5274';
 const other = 'http://localhost:5174';
+
+for (const address of ['http://localhost:80', 'http://127.0.0.1:06981']) {
+  test(`onboarding and canvas reuse the declared bridge for ${address}`, () => {
+    const origin = new URL(address).origin;
+    const projects = previewProjects([ember, address], 5273);
+    try {
+      const onboarding = bridgeFor(projectUrl(address));
+      expect(onboarding.origin).toBe(projects.get(origin));
+      expect(onboarding.target).toBe(origin);
+      expect(bridgeFor(origin)).toBe(onboarding);
+    } finally {
+      stopElementBridges();
+    }
+  });
+}
 
 test('preview projects are distinct local apps with private bridge ports', () => {
   const projects = previewProjects([ember, other, other + '/'], 5273);

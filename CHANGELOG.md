@@ -82,6 +82,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Onboarding previews now use the same bridge as the canvas when a local app address includes an explicit HTTP port 80 or leading zeros in the port.
+
 - Opening an Exact3 Ember link to Add Food or Log Workout now focuses the sheet title once the journal loads. Embedded previews leave focus in Studio.
 - Exact3 Studio waits for the workspace before accepting input. If storage is unavailable, the editor shows a readable error instead of an empty project. Rerun `bun run setup:exact3` and restart the launcher for the updated SDK.
 - Tab skips closed menus in Exact3 Studio. Opening Appearance makes its controls reachable, and Escape returns focus to the button.
