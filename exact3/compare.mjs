@@ -31,6 +31,8 @@ const pairs = [
   ['body', '/onboarding/body', 'ob-weight', 390, 844, 'light'],
   ['plan', '/onboarding/plan', 'plan-kcal', 390, 844, 'light'],
   ['food', '/diary/add', 'food-search', 390, 844, 'light'],
+  ['food-desktop', '/diary/add', 'food-search', 1440, 900, 'light'],
+  ['workout-desktop', '/activity/log', 'save-workout', 1280, 720, 'dark'],
 ];
 async function compare(images) {
   const canvas = document.createElement('canvas');

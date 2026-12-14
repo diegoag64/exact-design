@@ -9,6 +9,45 @@ document.head.append(sheet);
 export const abi = 1;
 export const roster = { 'ember-ring': {}, 'ember-storage': {}, 'ember-controls': {} };
 
+// Match the original app's mask rasterization at fractional icon sizes. Keep
+// the publisher's SVG for inspection, forced colors and hosts blocking data URLs.
+function mountIcons(root, signal) {
+  const selector = 'svg[data-symbol][viewBox="0 0 256 256"]';
+  function paint(svg) {
+    const path = svg.querySelector(':scope > path:only-child');
+    const d = path?.getAttribute('d');
+    if (!d || !/^[Mm][a-zA-Z0-9.,+\s-]+$/.test(d) || path.getAttribute('fill-rule') !== 'nonzero') {
+      svg.removeAttribute('data-ember-mask');
+      svg.style.removeProperty('--ember-mask');
+      return;
+    }
+    const mask = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="${d}"/></svg>`;
+    svg.style.setProperty('--ember-mask', `url("data:image/svg+xml,${encodeURIComponent(mask)}")`);
+    svg.setAttribute('data-ember-mask', '');
+  }
+  const probe = new Image();
+  probe.onload = () => {
+    if (signal.aborted) return;
+    root.querySelectorAll(selector).forEach(paint);
+    const observer = new MutationObserver(records => {
+      for (const { target, addedNodes, attributeName } of records) {
+        // Live style edits can replace the whole style attribute. Ignore
+        // our own mask write, but restore it after a publisher rewrite.
+        if (attributeName === 'style' && (!target.hasAttribute('data-ember-mask') ||
+            target.style.getPropertyValue('--ember-mask'))) continue;
+        if (target.matches(selector)) paint(target);
+        for (const node of addedNodes) {
+          if (node.matches?.(selector)) paint(node);
+          else node.querySelectorAll?.(selector).forEach(paint);
+        }
+      }
+    });
+    observer.observe(root, { subtree: true, childList: true, attributeFilter: ['data-symbol', 'style'] });
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  };
+  probe.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/%3E';
+}
+
 // Contract owns the selected value and tab stop. Route arrow keys through
 // the same button press as a pointer so shared previews update together.
 function moveRadio(event) {
@@ -39,7 +78,12 @@ export function create(tag, element, raw, send) {
     controls?.update(JSON.parse(raw));
     const lifetime = new AbortController();
     // The publisher creates module views before attaching the route tree.
-    queueMicrotask(() => element.closest('main')?.addEventListener('keydown', moveRadio, { signal: lifetime.signal }));
+    queueMicrotask(() => {
+      const root = element.closest('main');
+      if (!root || lifetime.signal.aborted) return;
+      root.addEventListener('keydown', moveRadio, { signal: lifetime.signal });
+      mountIcons(root, lifetime.signal);
+    });
     return {
       update(props) { controls?.update(props); },
       destroy() {

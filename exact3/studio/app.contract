@@ -2532,15 +2532,15 @@ component Studio:
                             row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) data-context-menu="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=4 padding-right=2:
                               column width=(min(element.depth - focusedLayerDepth, 8) * 12) flex-shrink=0 aria-hidden=true
                               if element.hasChildren:
-                                button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(!collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`:
+                                button press=toggleElement(element.id) class=SmallTool width=24 margin-left=-4 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(!collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`:
                                   Icon(
                                     name="chevron-right",
                                     size=12,
                                     angle=(collapsedElements.includes(element.id) ? 0 : 90)
                                   )
                               else:
-                                column width=16 flex-shrink=0
-                              button press=selectElement(element.id) id=`layer-select-${element.id}` data-press-tone="label" testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) hatch="control" data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary"):
+                                column width=20 flex-shrink=0
+                              button press=selectElement(element.id) id=`layer-select-${element.id}` data-press-tone="label" testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) hatch="control" data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 0" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary"):
                                 :active:
                                   background-color="surface.field"
                                 :hover:
@@ -2618,15 +2618,15 @@ component Studio:
                         for group in scene.groups key=group.id:
                           row class=TreeRow hover=hoverRow(group.id) height=28 flex-shrink=0 align-items="center" padding="0 2px 0 4px":
                             if group.filtered:
-                              column width=16 flex-shrink=0
+                              column width=20 flex-shrink=0
                             else:
-                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(!collapsed.includes(group.id)) hatch="control" data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports"):
+                              button press=toggleGroup(group.id) testId=`fold-group-${group.id}` class=SmallTool width=24 margin-left=-4 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${group.name}` aria-expanded=(!collapsed.includes(group.id)) hatch="control" data-tip=(collapsed.includes(group.id) ? "Show viewports" : "Hide viewports"):
                                 Icon(
                                   name="chevron-right",
                                   size=12,
                                   angle=(collapsed.includes(group.id) ? 0 : 90)
                                 )
-                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) hatch="control" data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary"):
+                            button press=focusScreen(group.id) testId=`group-${group.id}` aria-label=(missingRoutes.includes(group.route) ? `${group.name}, route not found` : group.name) hatch="control" data-tip=(missingRoutes.includes(group.route) ? `Route not found · ${doc.projectName} doesn’t list ${group.route}` : group.filtered ? `No ${kindName(scene.filter)} size · Choose All to see this screen` : group.hidden ? "Hidden screen · Show it to see it on the canvas" : "Go to screen · Pan the canvas to this screen") display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 0" border-width=0 border-radius="radius.control" background-color="transparent" color=(group.hidden ? "ink.secondary" : "ink.primary"):
                               :active:
                                 background-color="surface.field"
                               :hover:
@@ -3442,7 +3442,7 @@ component Studio:
                     testId="toggle-plan",
                     press=togglePlanView
                   )
-                  button popovertarget="plan-menu" class=Tool width=16 padding=0 margin-left=-2 aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent":
+                  button popovertarget="plan-menu" class=Tool width=24 padding=0 margin-left=-2 aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent":
                     Icon(name="chevron-down", size=12, angle=0)
                   ToolbarButton(
                     icon="message-circle",

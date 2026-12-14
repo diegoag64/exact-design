@@ -4,6 +4,20 @@ import { checkCopy, stubClipboard } from './studio-input.mjs';
 
 const desktop = { width: 1440, height: 900 };
 
+// Check the hit owner near each edge as well as the layout box. A sibling
+// overlapping a wider button must not take the extra pixels back.
+export async function checkTarget(control) {
+  await control.waitFor();
+  const result = await control.evaluate(el => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const cx = left + width / 2, cy = top + height / 2;
+    const hits = [[-11, 0], [11, 0], [0, -11], [0, 11]].every(([x, y]) =>
+      el.contains(document.elementFromPoint(cx + x, cy + y)));
+    return { id: el.dataset.testid, width, height, hits };
+  });
+  assert.ok(result.width >= 24 && result.height >= 24 && result.hits, JSON.stringify(result));
+}
+
 // Exercise the real drawer on either Studio renderer.
 export async function studioChat(browser, studio, fixture) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
@@ -86,6 +100,9 @@ export async function studioInteractions(browser, studio) {
     await stubClipboard(page);
     await page.goto(studio);
     await button('Description').waitFor();
+    await checkTarget(page.getByTestId('fold-group-screen-1'));
+    await checkTarget(page.getByTestId('plan-options'));
+    await checkTarget(page.getByTestId('toggle-plan'));
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.getByTestId('export').click();
@@ -235,6 +252,9 @@ export async function emberInteractions(browser, origin, site) {
     if (site) await mountPublication(page, site);
     await page.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
     await page.goto(origin);
+    const activity = id('see-activity');
+    await activity.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await checkTarget(activity);
     await tap('add-dinner');
     await path('/diary/add');
     const backdrop = () => id('sheet-backdrop').evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -261,6 +281,10 @@ export async function emberInteractions(browser, origin, site) {
     await path('/diary/add');
     await page.reload();
     await id('add-cancel').waitFor();
+    // A cold sheet route must draw its parent without enabling it.
+    await id('diary-kcal').waitFor();
+    assert.ok(await id('diary-kcal').evaluate(el => !!el.closest('[inert]')));
+    assert.ok(await id('tabs').evaluate(el => el.inert));
     await page.keyboard.press('Escape');
     await path('/diary');
     await page.goBack();

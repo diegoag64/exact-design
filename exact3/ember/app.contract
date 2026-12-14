@@ -564,7 +564,9 @@ component App:
           column role="tabpanel" display=(nav.tab == t.name ? "flex" : "none") id=`panel-${t.name}` position="absolute" inset=0:
             for e in t.stack key=e.id:
               if e.name == "today" || e.name == "diary" || e.name == "activity" || e.name == "profile":
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationBar="none" position="absolute" inset=0 background-color="page" background-image=(e.name == "today" ? "radial-gradient(110% 420px at 50% 0%, var(--ember-soft) 0%, transparent 100%)" : e.name == "diary" ? "radial-gradient(110% 420px at 50% 0%, var(--amber-soft) 0%, transparent 100%)" : e.name == "activity" ? "radial-gradient(110% 420px at 50% 0%, var(--fern-soft) 0%, transparent 100%)" : "radial-gradient(110% 420px at 50% 0%, var(--iris-soft) 0%, transparent 100%)"):
+                // Keep the tab's content mounted behind a sheet, including on a cold deep link.
+                // A covered navigationKey would defer its children until dismissal.
+                column inert=(e.id != top(nav).id) display=(e.id == top(nav).id || sheetOpen ? "flex" : "none") position="absolute" inset=0 background-color="page" background-image=(e.name == "today" ? "radial-gradient(110% 420px at 50% 0%, var(--ember-soft) 0%, transparent 100%)" : e.name == "diary" ? "radial-gradient(110% 420px at 50% 0%, var(--amber-soft) 0%, transparent 100%)" : e.name == "activity" ? "radial-gradient(110% 420px at 50% 0%, var(--fern-soft) 0%, transparent 100%)" : "radial-gradient(110% 420px at 50% 0%, var(--iris-soft) 0%, transparent 100%)"):
                   scroll id=`content-${e.id}` flex=1 min-height=0:
                     column width="100%" max-width="77.5rem" box-sizing="border-box" margin-left="auto" margin-right="auto" padding-left=pad padding-right=pad padding-bottom=(phone ? 120 : 48) gap=18:
                       if e.name == "today":
@@ -1085,7 +1087,7 @@ component Move:
     column class=Card gap=18 testId="move":
       row align-items="center" gap=8:
         Head(title="Move", detail="")
-        button press=pick("activity") appearance="none" display="flex" align-items="center" gap=4 padding=0 border-width=0 background-color="transparent" color="ember-ink" font-size="0.875rem" font-weight=600 testId="see-activity":
+        button press=pick("activity") appearance="none" display="flex" align-items="center" gap=4 padding="4px 0" margin="-4px 0" border-width=0 background-color="transparent" color="ember-ink" font-size="0.875rem" font-weight=600 testId="see-activity":
           text "Activity"
           image "symbol:icon.next" font-size="0.75rem" aria-hidden=true
       row justify-content="space-between" gap=8:

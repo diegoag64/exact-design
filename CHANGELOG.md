@@ -78,6 +78,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Studio's tree and Plan options buttons and Ember's Activity link are easier to tap. Ember keeps the underlying screen visible and inactive when you open a sheet directly. Icons, tab corners and sheet shadows match the original web app more closely.
+
 - In Exact3 Ember, Tab visits each radio group once and the arrow keys move focus and selection together. Studio's preview selectors and Ember's tab dividers now match the original web controls more closely.
 
 - Exact3 Studio carries camera position, themes and other preferences across the renderer upgrade. Rebuilding Ember keeps each live preview on its current screen.
