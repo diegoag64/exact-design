@@ -224,6 +224,22 @@ async function connection() {
     for (const frame of [a, b])
       await frame.getByTestId('add-cancel').first().evaluate((el) => el.click());
     await get('edit-app').click();
+    await get('element-0').waitFor();
+    // macOS delivers contextmenu before the right button is released.
+    // Escape here must cancel the pending menu without finishing Edit mode.
+    await get('canvas-stage').evaluate((stage) => {
+      stage.focus();
+      stage.dispatchEvent(new PointerEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, buttons: 2, clientX: 340, clientY: 180,
+      }));
+    });
+    await page.keyboard.press('Escape');
+    await page.evaluate(async () => {
+      window.dispatchEvent(new PointerEvent('pointerup', { button: 2 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(await page.locator('#studio-menu').isVisible(), false);
+    assert.equal(await page.locator('main').getAttribute('data-canvas-editing'), 'true');
     await get('element-0').click();
     await get('design-source').waitFor();
     assert.match(await get('design-source').textContent(), /app\.contract:\d+/);

@@ -43,6 +43,23 @@ export async function studioData(browser, studio, helper) {
     await page.goto(url);
     await expect('Add screen');
     await checkCopy(page);
+    const source = page.getByTestId('menu-source');
+    const menu = page.locator('#studio-menu');
+    const focusText = () => page.evaluate(() => document.activeElement.textContent);
+    assert.equal(await menu.isVisible(), false);
+    await source.click({ button: 'right' });
+    await menu.waitFor();
+    await page.waitForFunction(() => document.activeElement.textContent === 'Clear selection');
+    assert.equal(await source.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focusText(), 'Cancel');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await focusText(), 'Menu source');
+    await source.click({ button: 'right' });
+    await menu.getByText('Clear selection').click();
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await source.getAttribute('aria-pressed'), 'false');
     // The native hatch is inert in this publication. The root web module
     // must pin the scheme and keep selected presses in their colour family.
     const pressed = async (name, background, ink) => {
@@ -186,6 +203,11 @@ export async function studioData(browser, studio, helper) {
     for (const id of ['chat-drawer', 'native-drawer'])
       await page.locator('#' + id).dispatchEvent('wheel', { bubbles: true, cancelable: true, deltaY: 60 });
     await expect('pans 2');
+    const unhandled = await source.evaluate((el) => el.dispatchEvent(
+      new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true }),
+    ));
+    assert.ok(unhandled, 'A retired editor must release its context menu listener');
+    assert.equal(await menu.isVisible(), false);
     assert.deepEqual(errors, []);
   } catch (error) {
     console.log(errors, await page.locator('body').innerText());

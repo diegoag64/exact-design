@@ -63,6 +63,8 @@ component App:
   state selected = false
   action toggleSelection:
     selected = !selected
+  action selectRow:
+    selected = true
   state mounted = true
   action closeEditor:
     mounted = false
@@ -71,6 +73,12 @@ component App:
       if mounted:
         studio-data load=started message=changed width=0 height=0
       button "Close editor" press=closeEditor
+      column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
+        button "Unavailable" role="menuitem" disabled=true
+        button "Clear selection" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide" press=toggleSelection
+        button "Cancel" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide"
+      row contextmenu=selectRow data-context-menu="studio-menu":
+        button "Menu source" testId="menu-source" aria-pressed=selected press=toggleSelection
       row class=(selected ? TreeRowSelected : TreeRow) data-press-tone=(selected ? "selected" : ""):
         button press=toggleSelection data-press-tone="label" aria-pressed=selected display="flex" background-color="transparent" height=28:
           :active:

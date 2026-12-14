@@ -14,7 +14,7 @@ function installMenu(root, selector, contextual) {
   const focus = el => { el?.focus({preventScroll:true}); if (!contextual && el && menu.contains(el)) el.scrollIntoView({block:'nearest',inline:'nearest'}); };
   const fallback = () => contextual ? root.querySelector('#canvas-stage') : null;
   // A context menu returns focus to what was right-clicked; a menu opened from a button returns it to that button.
-  const remember = e => { if (e.target.closest?.('[contextpopover]')) origin = e.target.closest('button') || root.querySelector('#canvas-stage'); };
+  const remember = e => { if (e.target.closest?.('[contextpopover],[data-context-menu]')) origin = e.target.closest('button') || root.querySelector('#canvas-stage'); };
   const opener = e => { const button = e.target.closest?.(`[popovertarget="${menu.id}"]`); if (button) origin = button; };
   const toggle = e => {
     search = '';

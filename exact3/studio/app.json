@@ -51,6 +51,7 @@
   },
   "data": [
     "center",
+    "context-menu",
     "slide",
     "progress-offset",
     "layer-font",

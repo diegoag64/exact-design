@@ -1,5 +1,81 @@
 import { element, elementEnded } from '../studio/modules/web/index';
 
+// Contract selects the subject. The shared menu controls handle keys and
+// focus, and the browser owns light dismissal of the auto popover.
+function mountContextMenu(root, signal) {
+  const menu = root.querySelector('#studio-menu');
+  if (!menu) return;
+  let point, pending, timer;
+  const place = () => {
+    if (!point || !menu.matches(':popover-open')) return;
+    const { width, height } = menu.getBoundingClientRect();
+    // Match Studio's context-point fallbacks. Flip around the pointer first.
+    // If neither vertical side fits, dock in the nearer right-hand corner.
+    const { x, y } = point;
+    const right = Math.max(0, innerWidth - width - 8);
+    const bottom = Math.max(0, innerHeight - height - 8);
+    const left = x >= 0 && x + width <= innerWidth ? x
+      : x >= width && x <= innerWidth ? x - width : right;
+    const top = y >= 0 && y + height <= innerHeight ? y
+      : y >= height && y <= innerHeight ? y - height : null;
+    menu.style.left = (top === null ? right : left) + 'px';
+    menu.style.top = (top ?? (y > innerHeight / 2 ? bottom : 8)) + 'px';
+  };
+  const open = () => {
+    if (!pending) return;
+    point = pending;
+    pending = null;
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    place();
+  };
+  const release = () => {
+    if (!pending) return;
+    clearTimeout(timer);
+    timer = setTimeout(open, 0);
+  };
+  const cancel = () => {
+    clearTimeout(timer);
+    pending = null;
+  };
+  const request = (event) => {
+    cancel();
+    if (!event.target.closest('[data-context-menu="studio-menu"]')) return;
+    if (event.target.closest('textarea,input,[contenteditable]')) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    if (event.clientX || event.clientY) {
+      pending = { x: event.clientX, y: event.clientY };
+    } else {
+      const rect = event.target.getBoundingClientRect();
+      pending = { x: rect.left, y: rect.bottom };
+    }
+    // On macOS the release can otherwise immediately dismiss the popover.
+    if (!event.buttons) release();
+  };
+  root.addEventListener('contextmenu', request, { capture: true, signal });
+  window.addEventListener('keydown', (event) => {
+    if (!pending || event.key !== 'Escape') return;
+    cancel();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true, signal });
+  window.addEventListener('mouseup', release, { capture: true, signal });
+  window.addEventListener('pointerup', release, { capture: true, signal });
+  window.addEventListener('pointercancel', cancel, { capture: true, signal });
+  window.addEventListener('blur', cancel, { signal });
+  window.addEventListener('resize', place, { signal });
+  // Selection can change the available actions after the menu opens.
+  const observer = new ResizeObserver(place);
+  observer.observe(menu);
+  signal.addEventListener('abort', () => {
+    cancel();
+    observer.disconnect();
+    if (menu.matches(':popover-open')) menu.hidePopover();
+  }, { once: true });
+}
+
 // Streaming text, Markdown layout and composer resizing can all move the end.
 // While reading older messages, leave the browser's scroll anchor alone.
 function followTranscript(port, content) {
@@ -111,6 +187,8 @@ export function mountEditor(node, signal) {
   const root = node.closest('main');
   if (!root) throw Error('The Studio module must be mounted inside the editor');
   const context = { element: root, hatch: 'preview-engines' };
+  // Pending menus must consume Escape before the canvas capture listener.
+  mountContextMenu(root, signal);
   element(context);
   mountDrawers(root, signal);
 
@@ -120,6 +198,14 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    main #studio-menu:popover-open {
+      display: flex !important;
+      position: fixed;
+      inset: 0 auto auto 0;
+      margin: 0;
+      max-height: calc(100dvh - 16px);
+      overflow-y: auto;
+    }
     main [data-center="x"] { translate: -50% 0; }
     main [data-center="xy"] { translate: -50% -50%; }
     main [data-slide="240"] { transition: translate 240ms ease-out; }

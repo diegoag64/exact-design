@@ -4,7 +4,7 @@ const events = new Set(
   ),
 );
 const attributes = new Set(
-  'id role href tabindex type src title alt autocomplete readonly rows enterkeyhint popover popovertarget popovertargetaction contextPopover command commandfor sandbox placeholder checked selected disabled inert'.split(
+  'id role href tabindex type src title alt autocomplete readonly rows enterkeyhint popover popovertarget popovertargetaction command commandfor sandbox placeholder checked selected disabled inert'.split(
     ' ',
   ),
 );
@@ -173,23 +173,6 @@ export function presenter(app, draw, views = {}) {
         };
         break;
       case 'contextmenu':
-        el.oncontextmenu = (e) => {
-          e.preventDefault();
-          run(e, e);
-          const menu = document.getElementById(objects.get(el).props.contextPopover);
-          if (menu) {
-            menu.showPopover();
-            menu.style.margin = '0';
-            menu.style.inset = '0 auto auto 0';
-            // Measure after the selection action has rendered its menu items.
-            queueMicrotask(() => {
-              const { width, height } = menu.getBoundingClientRect();
-              menu.style.left = Math.max(0, Math.min(e.clientX, innerWidth - width)) + 'px';
-              menu.style.top = Math.max(0, Math.min(e.clientY, innerHeight - height)) + 'px';
-            });
-          }
-        };
-        break;
       case 'pointermove':
       case 'pointerup':
       case 'wheel':

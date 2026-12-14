@@ -50,6 +50,8 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 Both hosts use Exact3’s clipboard adapter for **Copy Contract**. Studio declares only `clipboard.write` in [app.json](../exact3/studio/app.json). The comparison launcher serves the adapter from the pinned SDK. The published fixture serves the publisher’s copy. Tests replace the browser clipboard so the adapter runs without reading or changing your clipboard.
 
+For a Studio context menu, put `data-context-menu="studio-menu"` on the same node as the Contract `contextmenu` action. Contract selects the subject and renders the actions. The [editor module](../exact3/studio-preview.js) waits for the right button to come up before opening the popover. Escape cancels a pending menu before the canvas handles the key. The menu flips left or up when space runs out and uses an 8px inset when neither side fits. Resizing the window or changing the available actions updates its position. The [shared menu controls](../studio/modules/web/menus.js) handle keyboard navigation and return focus to the source button or canvas. Leave text fields to the browser’s own editing menu. A future native host will need its own presentation.
+
 The editor attaches passive wheel listeners to `#chat-drawer` and `#native-drawer`. Keep the transcript inside `#chat-scroll` with one content column that can grow beyond the viewport. When either size changes, the editor keeps following unless the reader has scrolled more than one pixel above the previous bottom. This lets a scroll up or a send take effect even when a reply grows in the same frame. Sending a message scrolls to `#chat-end` and resumes following, including when the message queues. Native Studio will need equivalent drawer and transcript handling.
 
 Run `CASE='^studio data publication|^studio interactions|^studio chat rendering|^connection$' bun run test:exact3` to check copying, drawer scrolling, camera isolation, chat updates, theme switching, keyboard controls and shared Ember previews.
@@ -58,7 +60,7 @@ Run `CASE='^studio data publication|^studio interactions|^studio chat rendering|
 
 Before enabling the Exact3 macOS Studio, implement and verify native equivalents for the web module’s floating bar and label centering, swatch colors, layer text colors and sizes, corner radii, and progress offsets and transitions. The macOS host does not run the web module.
 
-Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114) and context menus. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+Full Studio publication still stops at drawing surfaces and [iframe previews](https://github.com/expo/exact3/issues/1114). Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 
