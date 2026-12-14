@@ -121,7 +121,21 @@ export function create(tag, element, raw, send) {
     };
   }
   if (tag === 'ember-storage') {
-    const view = journalView(send);
+    // On a direct link the publisher handles route arrival before the journal
+    // mounts the sheet. Leave subsequent navigation and embedded focus alone.
+    let opening = window === window.top;
+    const view = journalView((event, value) => {
+      send(event, value);
+      if (!opening || !value.startsWith('read:')) return;
+      opening = false;
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body) return;
+        const title = element.closest('main')?.querySelector('[data-sheet] > header h1');
+        if (!title) return;
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      });
+    });
     view.update(JSON.parse(raw));
     return view;
   }

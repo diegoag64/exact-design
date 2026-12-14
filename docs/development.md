@@ -46,7 +46,7 @@ node "$sdk/node_modules/playwright-core/cli.js" install webkit
 EXACT3_WEBKIT=1 CASE='web input|startup input' bun run test:exact3
 ```
 
-The [startup checks](../exact3/tests/startup.mjs) try keyboard focus and pointer input on both prerendered apps with scripts disabled. In Studio they also pause service worker registration and the first document response, then verify that Add Screen works after the document arrives. A failed registration must leave a visible alert and an inactive editor. Safari, VoiceOver and physical touch devices still need separate verification.
+The [startup checks](../exact3/tests/startup.mjs) try keyboard focus and pointer input on both prerendered apps with scripts disabled. In Ember they delay IndexedDB on Today and on direct links to Add Food and Log Workout. Check that the controls stay inactive until the journal opens, the sheet title receives focus on direct loads, and an embedded sheet leaves focus in its host. In Studio they also pause service worker registration and the first document response, then verify that Add Screen works after the document arrives. A failed registration must leave a visible alert and an inactive editor. Safari, VoiceOver and physical touch devices still need separate verification.
 
 ### Studio data on Exact3
 
