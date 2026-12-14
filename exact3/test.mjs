@@ -32,8 +32,8 @@ async function run(origin, body) {
     timezoneId: JSON.parse(config('time-zone') || '"UTC"'),
     reducedMotion: config('prefer') ? 'reduce' : 'no-preference',
   });
-  const published = origin === publishedOrigin;
-  if (published) await mountPublication(page, await publication());
+  const published = origin === publishedOrigin || (process.env.PUBLISHED_PAIR && origin === ember);
+  if (origin === publishedOrigin) await mountPublication(page, await publication());
   const errors = [];
   const simulated =
     lines.some((s) => /^clock \+\d+$/.test(s)) &&
@@ -196,9 +196,8 @@ async function connection() {
           (f) => new URL(f.src).pathname === '/' && f.src.includes('__ed_frame='),
         ).length >= 2,
     );
-    const frames = page
-      .frames()
-      .filter((f) => f.url().includes('__ed_frame=') && new URL(f.url()).pathname === '/');
+    const today = await page.locator('iframe[src*="/?__ed_frame="]').elementHandles();
+    const frames = await Promise.all(today.map((el) => el.contentFrame()));
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
     if (await page.evaluate(() => typeof SharedWorker === 'function')) {
       const engine = page.locator('iframe[title="Project data runtime"]');
@@ -212,6 +211,10 @@ async function connection() {
     await get('close-preview').click();
     await preview.waitFor({ state: 'detached' });
     const [a, b] = frames;
+    if (process.env.PUBLISHED_PAIR) {
+      assert.ok(await a.locator('#exact-root [data-k][data-site]').count());
+      assert.equal((await page.request.get(ember + '/contract.json')).status(), 404);
+    }
     // Check both directions of the bridge on a real canvas preview.
     await get('toggle-plan').click();
     await a.waitForFunction(() => document.querySelectorAll('#ed-plan svg path, #ed-plan svg rect').length > 3);
@@ -303,6 +306,26 @@ async function chartSelection() {
     const line = Number(source.split(':')[1]);
     const declaration = lines.slice(line - 1, line + 1).join('\n');
     assert.match(declaration, /^\s*column flex=1\s+height=pct\(v, top\)/, 'Expected the hourly bar source');
+
+    // Pick the card's padding, then exercise the real draft channel. Apply
+    // runs separately on a private copy so this test never edits the demo.
+    await chart.evaluate((el) => {
+      el.scrollIntoView({ block: 'center' });
+      const rect = el.getBoundingClientRect();
+      window.__exactDesignPick(rect.left + 9, rect.top + 30);
+    });
+    const gap = page.getByLabel('Gap all', { exact: true });
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Gap all"]')?.value === '16');
+    const activity = await (await chart.elementHandle()).ownerFrame();
+    const waitGap = (value) => activity.waitForFunction((value) =>
+      getComputedStyle(document.querySelector('[data-testid="hourly"]')).gap === value, value);
+    await waitGap('16px');
+    await gap.fill('23');
+    await gap.press('Tab');
+    await waitGap('23px');
+    await page.locator('[data-testid="apply-design"]:enabled').waitFor();
+    await page.getByTestId('discard-design').click();
+    await waitGap('16px');
   } finally {
     await page.context().close();
   }
@@ -310,14 +333,19 @@ async function chartSelection() {
 async function sharedCharts() {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   try {
-    const build = ember + '/.exact/gen/' + process.env.SHARED_CHART_BUILD;
-    await page.route(ember + '/contract.json', (route) => route.continue({ url: build + '/contract.json' }));
-    await page.goto(ember + '/activity');
+    const id = process.env.SHARED_CHART_BUILD;
+    if (process.env.PUBLISHED_PAIR) {
+      await page.goto(ember + '/activity?__ed_before=' + id);
+    } else {
+      const build = ember + '/.exact/gen/' + id;
+      await page.route(ember + '/contract.json', (route) => route.continue({ url: build + '/contract.json' }));
+      await page.goto(ember + '/activity');
+    }
     const charts = page.getByTestId('hourly');
     await charts.nth(1).waitFor({ timeout: 10000 });
     const roots = await charts.evaluateAll((nodes) => nodes.map((node) => node.dataset.site));
     assert.ok(roots[0] && roots[0] === roots[1], 'Both charts should map to one declaration');
-    const headings = await charts.locator('[role="heading"]').evaluateAll((nodes) =>
+    const headings = await charts.getByRole('heading').evaluateAll((nodes) =>
       nodes.map((node) => node.dataset.site));
     assert.ok(headings[0] && headings[0] === headings[1], 'Missing nested chart heading site');
     const bars = await charts.locator('[data-stagger]').evaluateAll((nodes) =>
@@ -370,15 +398,21 @@ async function projectTabs() {
     await check(a, 'Ember', '512');
     await check(b, 'Library', '640');
     const previousMarks = await a.locator('studio-marks').elementHandle();
-    assert.ok(await previousMarks.evaluate((node) => !!node.querySelector('canvas')));
+    const before = await previousMarks.evaluate((node) => node.querySelector('canvas').toDataURL());
     await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
     await a.getByRole('menuitemradio', { name: /^Library/ }).click();
     await check(a, 'Library', '640');
-    // A project switch retires the entire keyed editor without a pagehide.
-    assert.equal(await previousMarks.evaluate((node) => node.isConnected), false);
-    assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
+    // The publisher can update the surface in place. The comparison host
+    // retires the keyed editor and must clean up without a pagehide.
+    const retained = await previousMarks.evaluate((node) => node.isConnected);
+    if (!process.env.PUBLISHED_PAIR) assert.equal(retained, false);
+    if (!retained) assert.equal(await previousMarks.evaluate((node) => node.childElementCount), 0,
       'The retired editor must release its drawing surface');
-    await a.locator('studio-marks canvas').waitFor();
+    const canvas = a.locator('studio-marks canvas');
+    await canvas.waitFor();
+    assert.equal(await canvas.count(), 1);
+    assert.notEqual(await canvas.evaluate((node) => node.toDataURL()), before,
+      'Switching from a 512px to a 640px frame must repaint the drawing surface');
   } finally {
     await context.close();
   }
@@ -438,7 +472,7 @@ try {
   }
   if (matches('connection hourly chart')) {
     await chartSelection();
-    console.log('PASS Studio selection of a repeated Ember hourly bar');
+    console.log('PASS Studio selection of a repeated Ember hourly bar, draft and discard');
     passed++;
   }
   if (matches('connection shared charts')) {
@@ -456,6 +490,8 @@ try {
     ['ember', ember],
     ['studio', studio],
   ]) {
+    // These scenarios require the comparison presenter's state reader and virtual clock.
+    if (process.env.PUBLISHED_PAIR && name === 'studio') continue;
     const suite = (
       await readFile(
         new URL(

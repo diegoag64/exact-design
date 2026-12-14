@@ -1,6 +1,6 @@
 // Presentation changes belong to the preview, never to the application's source.
 export function fullPage(report){
-  const query=new URL(location.href).searchParams,url=location.pathname+location.search;
+  const query=new URL(window.__exactDesignEntry || location.href).searchParams,url=location.pathname+location.search;
   const enabled=query.get('__ed_full')==='1',minimum=Math.max(100,Math.min(10000,Number(query.get('__ed_height'))||innerHeight));
   const requested=Number(query.get('__ed_rows')??5),rows=query.get('__ed_canvas')==='1'&&[5,10,20].includes(requested)?requested:0;
   const sampleSheet=document.createElement('style');sampleSheet.dataset.edListSamples='';document.head.append(sampleSheet);
@@ -46,7 +46,7 @@ export function fullPage(report){
     if(observed!==root){observer.disconnect();observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden']});observed=root;}
     // A presented modal or full-screen route covers the device: expanding the page underneath
     // would stack the route below its parent screen, so it keeps the viewport height.
-    const presented=[...root.querySelectorAll('[navigationpresentation]')].some(el=>el.getAttribute('navigationpresentation')!=='push'&&el.checkVisibility({visibilityProperty:true}));
+    const presented=[...root.querySelectorAll(window.__exactDesignEntry ? '[navigationpresentation],[data-sheet]' : '[navigationpresentation]')].some(el=>el.getAttribute('navigationpresentation')!=='push'&&el.checkVisibility({visibilityProperty:true}));
     if(enabled&&presented){
       sheet.disabled=true;
       for(const name of ['edPageGrow','edPagePosition','edPageScroll','edPageFlex'])for(const el of root.querySelectorAll(`[data-${name.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())}]`))delete el.dataset[name];

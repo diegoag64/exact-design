@@ -75,6 +75,7 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
       const rel=relative(app,path),parts=rel.split(sep);
       if(parts.some(p=>['.exact','target','dist','.git','node_modules','assets'].includes(p)))return false;
       if(++count>3000)throw new Error('This project is too large for local layout validation.');
+      if(build?.published && parts[0]==='modules' && parts[1]==='web' && /\.(js|css)$/.test(path))return true;
       return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path) || (rel==='app.ts' && !!build?.files[rel]);
     };
     for(const name of await readdir(app)) {
@@ -94,7 +95,7 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
         throw new Error(message||err.trim().slice(0,300)||'Exact refused this layout change.');
       }
     } finally {clearTimeout(timer);}
-    build?.validate(stage);
+    await build?.validate(stage);
   } finally {await rm(stage,{recursive:true,force:true});}
 }
 export type SourceInverse={file:string;before:string;after:string};

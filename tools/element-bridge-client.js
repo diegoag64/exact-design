@@ -1,5 +1,5 @@
 // Runs only in the local development proxy, never in the app's source.
-const frame=new URL(location.href).searchParams.get('__ed_frame')||'preview';
+const frame=new URL(window.__exactDesignEntry || location.href).searchParams.get('__ed_frame')||'preview';
 // The native WebKit wrapper makes the preview an insecure context, even on loopback.
 const page=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
