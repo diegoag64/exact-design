@@ -17,10 +17,14 @@ export async function studioSite(dir: string, cli: string) {
     const sources = main.match(/^source [\s\S]*?(?=^component Studio:)/m);
     if (!types || !sources) throw Error('Missing Studio source declarations');
     const fixture = await readFile(resolve(import.meta.dir, 'studio-data.contract'), 'utf8');
-    await writeFile(resolve(app, 'app.contract'), [...types, sources[0], fixture].join('\n'));
-    const { modules, web_live_markdown } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));
+    const styles = 'use TreeRow, TreeRowSelected, Tool, ToolAction, Chip, ChipSelected from "./ui.contract"';
+    await writeFile(resolve(app, 'app.contract'), [styles, ...types, sources[0], fixture].join('\n'));
+    for (const file of ['ui.contract', 'icons.contract', 'app.forma'])
+      await copyFile(resolve(dir, file), resolve(app, file));
+    const { modules, web_live_markdown, hatches, data } = JSON.parse(await readFile(resolve(dir, 'app.json'), 'utf8'));
     await writeFile(resolve(app, 'app.json'), JSON.stringify({
       name: 'Studio data', app: { id: 'dev.exactdesign.data', name: 'Studio data' }, modules, web_live_markdown,
+      hatches, data,
     }));
     for (const file of ['index.js', 'reply.js'])
       await copyFile(resolve(dir, 'modules/web', file), resolve(app, 'modules/web', file));

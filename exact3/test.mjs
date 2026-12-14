@@ -189,6 +189,12 @@ async function connection() {
       .frames()
       .filter((f) => f.url().includes('__ed_frame=') && new URL(f.url()).pathname === '/');
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
+    if (await page.evaluate(() => typeof SharedWorker === 'function')) {
+      const engine = page.locator('iframe[title="Project data runtime"]');
+      await engine.first().waitFor({ state: 'attached' });
+      assert.equal(await engine.count(), 1, 'Expected one project runtime iframe');
+      assert.equal(new URL(await engine.getAttribute('src')).origin, new URL(frames[0].url()).origin);
+    }
     const [a, b] = frames;
     await a
       .getByTestId('water-more')
@@ -197,6 +203,16 @@ async function connection() {
     await b.waitForFunction(() =>
       document.querySelector('[data-testid="water-count"]')?.textContent.startsWith('6 of 8'),
     );
+    // The journal uses IndexedDB. Unsaved controls use a different channel,
+    // and navigation stays local, so open the search sheet in both frames.
+    for (const frame of [a, b]) {
+      await frame.getByTestId('add-dinner').first().evaluate((el) => el.click());
+      await frame.getByTestId('food-search').waitFor();
+    }
+    await a.getByTestId('food-search').fill('pizza');
+    await b.waitForFunction(() => document.querySelector('[data-testid="food-search"]')?.value === 'pizza');
+    for (const frame of [a, b])
+      await frame.getByTestId('add-cancel').first().evaluate((el) => el.click());
     await get('edit-app').click();
     await get('element-0').click();
     await get('design-source').waitFor();
@@ -360,7 +376,7 @@ try {
   }
   if (matches('connection')) {
     await connection();
-    console.log('PASS Studio connection, Ember source selection and shared water log');
+    console.log('PASS Studio connection, Ember source selection, shared search and water log');
     passed++;
   }
   if (matches('connection hourly chart')) {

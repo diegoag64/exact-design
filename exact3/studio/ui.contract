@@ -34,7 +34,8 @@ style Tool:
 // Selected styles: choose the class from the same condition as aria-pressed. A :hover or
 // :focus-visible row is one literal for every class a node can take, and it outranks the
 // node's own fill and :checked. Hover therefore washes the fill beneath it instead of
-// replacing it, so a selected fill stays in its colour family; :active may differ per class.
+// replacing it. The web publisher requires a single literal :active per property across
+// all class choices. The preview module applies the selected press colour from Forma.
 style ToolSelected:
   box-sizing="border-box"
   display="flex"
@@ -53,7 +54,7 @@ style ToolSelected:
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
-    background-color="surface.selected-pressed"
+    background-color="surface.pressed"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
   :disabled:
@@ -79,7 +80,7 @@ style ToolAction:
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
-    background-color="surface.action-pressed"
+    background-color="surface.pressed"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
   :disabled:
@@ -126,7 +127,7 @@ style SmallToolSelected:
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
-    background-color="surface.selected-pressed"
+    background-color="surface.pressed"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
   :disabled:
@@ -319,7 +320,6 @@ style Chip:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
     background-color="surface.pressed"
-    color="ink.primary"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent"
 
@@ -342,7 +342,7 @@ style ChipSelected:
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
-    background-color="surface.selected-pressed"
+    background-color="surface.pressed"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent"
 
@@ -364,7 +364,7 @@ style TreeRowSelected:
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
   :active:
-    background-color="surface.selected-pressed"
+    background-color="surface.field"
   :focus-visible:
     box-shadow="inset 0 0 0 2px accent"
 
@@ -452,7 +452,7 @@ component IconButton:
     testId: string
     press: action
   view:
-    button press=press class=(selected ? ToolSelected : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId:
+    button press=press class=(selected ? ToolSelected : Tool) data-press-tone="tool" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId:
       Icon(name=icon, size=16, angle=0)
 
 // Floating toolbar tool: the active tool is filled with the action colour, as in Figma.
@@ -467,7 +467,7 @@ component ToolbarButton:
     testId: string
     press: action
   view:
-    button press=press class=(selected ? ToolAction : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary"):
+    button press=press class=(selected ? ToolAction : Tool) data-press-tone="action" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary"):
       Icon(name=icon, size=16, angle=0)
 
 // Tree-row visibility toggle: shown while its row is hovered or the item is hidden,
@@ -580,7 +580,7 @@ component SmallButton:
     testId: string
     press: action
   view:
-    button press=press class=(selected ? SmallToolSelected : SmallTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId:
+    button press=press class=(selected ? SmallToolSelected : SmallTool) data-press-tone="tool" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId:
       Icon(name=icon, size=14, angle=0)
 
 component SectionHeading:

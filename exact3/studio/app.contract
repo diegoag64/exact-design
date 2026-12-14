@@ -2527,7 +2527,7 @@ component Studio:
                       column padding="0 8px 12px" gap=1:
                         for element, i in elementTree key=element.id:
                           if (focusedLayerId == "" || element.id == focusedLayerId || element.ancestors.includes(focusedLayerId)) && element.ancestors.filter(id => collapsedElements.includes(id) && !focusedLayerAncestors.includes(id)).length == 0:
-                            row class=(element.selected ? TreeRowSelected : TreeRow) contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth - focusedLayerDepth, 8) * 12) padding-right=2:
+                            row class=(element.selected ? TreeRowSelected : TreeRow) data-press-tone=(element.selected ? "selected" : "") contextmenu=openLayerMenu(element.id) contextPopover="studio-menu" id=`layer-row-${element.id}` hover=hoverElement(element.id) height=28 flex-shrink=0 align-items="center" padding-left=(4 + min(element.depth - focusedLayerDepth, 8) * 12) padding-right=2:
                               if element.hasChildren:
                                 button press=toggleElement(element.id) class=SmallTool width=16 height=28 padding=0 color="ink.muted" aria-label=`Toggle ${element.label}` aria-expanded=(!collapsedElements.includes(element.id)) hatch="control" data-tip=(collapsedElements.includes(element.id) ? "Expand" : "Collapse") testId=`fold-element-${i}`:
                                   Icon(
@@ -2537,9 +2537,9 @@ component Studio:
                                   )
                               else:
                                 column width=16 flex-shrink=0
-                              button press=selectElement(element.id) id=`layer-select-${element.id}` testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) hatch="control" data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary"):
+                              button press=selectElement(element.id) id=`layer-select-${element.id}` data-press-tone="label" testId=`element-${i}` aria-label=(element.label == layerKind(element.kind) ? element.label : `${layerKind(element.kind)}: ${element.label}`) hatch="control" data-tip=element.label aria-pressed=element.selected display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 6px 0 4px" border-width=0 border-radius="radius.control" background-color="transparent" color=(element.selected ? "ink.selected" : "ink.primary"):
                                 :active:
-                                  background-color=(element.selected ? "surface.selected-pressed" : "surface.field")
+                                  background-color="surface.field"
                                 :hover:
                                   background-color="transparent"
                                 column color=(element.selected ? "ink.selected" : "ink.muted") flex-shrink=0:
@@ -2652,10 +2652,10 @@ component Studio:
                               )
                           if !collapsed.includes(group.id):
                             for v in group.views key=v.id:
-                              row class=(doc.active == v.id && doc.frameSelected ? TreeRowSelected : TreeRow) hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2:
-                                button press=openView(v.id, v.hidden, v.x, v.y, v.width, v.height) testId=`view-${v.id}` aria-label=`${group.name}, ${v.name}` display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 30px" border-width=0 border-radius="radius.control" background-color="transparent" color=(doc.active == v.id && doc.frameSelected ? "ink.selected" : (v.hidden ? "ink.secondary" : "ink.primary")):
+                              row class=(doc.active == v.id && doc.frameSelected ? TreeRowSelected : TreeRow) data-press-tone=(doc.active == v.id && doc.frameSelected ? "selected" : "") hover=hoverRow(v.id) contextmenu=command("select", v.id) contextPopover="studio-menu" height=28 flex-shrink=0 align-items="center" padding-right=2:
+                                button press=openView(v.id, v.hidden, v.x, v.y, v.width, v.height) data-press-tone="label" testId=`view-${v.id}` aria-label=`${group.name}, ${v.name}` display="flex" flex=1 min-width=0 align-items="center" gap=6 height=28 padding="0 4px 0 30px" border-width=0 border-radius="radius.control" background-color="transparent" color=(doc.active == v.id && doc.frameSelected ? "ink.selected" : (v.hidden ? "ink.secondary" : "ink.primary")):
                                   :active:
-                                    background-color=(doc.active == v.id && doc.frameSelected ? "surface.selected-pressed" : "surface.field")
+                                    background-color="surface.field"
                                   :hover:
                                     background-color="transparent"
                                   column color=(doc.active == v.id && doc.frameSelected ? "ink.selected" : "ink.muted") flex-shrink=0:
@@ -2678,7 +2678,7 @@ component Studio:
                                   press=setVisibility(v.id, !v.hidden)
                                 )
                             for n in group.layers key=n.id:
-                              button contextmenu=command("select", n.id) contextPopover="studio-menu" class=(doc.selected == n.id ? TreeRowSelected : TreeRow) press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 color=(doc.selected == n.id ? "ink.selected" : "ink.primary"):
+                              button contextmenu=command("select", n.id) contextPopover="studio-menu" class=(doc.selected == n.id ? TreeRowSelected : TreeRow) data-press-tone=(doc.selected == n.id ? "selected" : "") press=command("select", n.id) testId=`layer-${n.id}` aria-label=n.name display="flex" flex-shrink=0 align-items="center" gap=6 height=28 padding="0 8px 0 44px" border-width=0 color=(doc.selected == n.id ? "ink.selected" : "ink.primary"):
                                 column color=(doc.selected == n.id ? "ink.selected" : "ink.muted") flex-shrink=0:
                                   ElementIcon(kind=n.kind)
                                 text n.name font="type.body"
@@ -3476,7 +3476,7 @@ component Studio:
                 row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2:
                   button popovertarget="appearance-menu" class=SmallTool aria-label="Appearance" hatch="control" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent":
                     Icon(name="sun-moon", size=14, angle=0)
-                  button popovertarget="effects-menu" class=(previewBlur && previewAnimations ? SmallTool : SmallToolSelected) aria-haspopup="dialog" aria-label="Preview effects" hatch="control" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects":
+                  button popovertarget="effects-menu" class=(previewBlur && previewAnimations ? SmallTool : SmallToolSelected) data-press-tone=(previewBlur && previewAnimations ? "" : "selected") aria-haspopup="dialog" aria-label="Preview effects" hatch="control" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects":
                     Icon(name="zap", size=14, angle=0)
                   Divider()
                   SmallButton(
@@ -4053,7 +4053,7 @@ component Studio:
                                 testId="frame-height"
                               )
                               if v.canAutoHeight:
-                                button press=prop("heightMode", "content") class=(v.autoHeight ? SmallToolSelected : SmallTool) width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight hatch="control" data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height":
+                                button press=prop("heightMode", "content") class=(v.autoHeight ? SmallToolSelected : SmallTool) data-press-tone="tool" width=28 height=28 aria-label="Fit screen height to content" aria-pressed=v.autoHeight hatch="control" data-tip=(v.autoHeight ? "Height fits content · enter a height to fix it" : "Fit height to content") background-color=(v.autoHeight ? "surface.selected" : "surface.field") color=(v.autoHeight ? "ink.selected" : "ink.secondary") testId="auto-height":
                                   Icon(name="fold-vertical", size=14, angle=0)
                             if v.canAutoHeight:
                               FieldLabel(label="List preview")
@@ -4221,7 +4221,7 @@ component Studio:
                 else:
                   row overflow-x="auto" height=56 flex-shrink=0 align-items="center" padding="0 16px" gap=0 aria-label="Design history":
                     for point in history.entries key=point.id:
-                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) flex="none" aria-label=`Change ${point.number}: ${point.label}${point.state == "reverted" ? ", reverted" : ""}` aria-pressed=(historySelected == point.id) hatch="control" data-tip=`${point.label}${point.state == "reverted" ? " · Reverted" : ""} · ${point.target} · ${point.timeLabel}` testId=`timeline-point-${point.number}`:
+                      button press=inspectHistory(point.id) class=(historySelected == point.id ? ChipSelected : Chip) data-press-tone="chip" flex="none" aria-label=`Change ${point.number}: ${point.label}${point.state == "reverted" ? ", reverted" : ""}` aria-pressed=(historySelected == point.id) hatch="control" data-tip=`${point.label}${point.state == "reverted" ? " · Reverted" : ""} · ${point.target} · ${point.timeLabel}` testId=`timeline-point-${point.number}`:
                         column display="flex" opacity=(point.state == "reverted" ? 0.45 : 1):
                           Icon(name=point.icon, size=14, angle=0)
                         text `${point.number}` font="type.caption"
@@ -4645,7 +4645,7 @@ component Studio:
                             scroll max-height=184 border="1px solid line.subtle" border-radius="radius.panel":
                               column gap=1 padding=4:
                                 for screen, i in discovered.routes key=screen.route:
-                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=(screenPath == screen.route && screenName == screen.name ? TreeRowSelected : TreeRow) testId=`discovered-${i}` aria-label=(screen.state != "" ? `${screen.name}, ${screen.path}, fixture data` : `${screen.name}, ${screen.route}`) display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 color=(screenPath == screen.route && screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1):
+                                  button press=chooseScreen(screen.name, screen.route) disabled=screen.added class=(screenPath == screen.route && screenName == screen.name ? TreeRowSelected : TreeRow) data-press-tone=(screenPath == screen.route && screenName == screen.name ? "selected" : "") testId=`discovered-${i}` aria-label=(screen.state != "" ? `${screen.name}, ${screen.path}, fixture data` : `${screen.name}, ${screen.route}`) display="flex" align-items="center" gap=10 height=40 flex-shrink=0 padding="0 8px" border-width=0 color=(screenPath == screen.route && screenName == screen.name ? "ink.selected" : "ink.primary") opacity=(screen.added ? 0.55 : 1):
                                     column color=(screenPath == screen.route && screenName == screen.name ? "ink.selected" : "ink.muted") flex-shrink=0:
                                       Icon(
                                         name=(screen.added ? "check" : "route"),
@@ -4816,7 +4816,7 @@ component Studio:
                           column gap=1 padding=4:
                             for screen, i in onboardRoutes key=screen.route:
                               // One surface per row: the preview button fills it under the checkbox, so hover, press and focus cover the whole row.
-                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px":
+                              row class=(onboardShownRoute == screen.route ? TreeRowSelected : TreeRow) data-press-tone=(onboardShownRoute == screen.route ? "selected" : "") position="relative" height=40 flex-shrink=0 align-items="center" padding="0 4px":
                                 button press=toggleOnboardScreen(screen.route) class=SmallTool position="relative" z-index=1 role="checkbox" aria-checked=(onboardPicks(screen, onboardReview, onboardToggled)) aria-label=`Add ${screen.name}` hatch="control" data-tip=(onboardPicks(screen, onboardReview, onboardToggled) ? `Leave out ${screen.name}` : `Add ${screen.name}`) testId=`onboarding-pick-${i}` color=(onboardPicks(screen, onboardReview, onboardToggled) ? "ink.selected" : "ink.muted"):
                                   Icon(
                                     name=(onboardPicks(screen, onboardReview, onboardToggled) ? "check" : "square"),

@@ -46,7 +46,11 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 [Exact3's live Markdown support](https://github.com/expo/exact3/issues/1134) accepts a keyed loop with a single text node per row. The Studio transcript interleaves assistant replies with user messages, steps and interactive diffs. It keeps these in one ordered loop and uses the same reader for assistant text only. Links, images, values above 16 KiB or 512 pieces and replies without a working reader stay literal. Run `CASE='studio data publication|studio chat rendering|the chat changes' bun run test:exact3` to compare mixed rows with the built-in reader, check that only assistant replies are formatted in the Studio drawer, and exercise undo and the timeline.
 
-Full Studio publication now stops at the preview-engine hatch and a dynamic pressed style in the layer tree. Earlier checks with those isolated reached drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms and other dynamic styles. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+**Browser controls.** Keep `studio-data` inside the editor's `main`. On both web hosts it [mounts the preview controls](../exact3/studio-preview.js) there and releases them when the module is destroyed. Only macOS uses the `preview-engines` hatch. The web publisher needs a single literal `:active` value across a control's class choices. Keep the neutral press in Contract and use `data-press-tone` with the existing selection state for selected colors. The launcher supplies those colors from the compiled Forma theme.
+
+Run `CASE='^studio data publication|^studio interactions|^connection$' bun run test:exact3` to check pressed colors and theme switching in the published fixture, plus keyboard controls, the project iframe count, and sharing of both unsaved food searches and saved water entries across Ember previews.
+
+Full Studio publication still stops at drawing surfaces, [iframe previews](https://github.com/expo/exact3/issues/1114), context menus, clipboard and event commands, scroll following, transforms, animations and other dynamic styles. Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

@@ -53,9 +53,28 @@ component App:
     send edited = edit(doc.projectKey, op, "", "", 0, 0, 123456789)
   action move:
     send moved = camera(doc.projectKey, 14, -9, 1.25, "")
+  state selected = false
+  action toggleSelection:
+    selected = !selected
+  state mounted = true
+  action closeEditor:
+    mounted = false
   view:
-    column:
-      studio-data load=started message=changed width=0 height=0
+    main hatch="preview-engines" data-studio-theme=(selected ? "dark" : "light") display="flex" flex-direction="column":
+      if mounted:
+        studio-data load=started message=changed width=0 height=0
+      button "Close editor" press=closeEditor
+      row class=(selected ? TreeRowSelected : TreeRow) data-press-tone=(selected ? "selected" : ""):
+        button press=toggleSelection data-press-tone="label" aria-pressed=selected display="flex" background-color="transparent" height=28:
+          :active:
+            background-color="surface.field"
+          :hover:
+            background-color="transparent"
+          text "Layer"
+      button press=toggleSelection class=(selected ? ToolAction : Tool) aria-pressed=selected data-press-tone="action":
+        text "Pan"
+      button press=toggleSelection class=(selected ? ChipSelected : Chip) aria-pressed=selected data-press-tone="chip":
+        text "Point"
       button "Refresh replies" press=reloadReplies
       column testId="mixed":
         for e in replies.entries key=e.id:

@@ -1,4 +1,4 @@
-import { connect } from '/studio-data.js';
+import { connect, mountEditor } from '/studio-data.js';
 import { renderReply } from './reply.js';
 
 export const abi = 1;
@@ -12,6 +12,10 @@ export function create(tag, node, props, send) {
   }
   const controller = new AbortController();
   sessions.set(node, controller);
+  // Both hosts can call create before the module is attached to its parent.
+  queueMicrotask(() => {
+    if (!controller.signal.aborted) mountEditor(node, controller.signal);
+  });
   connect(send, controller.signal).catch((error) => {
     if (!controller.signal.aborted) {
       console.error(error);
