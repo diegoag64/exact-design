@@ -1,5 +1,6 @@
 // The publication test prepends the actual Studio types and source declarations.
 type Transcript = {
+  drawing: string,
   entries: ChatEntry[],
   layers: Layer[],
 }
@@ -72,6 +73,18 @@ component App:
     main hatch="preview-engines" data-studio-theme=(selected ? "dark" : "light") display="flex" flex-direction="column":
       if mounted:
         studio-data load=started message=changed width=0 height=0
+        column position="relative" width=240 height=240 flex-shrink=0 testId="drawing":
+          studio-marks position="absolute" inset=0 pointer-events="none" aria-hidden=true
+            drawing=replies.drawing
+            selection=(selected ? "a" : "")
+            magnification=(selected ? 1.5 : 1)
+            panX=10
+            panY=10
+            dragX=(selected ? 4 : 0)
+            dragY=0
+            resizing=false
+            snapping=selected
+            guidesOnly=false
       button "Close editor" press=closeEditor
       column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
         button "Unavailable" role="menuitem" disabled=true

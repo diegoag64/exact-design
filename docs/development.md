@@ -60,7 +60,11 @@ Run `CASE='^studio data publication|^studio interactions|^studio chat rendering|
 
 Before enabling the Exact3 macOS Studio, implement and verify native equivalents for the web module’s floating bar and label centering, swatch colors, layer text colors and sizes, corner radii, and progress offsets and transitions. The macOS host does not run the web module.
 
-Full Studio publication still stops at drawing surfaces and [iframe previews](https://github.com/expo/exact3/issues/1114). Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
+**Drawing surfaces.** The Contract column labeled `Design canvas` receives pointer input. Keep its `studio-marks` child transparent to pointer events. Both web hosts use [the same canvas module](../exact3/studio-marks.js) to draw frame labels, selections and snap guides with [Studio’s renderer](../studio/render.ts). The publisher supplies strings for module properties, so convert booleans and numbers before drawing. The module also redraws when its box, pixel density or fonts change. A native Studio host will need its own implementation for snap guides.
+
+Run `CASE='^studio interactions$|^studio data publication$' bun run test:exact3` to check panning in the editor and high-density rendering, resizing and cleanup in the published fixture.
+
+Full Studio publication still stops at [iframe previews](https://github.com/expo/exact3/issues/1114). Run `bun run check:exact3` for the affected source locations. Track the remaining work in [the migration checklist](https://github.com/diegoag64/exact-design/issues/59).
 
 ### Ember data and publication
 

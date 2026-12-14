@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { checkCopy, checkTranscript, stubClipboard } from './studio-input.mjs';
 
 export async function studioData(browser, studio, helper) {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ deviceScaleFactor: 2 });
   const errors = [];
   const operations = new Set();
   context.setDefaultTimeout(8000);
@@ -27,7 +27,12 @@ export async function studioData(browser, studio, helper) {
       kind, id: kind, name: kind, text: 'Sample', fill: '#123456', x: 5, y: 25 * i,
       width: 70, height: 24, widthMode: i ? 'fixed' : 'fill', right: 15, fontSize: 17, radius: 7,
     }));
-    await context.route(studio + '/data-test/replies', (route) => route.fulfill({ json: { entries, layers } }));
+    const frame = { id: 'a', screenId: 's', name: 'Phone', x: 20, y: 32, width: 100, height: 100 };
+    const drawing = JSON.stringify({
+      active: 'a', screens: [{ id: 's', name: 'Home', layers: [] }],
+      views: [frame, { ...frame, id: 'b', x: 24, y: 240 }],
+    });
+    await context.route(studio + '/data-test/replies', (route) => route.fulfill({ json: { entries, layers, drawing } }));
     // Stub the remote helper only. Contract and the page handle all 18 source requests.
     let subscriptions = 0;
     await context.route(helper + '/previews', (route) => {
@@ -45,12 +50,23 @@ export async function studioData(browser, studio, helper) {
     await checkCopy(page);
     const source = page.getByTestId('menu-source');
     const menu = page.locator('#studio-menu');
+    const bitmap = page.locator('studio-marks canvas');
+    const pixel = (x, y) => bitmap.evaluate((el, [x, y]) =>
+      [...el.getContext('2d').getImageData(x * devicePixelRatio, y * devicePixelRatio, 1, 1).data], [x, y]);
     const focusText = () => page.evaluate(() => document.activeElement.textContent);
     assert.equal(await menu.isVisible(), false);
     await source.click({ button: 'right' });
     await menu.waitFor();
     await page.waitForFunction(() => document.activeElement.textContent === 'Clear selection');
     assert.equal(await source.getAttribute('aria-pressed'), 'true');
+    // Drag aligns the frames at x = 10 + (20 + 4) * 1.5. The guide
+    // extends past the selected frame and its white lower-right handle.
+    assert.deepEqual(await pixel(196, 208), [255, 255, 255, 255]);
+    const [red, green, blue, alpha] = await pixel(46, 220);
+    assert.ok(red > blue && blue > green && alpha > 0, 'expected a pink snap guide');
+    await page.getByTestId('drawing').evaluate((el) => { el.style.width = '260px'; });
+    await page.waitForFunction(() => document.querySelector('studio-marks canvas').width === 520);
+    assert.deepEqual(await pixel(196, 208), [255, 255, 255, 255]);
     await page.keyboard.press('ArrowDown');
     assert.equal(await focusText(), 'Cancel');
     await page.keyboard.press('Escape');
@@ -60,6 +76,7 @@ export async function studioData(browser, studio, helper) {
     await menu.getByText('Clear selection').click();
     await menu.waitFor({ state: 'hidden' });
     assert.equal(await source.getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(await pixel(196, 208), [0, 0, 0, 0]);
     // The native hatch is inert in this publication. The root web module
     // must pin the scheme and keep selected presses in their colour family.
     const pressed = async (name, background, ink) => {
@@ -197,7 +214,10 @@ export async function studioData(browser, studio, helper) {
     assert.equal(operations.size, 18, [...operations].join(', '));
     // Retiring the module releases the theme override and both wheel listeners.
     await scheme('light');
+    const marks = await page.locator('studio-marks').elementHandle();
     await press('Close editor');
+    await page.locator('studio-marks').waitFor({ state: 'detached' });
+    assert.equal(await marks.evaluate((el) => el.childElementCount), 0);
     await page.locator('studio-data').waitFor({ state: 'detached' });
     await page.locator('#ed-scheme-pin').waitFor({ state: 'detached' });
     for (const id of ['chat-drawer', 'native-drawer'])

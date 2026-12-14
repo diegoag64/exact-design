@@ -2,11 +2,11 @@ import { session } from './session';
 import { presenter } from './dom';
 import { create, destroy } from './studio/modules/web/index';
 import { renderReply } from './studio/modules/web/reply';
-import { render } from '../studio/render';
+import { mountMarks } from '/studio-data.js';
 import { implementation as clipboardSession } from '/exact-pkg/clipboard/clipboard.mjs';
 
 const app = await (await fetch('/contract.json')).json();
-const draw = (_surface, args, ctx, frame) => render(args, ctx, frame);
+const surfaces = new WeakMap();
 
 // Exercise the same JSON boundary as the publisher in the comparison host.
 async function answer(name, args, signal) {
@@ -24,6 +24,14 @@ async function answer(name, args, signal) {
 }
 
 const views = {
+  'studio-marks'(node, props) {
+    if (!surfaces.has(node)) {
+      const surface = mountMarks(node);
+      surfaces.set(node, surface);
+      addEventListener('pagehide', (event) => { if (!event.persisted) surface.destroy(); });
+    }
+    surfaces.get(node).update(props);
+  },
   'studio-reply'(node, props) {
     renderReply(node, props.reply);
   },
@@ -39,4 +47,4 @@ const clipboard = clipboardSession({
   foreground: () => document.visibilityState !== 'hidden',
 });
 addEventListener('pagehide', (event) => { if (!event.persisted) clipboard.destroy(); });
-session(app, 'Studio', answer, presenter(app, draw, views), { clipboard });
+session(app, 'Studio', answer, presenter(app, views), { clipboard });

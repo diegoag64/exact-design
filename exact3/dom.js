@@ -12,7 +12,7 @@ const units =
   /^(?:width|height|min-width|max-width|min-height|max-height|gap|row-gap|column-gap|inset|left|right|top|bottom|margin.*|padding.*|border.*(?:radius|width)|font-size|letter-spacing|flex-basis)$/;
 const tags = { row: 'div', column: 'div', scroll: 'div', text: 'span', image: 'span', link: 'a' };
 const svg = 'http://www.w3.org/2000/svg';
-export function presenter(app, draw, views = {}) {
+export function presenter(app, views = {}) {
   const root = document.getElementById('exact-root');
   const sheet = document.createElement('style');
   document.head.append(sheet);
@@ -254,7 +254,7 @@ export function presenter(app, draw, views = {}) {
         set(el, k, sv && ['fill', 'stroke', 'stop-color'].includes(k) ? css(k, v) : v);
         continue;
       }
-      if (k === 'surface' || k === 'hatch' || k === 'class' || k.startsWith('navigation')) continue;
+      if (k === 'hatch' || k === 'class' || k.startsWith('navigation')) continue;
       el.style.setProperty(k, css(k, v));
     }
     for (const k in prev) if (!(k in props)) el.style.removeProperty(k);
@@ -281,7 +281,6 @@ export function presenter(app, draw, views = {}) {
     const focused = document.activeElement;
     const topKey = String(constants.top(state.nav).id);
     let top;
-    const canvas = [];
     function children(parent, body, s, slot, owner, instances, sv = false, callers = '') {
       const old = objects.get(parent)?.children ?? new Map(),
         next = new Map();
@@ -370,7 +369,6 @@ export function presenter(app, draw, views = {}) {
           cursor = el.nextElementSibling;
           next.set(key, el);
           if (d.length) children(el, d, scope, fill, component, keys, vector, chain);
-          if (a === 'canvas') canvas.push(el);
         });
       }
       visit(body, s, '', slot, owner, instances);
@@ -385,16 +383,6 @@ export function presenter(app, draw, views = {}) {
     if (record?.props.navigationBack) {
       main.dataset.canGoBack = String(constants.stack(state.nav).length > 1);
       record.back = state[record.props.navigationBack];
-    }
-    for (const el of canvas) {
-      const width = el.clientWidth,
-        height = el.clientHeight,
-        scale = devicePixelRatio;
-      if (el.width !== Math.round(width * scale)) el.width = Math.round(width * scale);
-      if (el.height !== Math.round(height * scale)) el.height = Math.round(height * scale);
-      const ctx = el.getContext('2d');
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      draw('design', objects.get(el).props.surface, ctx, { width, height });
     }
     const idle = () => state.dataReady !== false && pending.size === 0;
     window.exact = {

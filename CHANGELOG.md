@@ -45,6 +45,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Exact3 Studio draws frame labels, selection handles and snap guides through a shared web module. It redraws them when the canvas changes size, fonts load or the window moves between displays.
+
 - Exact3 Studio fades the loading overlay as soon as previews are ready. The canvas accepts input during the fade, and reduced motion skips it.
 - Exact3 Studio now mounts its preview controls through the web module. The published test screen checks light and dark themes and pressed colors for layer rows, toolbar buttons and timeline chips.
 - Exact3 Ember uses the SDK’s icon helpers. Activity charts stay editable and keyboard focus stays in place on resize. Rerun `bun run setup:exact3` and restart the launcher after updating. Each SDK revision now builds in its own directory.
