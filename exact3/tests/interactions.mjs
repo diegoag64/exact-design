@@ -248,10 +248,12 @@ export async function emberInteractions(browser, origin, site) {
   const id = (name) => page.getByTestId(name).first();
   const tap = (name) => id(name).click();
   const path = (name) => page.waitForURL((url) => url.pathname === name);
+  const afterNavigation = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const checkSheetFocus = async () => {
     const title = page.locator('[data-sheet] > header').getByRole('heading');
     await title.waitFor();
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await afterNavigation();
     assert.ok(await title.evaluate(el => el === document.activeElement), 'Opening a sheet should focus its heading');
   };
   try {
@@ -333,18 +335,22 @@ export async function emberInteractions(browser, origin, site) {
     await tap('tab-diary');
     const diary = page.locator('#panel-diary [id^="content-"]').first();
     await diary.waitFor();
+    // The router restores the tab's previous scroll on the next frame.
+    // Let that finish before setting a new position for this visit.
+    await afterNavigation();
     await diary.evaluate(el => { el.scrollTop = 200; });
     const saved = await diary.evaluate(el => el.scrollTop);
-    assert.ok(saved > 0);
+    assert.equal(saved, 200);
     await id('fab-diary').press('Enter');
     await id('add-cancel').waitFor();
     await checkSheetFocus();
     await page.keyboard.press('Escape');
     await path('/diary');
     await page.waitForSelector('[data-testid="fab-diary"]:focus');
+    assert.equal(await diary.evaluate(el => el.scrollTop), saved);
     await tap('tab-activity');
     await tap('tab-diary');
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await afterNavigation();
     assert.equal(await diary.evaluate(el => el.scrollTop), saved);
     await tap('tab-profile');
     await tap('reset');

@@ -501,6 +501,7 @@ type DesignReply = {
   origin: string,
   source: string,
   component: string,
+  caller: string,
   version: number,
   selectionRevision: number,
   message: string,
@@ -3628,7 +3629,7 @@ component Studio:
                                     press=clearSelection
                                   )
                                 if result.source != "":
-                                  row gap=6 align-items="center" color="ink.muted" min-width=0 hatch="control" data-tip=result.source:
+                                  row gap=6 align-items="center" color="ink.muted" min-width=0 hatch="control" data-tip=(result.component == "" ? result.source : result.caller == "" ? `${result.component} · ${result.source}` : `${result.component} · ${result.source} · Called at ${result.caller}`):
                                     Icon(name="file-code", size=12, angle=0)
                                     text result.source font="type.mono"
                                       color="ink.muted"

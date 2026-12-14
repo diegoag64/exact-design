@@ -2,14 +2,72 @@ import assert from 'node:assert/strict';
 import { copyFile, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { builds, propose, type Build } from '../tools/exact3-inspection';
+import { builds, LocalInspection, propose, type Build } from '../tools/exact3-inspection';
 import { applyDesignDraft, bindingTargets, bindingKey } from '../tools/design-drafts';
 import { checkLayout } from '../tools/layout-source';
 import { writeChanges } from '../tools/change-set';
 
+// The same nested declaration can be inlined twice or shared. In both cases
+// the author is Head and each mounted call points to its own line in Card.
+async function checkCallers(build: Build) {
+  const dir = await mkdtemp(resolve(tmpdir(), 'design-callers-'));
+  const key = 'test:' + dir;
+  try {
+    for (const inline of [true, false]) {
+      const source = `component App:
+  view:
+    column:
+      Card(title="one")
+      Card(title="two")
+
+component Card:
+  props:
+    title: string
+  view:
+    column:
+      Head(label=title)
+      Head(label=title + " again")
+
+component Head:
+  props:
+    label: string
+  view:
+    text label testId=label${inline ? ' role="heading" aria-level=2' : ''}
+`;
+      await writeFile(resolve(dir, 'app.contract'), source);
+      const proc = Bun.spawnSync([build.compiler, 'build', 'app.contract', '--target', 'web', '--map', '-o', 'app.plan'],
+        { cwd: dir, env: { ...process.env, EXACT_ROOT: build.sdk } });
+      assert.equal(proc.exitCode, 0, proc.stderr.toString());
+      const map: Build['map'] = await Bun.file(resolve(dir, 'app.plan.map.json')).json();
+      builds.set(key, { ...build, dir, map });
+      const inspector = new LocalInspection(key);
+      const sites = map.nodes.flatMap((node, site) => node.line === 19 ? [site] : []);
+      assert.equal(sites.length, inline ? 2 : 1);
+      for (const [index, line] of [12, 13].entries()) {
+        const site = sites[inline ? index : 0];
+        const use = map.component_uses?.findIndex(at => at.line === line);
+        const keys = inline ? [''] : [`:u0:u${use}`, JSON.stringify([['u', 0], ['u', use], [1, 'row:0']])];
+        for (const suffix of keys) {
+          const instance = ['n' + site + suffix];
+          inspector.pick({ site, instance, id: 'test', label: 'one', tag: 'span', parent: '', depth: 0, identity: '', path: '' }, map.digest, 'test');
+          const [event] = inspector.call({}, null).events!;
+          assert.equal(event.source.component, 'Head');
+          assert.equal(event.source.line, 19);
+          assert.equal(event.caller, `app.contract:${line}:7`);
+        }
+      }
+    }
+    console.log('PASS Exact3 inline and shared component callers');
+  } finally {
+    builds.delete(key);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 // Exercise the same compiler map and digest-gated writer used by the inspector,
 // with a private app folder. Never write a test edit to the running demo.
 export async function checkEditing(build: Build) {
+  await checkCallers(build);
   // The writer resolves the project root before looking up its compiler.
   const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-exact3-')));
   const key = 'test:' + dir;

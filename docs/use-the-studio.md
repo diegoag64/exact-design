@@ -208,6 +208,8 @@ Apply or discard your own design changes before asking, so both edits don't touc
 4. Click **Review** to inspect changes grouped by source file.
 5. Revert individual changes if needed, then click **Apply changes**.
 
+In the experimental Exact3 Studio, hover the file and line beneath the selected element. The tooltip names the component that defines it. **Called at** shows where the app used that component, when available. Editing a shared declaration still affects all its instances.
+
 ### Focus a nested group
 
 In a deep layout, focus one group of the Layers tree to see only what it holds. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. For an element without children, the menu focuses its parent group. The focused tree indents from the group, so nesting stays readable however deep the group sits.
