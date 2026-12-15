@@ -1,0 +1,71 @@
+// The publication test prepends the actual Studio types and source declarations.
+component App:
+  state ready = false
+  state watching = false
+  action started:
+    ready = true
+  action changed(channel: string):
+    if channel == "previews":
+      refresh sizes
+  resource doc = document("", 123) when ready as shape Document else empty()
+  resource history = history(doc.projectKey) when doc.projectKey != "" as shape History else empty()
+  resource saved = savedDrafts(doc.projectKey) when doc.projectKey != "" as shape SavedDrafts else empty()
+  resource sizes = previews((watching ? "[{\"url\":\"http://127.0.0.1/\"}]" : doc.previewRequests)) when doc.projectKey != "" as shape PreviewSizes else empty()
+  resource sceneData = scene(doc.projectKey, doc.drawing, sizes.signature, 123) when doc.projectKey != "" as shape Document else empty()
+  resource linked = connection(doc.projectKey, "", 0) when doc.projectKey != "" as shape Connection else empty()
+  resource routes = discover("", doc.groups.map(g => g.route), 0) when ready as shape Discovery else empty()
+  resource native = native("", "", "", "", "") when ready as shape NativeStatus else empty()
+  resource expo = expo("", "", "", "", "") when ready as shape ExpoStatus else empty()
+  resource chat = chat("") when ready as shape ChatStatus else empty()
+  resource signal = previewSignal("") when ready as shape PreviewSignal else empty()
+  mutation added as shape Reply queue refreshes doc, history
+  mutation inspected as shape DesignReply queue
+  mutation acted as shape ChatReply queue
+  mutation recorded as shape ChatReply queue
+  mutation setup as shape ExpoReply queue
+  action blank:
+    send added = library(doc.projectKey, "blank", "Workspace", "", "Phone", "", "", 123456790)
+  action services:
+    watching = true
+    send inspected = design("close", "missing", "", 0, "", "", 123456791)
+    send acted = chatAct(doc.projectKey, "", "revert", "", "", "", "")
+    send recorded = chatRecord(doc.projectKey, "")
+    send setup = expoSetup("", "fixture")
+  derive serviceResult = match setup { case some(r) => r.account, case none => "" }
+  derive editResult = match inspected { case some(r) => r.error, case none => "" }
+  derive chatResult = match acted { case some(r) => r.error, case none => "" }
+  derive recordResult = match recorded { case some(r) => r.op, case none => "" }
+  mutation edited as shape Reply queue refreshes doc, history
+  mutation moved as shape Reply queue refreshes doc
+  action editScreen(op: string):
+    send edited = edit(doc.projectKey, op, "", "", 0, 0, 123456789)
+  action move:
+    send moved = camera(doc.projectKey, 14, -9, 1.25, "")
+  view:
+    column:
+      studio-data load=started message=changed width=0 height=0
+      text `scene ${sceneData.groups.length} ${linked.key}`
+      text `sources ${native.state} ${expo.state} ${chat.state} ${routes.routes.length} ${signal.revision}`
+      text serviceResult
+      text editResult
+      text chatResult
+      text recordResult
+      if doc.canUndo:
+        text "can undo"
+      else:
+        text "no undo"
+      text doc.projectKey testId="key"
+      text `screens ${doc.groups.length}`
+      text `history ${history.entries.length}`
+      text `drafts ${saved.count}`
+      text `camera ${doc.cameraX} ${doc.cameraY} ${doc.cameraZoom}`
+      text `loaded ${sizes.loaded} of ${sizes.total}`
+      if sizes.ready:
+        text "ready"
+      if doc.projectKey != "":
+        button "Add screen" press=editScreen("screen")
+        button "Undo" press=editScreen("undo")
+        button "Redo" press=editScreen("redo")
+        button "Move" press=move
+        button "Blank" press=blank
+        button "Services" press=services

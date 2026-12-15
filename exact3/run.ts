@@ -1,0 +1,299 @@
+import { mkdtemp, copyFile, rm, symlink, writeFile, unlink, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { randomUUID, createHash } from 'node:crypto';
+import type { SourceChange } from '../tools/change-set';
+import { resolve, basename } from 'node:path';
+import { validatePresenter } from './session.js';
+import { builds, digests } from '../tools/exact3-inspection';
+import { readdirSync, existsSync, watch } from 'node:fs';
+import { startDiscoveryServer } from '../tools/discovery-server';
+const root = resolve(import.meta.dir, '..');
+const sdk = resolve(
+  process.env.EXACT3 ?? (existsSync('../exact3/contract/syntax') ? '../exact3' : '.exact/exact3-sdk'),
+);
+const bin = resolve(root, '.exact/exact3-target/debug');
+if (!existsSync(resolve(bin, 'design-presenter')) || !existsSync(resolve(bin, 'contract')))
+  throw Error('Run bun run setup:exact3 before starting Exact3.');
+process.env.EXACT_ROOT = sdk;
+process.env.EXACT_TS_TOOLS_DIR ||= resolve(root, '.exact/exact3-target/ts-tools');
+if (process.argv.includes('--publish-ember')) {
+  const site = resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
+  const result = Bun.spawnSync(
+    [resolve(bin, 'exact'), '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
+    { stdout: 'inherit', stderr: 'inherit' },
+  );
+  if (result.success) console.log('Published Ember at ' + site);
+  process.exit(result.exitCode);
+}
+// Keep both diagnostics visible even when the first app fails publication.
+if (process.argv.includes('--check-web')) {
+  let failed = false;
+  for (const name of ['studio', 'ember']) {
+    const check = Bun.spawnSync([resolve(bin, 'exact'), 'check', 'web', 'app.contract', '--json'], {
+      cwd: resolve(import.meta.dir, name),
+      stderr: 'inherit',
+    });
+    failed ||= !check.success;
+    console.log(`${name} web publication: ${check.success ? 'ok' : 'failed'}`);
+    const report = JSON.parse(check.stdout.toString());
+    const groups = new Map<string, Set<string>>();
+    for (const { severity, range, id, message } of report.findings) {
+      if (severity !== 'error') continue;
+      const key = `[${id}] ${message}`;
+      if (!groups.has(key)) groups.set(key, new Set());
+      if (range) groups.get(key)!.add(`${range.file}:${range.line}:${range.column}`);
+    }
+    for (const [message, sites] of groups) {
+      console.error('  ' + message);
+      if (sites.size) console.error('    ' + [...sites].join(', '));
+    }
+  }
+  process.exit(failed ? 1 : 0);
+}
+const testing = process.argv.includes('--test');
+if (testing) process.env.EXACT_DESIGN_TEST = '1';
+const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
+const helper = port + 2;
+const buildOnly = process.argv.includes('--build');
+const previous = new Map<string, string>();
+const contractFiles = (dir: string) =>
+  readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
+function project(dir: string, files = contractFiles(dir)) {
+  const result = Bun.spawnSync([bin + '/design-presenter', ...files], {
+    cwd: dir,
+    env: { ...process.env, EXACT_ROOT: sdk },
+    stderr: 'inherit',
+  });
+  if (!result.success) throw Error('The comparison preview cannot project this Contract.');
+  const app = JSON.parse(result.stdout.toString());
+  validatePresenter(app);
+  return app;
+}
+async function compile(name: string, dir: string, stage = false) {
+  const files = contractFiles(dir);
+  const sources = [...files, 'app.forma', 'app.json'];
+  if (name === 'ember') sources.push('app.ts');
+  const before = await digests(dir, sources);
+  // The driver writes fixed-name TypeScript sidecars beside the plan.
+  const output = stage ? dir : resolve(root, '.exact/exact3-plans', String(process.pid), name);
+  await mkdir(output, { recursive: true });
+  const plan = resolve(output, 'app.plan');
+  const proc = Bun.spawn(
+    [bin + '/contract', 'build', 'app.contract', '--target', 'web', '--errors-only', '--map', '-o', plan],
+    { cwd: dir, env: { ...process.env, EXACT_ROOT: sdk }, stderr: 'inherit', stdout: 'inherit' },
+  );
+  if (await proc.exited) throw Error(name + ' compilation failed');
+  const app = project(dir, files);
+  const map = await Bun.file(plan + '.map.json').json();
+  app.digest = map.digest;
+  app.testing = testing;
+  app.sites = {};
+  const address = ({ file, line, col }: { file: string; line: number; col: number }) =>
+    [basename(file), line, col].join(':');
+  map.nodes.forEach((node: any, i: number) => {
+    const key = [node, ...node.chain].map(address).join('/');
+    app.sites[key] ??= i;
+  });
+  const forma = Bun.spawnSync([bin + '/contract', 'forma', 'ir', dir], {
+    cwd: dir,
+    env: { ...process.env, EXACT_ROOT: sdk },
+    stderr: 'inherit',
+  });
+  if (!forma.success) throw Error(name + ' theme compilation failed');
+  const ir = JSON.parse(forma.stdout.toString());
+  app.tokens = Object.fromEntries(
+    ir.tokens.map((t: { name: string; values: string[] }) => [t.name, t.values[0]]),
+  );
+  app.icons = Object.fromEntries(
+    (ir.icons ?? [])
+      .filter((i: { svg?: string }) => i.svg)
+      .map((i: { name: string; svg: string }) => [i.name, i.svg]),
+  );
+  const after = await digests(dir, sources);
+  if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Source changed during compilation.');
+  app.version = createHash('sha256').update(JSON.stringify(after)).digest('hex');
+  return { app, map, ir, after, plan };
+}
+// The comparison iframe uses the current route, shared board and a separately
+// compiled copy of the Contract and theme. Drop it when chat releases the build.
+async function build(name: string) {
+  const dir = resolve(import.meta.dir, name);
+  const { app, map, ir, after, plan } = await compile(name, dir);
+  async function bundleJS(entry = name) {
+    const bundle = await Bun.build({
+      entrypoints: [resolve(import.meta.dir, entry + '.js')],
+      target: 'browser',
+      external: ['/studio-data.js'],
+      define: {
+        STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
+        STUDIO_SOURCES: JSON.stringify(app.sources),
+      },
+    });
+    if (!bundle.success) throw new AggregateError(bundle.logs);
+    return bundle.outputs[0];
+  }
+
+  const manifest = await Bun.file(dir + '/app.json').json();
+  let css = await Bun.file(resolve(import.meta.dir, 'base.css')).text();
+  if (name === 'ember') css += await Bun.file(resolve(dir, 'modules/web/ember.css')).text();
+  const html =
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>' +
+    manifest.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+    '</title><link rel="stylesheet" href="/base.css"></head><body><div id="exact-root"></div><script type="module" src="/main.js"></script></body></html>';
+  const routes = app.routes.map((r: any) => ({ name: r.name, pattern: r.path }));
+  const assets = new Set<string>(Object.values(app.icons));
+  for (const asset of assets) {
+    if (
+      asset.startsWith('/') ||
+      !/^[\w./-]+$/.test(asset) ||
+      asset.split('/').includes('..') ||
+      !existsSync(resolve(dir, 'assets', asset))
+    )
+      throw Error('Invalid icon path ' + asset);
+  }
+  const data = JSON.stringify(app);
+  async function hold(changes?: SourceChange[]) {
+    const id = randomUUID().replaceAll('-', '');
+    if (!changes) previous.set(id, data);
+    else {
+      const temp = await mkdtemp(resolve(tmpdir(), 'exact3-compare-'));
+      try {
+        await symlink(resolve(dir, 'assets'), resolve(temp, 'assets'), 'dir');
+        for (const file of Object.keys(after)) await copyFile(resolve(dir, file), resolve(temp, file));
+        for (const change of changes) {
+          if (basename(change.file) !== change.file || !change.file.match(/\.(contract|forma)$/))
+            throw Error('Only Contract and Forma comparisons are supported.');
+          const path = resolve(temp, change.file);
+          if (change.after === null) await unlink(path);
+          else await writeFile(path, change.after);
+        }
+        previous.set(id, JSON.stringify((await compile(name, temp, true)).app));
+      } finally {
+        await rm(temp, { recursive: true, force: true });
+      }
+    }
+    return {
+      id,
+      release() {
+        previous.delete(id);
+      },
+    };
+  }
+  const origin = 'http://127.0.0.1:' + (name === 'studio' ? port : port + 1);
+  const bundle = await bundleJS();
+  const files = testing && name === 'studio'
+    ? await (await import('./tests/studio-site')).studioSite(dir, bin + '/exact')
+    : new Map<string, Blob>();
+  if (name === 'studio') {
+    files.set('/studio-data.js', await bundleJS('studio-data'));
+    files.set('/studio-worker.js', Bun.file(resolve(import.meta.dir, 'studio-worker.js')));
+  }
+  if (name === 'ember')
+    builds.set(origin, { dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold, validate: project });
+  if (buildOnly) {
+    const out = resolve(root, '.exact/exact3-web', name);
+    await mkdir(out, { recursive: true });
+    for (const [path, file] of files) await Bun.write(out + path, file);
+    for (const file of assets) {
+      const target = resolve(out, 'assets', file);
+      await mkdir(resolve(target, '..'), { recursive: true });
+      await copyFile(resolve(dir, 'assets', file), target);
+    }
+    await Promise.all([
+      Bun.write(resolve(out, 'main.js'), bundle),
+      Bun.write(resolve(out, 'contract.json'), data),
+      Bun.write(resolve(out, 'index.html'), html),
+      Bun.write(resolve(out, 'base.css'), css),
+      copyFile(plan, resolve(out, 'app.plan')),
+      copyFile(plan + '.map.json', resolve(out, 'app.plan.map.json')),
+    ]);
+  }
+  return async function serve(req: Request) {
+    const path = new URL(req.url).pathname;
+    if (new URL(req.url).origin !== origin) return new Response('Forbidden', { status: 403 });
+    if (files.has(path)) return new Response(files.get(path));
+    const saved =
+      name === 'ember' && path.match(/^\/\.exact\/gen\/([a-f0-9]{32})\/(index\.html|contract\.json)$/);
+    if (saved && previous.has(saved[1])) {
+      if (saved[2] === 'contract.json')
+        return new Response(previous.get(saved[1]), { headers: { 'content-type': 'application/json' } });
+      return new Response(html.replace('<html ', '<html data-before="' + saved[1] + '" '), {
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    if (path === '/__dev/inspect.js') return new Response(Bun.file(resolve(import.meta.dir, 'inspect.js')));
+    if (path === '/__dev/digest')
+      return new Response(app.version, { headers: { 'cache-control': 'no-store' } });
+    if (path.endsWith('/dev-inspect.json'))
+      return Response.json({
+        plan: app.digest,
+        tokens: Object.fromEntries(Object.entries(app.tokens).map(([k, v]) => [k, [v]])),
+      });
+    if (path === '/contract.json')
+      return new Response(data, { headers: { 'content-type': 'application/json' } });
+    if (path === '/base.css') return new Response(css, { headers: { 'content-type': 'text/css' } });
+    if (path === '/main.js') return new Response(bundle);
+    if (path === '/routes.json') return Response.json({ routes });
+    if (path === '/manifest.json') return Response.json(manifest);
+    if (path.startsWith('/assets/') && assets.has(path.slice(8))) return new Response(Bun.file(dir + path));
+    if (routes.some((r: any) => r.pattern === path))
+      return new Response(html, {
+        headers: {
+          'content-type': 'text/html',
+          'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:" + port,
+        },
+      });
+    return new Response('Not found', { status: 404 });
+  };
+}
+const [studio, ember] = await Promise.all(['studio', 'ember'].map(build));
+if (testing) await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
+if (!buildOnly) {
+  const service = startDiscoveryServer(helper, port);
+  const servers = [service];
+  for (const [index, initial] of [studio, ember].entries()) {
+    const name = index ? 'ember' : 'studio';
+    let current = initial,
+      queue = Promise.resolve(),
+      timer;
+    servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: (req) => current(req) }));
+    if (testing) continue;
+    watch(resolve(import.meta.dir, name), (_, file) => {
+      if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        queue = queue
+          .then(async () => {
+            current = await build(name);
+          })
+          .catch(console.error);
+      }, 150);
+    });
+  }
+  if (testing) {
+    const fixture = (await import('../tools/discovery-fixture')).startDiscoveryFixture(0);
+    const manual = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => new Response('No manifest', { status: 404 }),
+    });
+    const child = Bun.spawn(
+      [
+        'node',
+        resolve(import.meta.dir, 'test.mjs'),
+        ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
+      ],
+      { env: { ...process.env, EXACT_ROOT: sdk }, stdout: 'inherit', stderr: 'inherit' },
+    );
+    const code = await child.exited;
+    for (const server of [...servers, fixture, manual]) server.stop(true);
+    process.exit(code);
+  }
+  console.log(
+    'http://127.0.0.1:' +
+      port +
+      '/?connect=http://127.0.0.1:' +
+      (port + 1) +
+      '&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal',
+  );
+}

@@ -1,3 +1,4 @@
+import {builds as exact3Builds,LocalInspection} from './exact3-inspection';
 import {propertyCatalog,defaultProperties,computedValue} from './property-catalog';
 import {attributeRange,elementInsertion} from './source-properties';
 import {propertyName,propertyGroup,compoundFields,compoundValue} from './inspector-fields';
@@ -98,8 +99,12 @@ export class DesignSession {
   builds=new Set<string>();
   inspectedPages=new Map<string,string>();
   deferredSelections:{event:any;until:number;plan:string}[]=[];
-  constructor(readonly origin:string,private token:string,private request:typeof fetch=fetch) {}
+  private local?:LocalInspection;
+  constructor(readonly origin:string,private token:string,private request:typeof fetch=fetch) {
+    if(exact3Builds.has(origin))this.local=new LocalInspection(origin);
+  }
   async call(body:any,path='/__forma') {
+    if(this.local)return this.local.call(body,this.bridge);
     const r=await this.request(this.origin+path,{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-exact-forma-token':this.token},body:JSON.stringify(body)});
     const data=await r.json();
     if(!r.ok || data.error) throw new Error(data.error?.message??'The design server refused this change. Select the element again.');
@@ -162,7 +167,7 @@ export class DesignSession {
       if(Date.now()-pending.since>15000 || (this.files[pending.file]!==pending.sha&&this.files[pending.file]!==pending.before)){this.restoring=null;}
       else if(frame?.inspecting&&(pending.allowSamePlan||frame.plan!==pending.plan)&&pending.sent!==(frame.page||frame.build)+':'+frame.plan){
         const matches=frame.nodes.filter(n=>n.path===pending.path);
-        if(matches.length===1){this.bridge.select(frame.frame,matches[0].id);pending.sent=(frame.page||frame.build)+':'+frame.plan;}
+        if(matches.length===1){this.local?.pick(matches[0],frame.plan,frame.build);this.bridge.select(frame.frame,matches[0].id);pending.sent=(frame.page||frame.build)+':'+frame.plan;}
       }
     }
     return this.view();
@@ -341,7 +346,8 @@ export class DesignSession {
           this.sourceMap=null;
           this.sourceMapGeneration=frame.generation;
           try{
-            if(frame.generation){
+            if(this.local)this.sourceMap=exact3Builds.get(this.origin)?.map;
+            else if(frame.generation){
               const response=await this.request(this.origin+frame.generation+'app.plan.map.json',{redirect:'error'});
               if(response.ok)this.sourceMap=await response.json();
             }else this.sourceMap=JSON.parse(await readFile(resolve(this.app,'target/web-dist/app.plan.map.json'),'utf8'));
@@ -424,6 +430,7 @@ export class DesignSession {
     const frame=this.bridge?.frames.get(frameId),node=frame?.nodes.find(n=>n.id===id);
     if(!frame||!node)return;
     this.picked={frame:frame.frame,node};this.selection=null;this.version++;this.selectionRevision++;
+    this.local?.pick(node,frame.plan,frame.build);
     this.pendingSelection={frame:frame.frame,path:node.path,until:Date.now()+1000};this.restoring=null;
     this.bridge!.linkedOutline?.(frame.frame);
   }
@@ -436,6 +443,7 @@ export class DesignSession {
   }
   async close() {
     this.hover('');this.bridge?.feedback?.delete(this.receivePreview);this.preview.close();
+    if(this.local){this.local.close(this.bridge);return;}
     // A reloaded editor has a new client. Exact's unscoped inspect-off command
     // stops every build, including previews already claimed by that new client.
     const hello=await this.call({method:'hello'});
@@ -463,10 +471,13 @@ export async function designRequest(body:any) {
   if(body.op==='open') {
     const origin=projectUrl(body.url),u=new URL(origin);
     if(u.protocol!=='http:' || !['127.0.0.1','localhost','[::1]'].includes(u.hostname)) throw new Error('Source editing currently supports Exact dev servers on this computer.');
-    const r=await fetch(origin+'/__forma/token',{redirect:'error',signal:AbortSignal.timeout(4000)});
-    if(!r.ok) throw new Error('This app does not expose Exact’s development editing API.');
-    const {token}=await r.json().catch(()=>({}));
-    if(typeof token!=='string'||!token) throw new Error('No local editing session is available.');
+    let token='';
+    if(!exact3Builds.has(origin)){
+      const r=await fetch(origin+'/__forma/token',{redirect:'error',signal:AbortSignal.timeout(4000)});
+      if(!r.ok) throw new Error('This app does not expose Exact’s development editing API.');
+      ({token}=await r.json().catch(()=>({})));
+      if(typeof token!=='string'||!token) throw new Error('No local editing session is available.');
+    }
     const session=new DesignSession(origin,token);session.bridge=bridgeFor(origin);session.preferredFrame=typeof body.row==='string'?body.row:'';
     await session.start();
     // Source writes stay with the project that owns the screen: the app answering at this address must be the one the

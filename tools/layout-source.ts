@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFile,realpath,mkdir,cp,symlink,rename,rm,mkdtemp,readdir,lstat,stat,chmod} from 'node:fs/promises';
 import {resolve,relative,sep,dirname} from 'node:path';
@@ -26,7 +27,7 @@ export function literalAt(source:string,site:LayoutSite) {
   const prefix=Buffer.from(line).subarray(0,site.col-1).toString('utf8');
   if(Buffer.byteLength(prefix)!==site.col-1) return null;
   const tail=line.slice(prefix.length),escaped=site.attr.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const match=new RegExp('^'+(site.attr==='text-content'?'text\\s+':escaped+'\\s*=\\s*')+'("(?:[^"\\\\]|\\\\.)*"|-?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)(?=\\s|$)').exec(tail);
+  const match=new RegExp('^'+(site.attr==='text-content'?'text\\s+':escaped+'\\s*=\\s*')+'("(?:[^"\\\\]|\\\\.)*"|-?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)(?=\\s|:|$)').exec(tail);
   if(!match) return null;
   const raw=match[1];let value:string;
   try {value=raw.startsWith('"')?JSON.parse(raw):raw;} catch {return null;}
@@ -68,12 +69,13 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
   const cache=resolve(app,'.exact');await mkdir(cache,{recursive:true});
   const stage=await mkdtemp(resolve(cache,'layout-check-'));
   try {
+    const build=[...exact3Builds.values()].find(b=>b.dir===app);
     let count=0;
     const filter=async(path:string)=>{
       const rel=relative(app,path),parts=rel.split(sep);
       if(parts.some(p=>['.exact','target','dist','.git','node_modules','assets'].includes(p)))return false;
       if(++count>3000)throw new Error('This project is too large for local layout validation.');
-      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path);
+      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path) || (rel==='app.ts' && !!build?.files[rel]);
     };
     for(const name of await readdir(app)) {
       const from=resolve(app,name);
@@ -82,9 +84,9 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
     for(const name of ['assets','node_modules']) {try {await symlink(await realpath(resolve(app,name)),resolve(stage,name),'dir');}catch{/* optional */}}
     const staged=resolve(stage,file);await mkdir(dirname(staged),{recursive:true});await Bun.write(staged,source);
     for(const [name,text]of Object.entries(replacements??{})){const path=resolve(stage,name);if(text===null){await rm(path,{force:true});continue;}await mkdir(dirname(path),{recursive:true});await Bun.write(path,text);}
-    const compiler=resolve(import.meta.dir,'../.exact-sdk/target/debug/contract');
-    const process=Bun.spawn([compiler,'build',resolve(stage,'app.contract'),'--json','--errors-only'],{cwd:stage,stdout:'pipe',stderr:'pipe'});
-    const timer=setTimeout(()=>process.kill(),15000);
+    const compiler=build?.compiler??resolve(import.meta.dir,'../.exact-sdk/target/debug/contract');
+    const process=Bun.spawn([compiler,'build',resolve(stage,'app.contract'),'--json','--errors-only',...(build?['--target','web']:[])],{env:build?{...Bun.env,EXACT_ROOT:build.sdk}:undefined,cwd:stage,stdout:'pipe',stderr:'pipe'});
+    const timer=setTimeout(()=>process.kill(),build?60000:15000);
     try {
       const [out,err,code]=await Promise.all([new Response(process.stdout).text(),new Response(process.stderr).text(),process.exited]);
       if(code!==0) {
@@ -92,6 +94,7 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
         throw new Error(message||err.trim().slice(0,300)||'Exact refused this layout change.');
       }
     } finally {clearTimeout(timer);}
+    build?.validate(stage);
   } finally {await rm(stage,{recursive:true,force:true});}
 }
 export type SourceInverse={file:string;before:string;after:string};

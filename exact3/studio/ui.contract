@@ -1,0 +1,774 @@
+use Icon from "./icons.contract"
+
+fn screensWidth() -> number = 240
+fn inspectorWidth() -> number = 260
+
+// Shared primitives. Keep feature actions and data in their owning component.
+// Rhythm: 4px grid · 48px panel headers · 28px fields and rows · 24px section actions.
+
+// 32px tool button: toolbar and panel headers.
+style Tool:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=32
+  height=32
+  padding=6
+  gap=8
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.secondary"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
+  :disabled:
+    opacity=0.35
+
+// Selected styles: choose the class from the same condition as aria-pressed. A :hover or
+// :focus-visible row is one literal for every class a node can take, and it outranks the
+// node's own fill and :checked. Hover therefore washes the fill beneath it instead of
+// replacing it, so a selected fill stays in its colour family; :active may differ per class.
+style ToolSelected:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=32
+  height=32
+  padding=6
+  gap=8
+  border-width=0
+  border-radius="radius.control"
+  background-color="surface.selected"
+  color="ink.selected"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.selected-pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
+  :disabled:
+    opacity=0.35
+
+// The active floating-toolbar tool. The focus ring's panel band separates the accent ring
+// from the action fill, which it barely differs from.
+style ToolAction:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=32
+  height=32
+  padding=6
+  gap=8
+  border-width=0
+  border-radius="radius.control"
+  background-color="surface.action"
+  color="ink.on-action"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.action-pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
+  :disabled:
+    opacity=0.35
+
+// 24px action beside a section title or field.
+style SmallTool:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=24
+  height=24
+  padding=4
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.secondary"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
+  :disabled:
+    opacity=0.35
+
+style SmallToolSelected:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=24
+  height=24
+  padding=4
+  border-width=0
+  border-radius="radius.control"
+  background-color="surface.selected"
+  color="ink.selected"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.selected-pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent, inset 0 0 0 3px surface.panel"
+  :disabled:
+    opacity=0.35
+
+style Field:
+  width="100%"
+  box-sizing="border-box"
+  height=28
+  min-width=0
+  border="1px solid transparent"
+  border-radius="radius.control"
+  background-color="surface.field"
+  color="ink.primary"
+  padding-left=8
+  padding-right=8
+  font="type.body"
+  font-variant-numeric="tabular-nums"
+
+// Box shared by a field's prefix (letter, icon or swatch) and its transparent control.
+style FieldShell:
+  display="flex"
+  align-items="center"
+  box-sizing="border-box"
+  height=28
+  min-width=0
+  border-radius="radius.control"
+  background-color="surface.field"
+  color="ink.primary"
+
+// Full-width button with a leading icon: secondary panel actions.
+style RowButton:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="flex-start"
+  gap=8
+  width="100%"
+  height=28
+  padding="0 8px"
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.primary"
+  font="type.body"
+  text-align="left"
+  cursor="default"
+  :hover:
+    background-color="surface.hover"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.35
+
+style PrimaryButton:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  gap=6
+  height=28
+  padding="0 12px"
+  border-width=0
+  border-radius="radius.control"
+  background-color="surface.action"
+  color="ink.on-action"
+  font="type.body"
+  font-weight=500
+  white-space="nowrap"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px #ffffff1f"
+  :focus-visible:
+    box-shadow="0 0 0 2px accent"
+  :disabled:
+    opacity=0.4
+
+style SecondaryButton:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  gap=6
+  height=28
+  padding="0 12px"
+  border-width=0
+  border-radius="radius.control"
+  background-color="surface.field"
+  color="ink.primary"
+  font="type.body"
+  font-weight=500
+  white-space="nowrap"
+  cursor="default"
+  :hover:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.4
+
+// Segmented control track and its options. A selected option is SegmentOn, chosen from
+// the same condition as its aria-pressed.
+style Segmented:
+  display="flex"
+  align-items="center"
+  box-sizing="border-box"
+  height=28
+  padding=2
+  gap=2
+  border-radius="radius.control"
+  background-color="surface.field"
+
+style Segment:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex=1
+  min-width=0
+  gap=6
+  height=24
+  padding="0 6px"
+  border="1px solid transparent"
+  border-radius=4
+  background-color="transparent"
+  color="ink.secondary"
+  font="type.caption"
+  cursor="default"
+  :hover:
+    border-color="line.hover"
+    color="ink.primary"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.35
+
+// Hover draws an edge and full ink without touching the fill, so the raised option keeps
+// its look.
+style SegmentOn:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex=1
+  min-width=0
+  gap=6
+  height=24
+  padding="0 6px"
+  border="1px solid transparent"
+  border-radius=4
+  background-color="surface.raised"
+  color="ink.primary"
+  box-shadow="shadow.raised"
+  font="type.caption"
+  cursor="default"
+  :hover:
+    border-color="line.hover"
+    color="ink.primary"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.35
+
+// Timeline point: a pill on the field surface.
+style Chip:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  gap=6
+  min-width=44
+  height=30
+  padding="0 10px"
+  border="1px solid line.subtle"
+  border-radius=15
+  background-color="surface.field"
+  color="ink.secondary"
+  font="type.caption"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.pressed"
+    color="ink.primary"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+
+style ChipSelected:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  gap=6
+  min-width=44
+  height=30
+  padding="0 10px"
+  border="1px solid line.subtle"
+  border-radius=15
+  background-color="surface.selected"
+  color="ink.selected"
+  font="type.caption"
+  cursor="default"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.selected-pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+
+// Rows press to the field surface, which keeps muted text legible under the hover wash.
+style TreeRow:
+  box-sizing="border-box"
+  border-radius="radius.control"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.field"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+
+style TreeRowSelected:
+  box-sizing="border-box"
+  border-radius="radius.control"
+  background-color="surface.selected"
+  :hover:
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.selected-pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+
+style PanelSection:
+  box-sizing="border-box"
+  padding="12px 12px 16px 16px"
+  gap=8
+  border-bottom="1px solid line.subtle"
+
+// Title row of a panel section; trailing 24px actions align to the gutter.
+style SectionHead:
+  display="flex"
+  align-items="center"
+  gap=2
+  height=24
+  min-height=24
+
+// Floating chrome over the canvas: toolbar, zoom, collapsed panel headers.
+style FloatingBar:
+  display="flex"
+  align-items="center"
+  box-sizing="border-box"
+  padding=4
+  gap=2
+  border="1px solid line.subtle"
+  border-radius="radius.menu"
+  background-color="surface.panel"
+  box-shadow="shadow.toolbar"
+
+style Menu:
+  box-sizing="border-box"
+  padding=6
+  width=232
+  max-width="calc(100vw - 16px)"
+  border="1px solid line.strong"
+  border-radius="radius.menu"
+  background-color="surface.panel"
+  color="ink.primary"
+  box-shadow="shadow.menu"
+  font="type.body"
+
+style MenuRow:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  gap=10
+  width="100%"
+  height=28
+  padding="0 8px"
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.primary"
+  text-align="left"
+  :hover:
+    background-color="surface.selected"
+  :active:
+    background-color="surface.selected-pressed"
+  // The menu moves focus only by keyboard, so the ring tells the focused row from a hovered one.
+  :focus-visible:
+    background-color="surface.selected"
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.35
+
+style Dialog:
+  box-sizing="border-box"
+  max-width="100%"
+  max-height="100%"
+  border="1px solid line.subtle"
+  border-radius="radius.menu"
+  background-color="surface.panel"
+  color="ink.primary"
+  box-shadow="shadow.menu"
+  overflow="hidden"
+
+component IconButton:
+  props:
+    icon: string
+    label: string
+    hint: string
+    shortcut: string
+    selected: bool
+    disabled: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=(selected ? ToolSelected : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId:
+      Icon(name=icon, size=16, angle=0)
+
+// Floating toolbar tool: the active tool is filled with the action colour, as in Figma.
+component ToolbarButton:
+  props:
+    icon: string
+    label: string
+    hint: string
+    shortcut: string
+    selected: bool
+    disabled: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=(selected ? ToolAction : Tool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary"):
+      Icon(name=icon, size=16, angle=0)
+
+// Tree-row visibility toggle: shown while its row is hovered or the item is hidden,
+// otherwise only on its own hover or keyboard focus.
+style RevealTool:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=24
+  height=24
+  padding=4
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.secondary"
+  cursor="default"
+  opacity=1
+  :hover:
+    opacity=1
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    opacity=1
+    box-shadow="inset 0 0 0 2px accent"
+
+style ConcealedTool:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  justify-content="center"
+  flex-shrink=0
+  width=24
+  height=24
+  padding=4
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.secondary"
+  cursor="default"
+  opacity=0
+  :hover:
+    opacity=1
+    box-shadow="inset 0 0 0 100px surface.hover-wash"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    opacity=1
+    box-shadow="inset 0 0 0 2px accent"
+
+component VisibilityButton:
+  props:
+    name: string
+    hidden: bool
+    revealed: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=(hidden || revealed ? RevealTool : ConcealedTool) aria-label=(hidden ? `Show ${name}` : `Hide ${name}`) aria-pressed=hidden hatch="control" data-tip=(hidden ? `Show ${name}` : `Hide ${name}`) testId=testId:
+      Icon(name=(hidden ? "eye-off" : "eye"), size=14, angle=0)
+
+// Tree-row action: shown while its row is hovered, otherwise only on its own hover or keyboard focus.
+component RowAction:
+  props:
+    icon: string
+    label: string
+    hint: string
+    revealed: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=(revealed ? RevealTool : ConcealedTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) testId=testId:
+      Icon(name=icon, size=14, angle=0)
+
+// Path item in a breadcrumb: a compact text button that shrinks before its neighbours.
+style Crumb:
+  box-sizing="border-box"
+  display="flex"
+  align-items="center"
+  min-width=0
+  height=24
+  padding="0 4px"
+  border-width=0
+  border-radius="radius.control"
+  background-color="transparent"
+  color="ink.secondary"
+  font="type.body"
+  white-space="nowrap"
+  cursor="default"
+  :hover:
+    background-color="surface.hover"
+    color="ink.primary"
+  :active:
+    background-color="surface.pressed"
+  :focus-visible:
+    box-shadow="inset 0 0 0 2px accent"
+  :disabled:
+    opacity=0.35
+
+// 24px icon action for section titles and field rows.
+component SmallButton:
+  props:
+    icon: string
+    label: string
+    hint: string
+    selected: bool
+    disabled: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=(selected ? SmallToolSelected : SmallTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId:
+      Icon(name=icon, size=14, angle=0)
+
+component SectionHeading:
+  props:
+    label: string
+  view:
+    text label flex=1
+      min-width=0
+      font="type.body"
+      font-weight=600
+      color="ink.primary"
+      overflow="hidden"
+      white-space="nowrap"
+      text-overflow="ellipsis"
+
+// Caption above a full-width control.
+component FieldLabel:
+  props:
+    label: string
+  view:
+    text label font="type.caption" color="ink.secondary" padding-left=1
+
+// Figma-style field: a prefix letter or icon shares one box with its input.
+component InlineField:
+  props:
+    minimum: string
+    prefix: string
+    icon: string
+    value: string
+    accessibleLabel: string
+    hint: string
+    testId: string
+    disabled: bool
+    change: action
+  view:
+    row class=FieldShell flex=1:
+      if icon != "" || prefix != "":
+        row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true hatch="control" data-scrub=true:
+          if icon != "":
+            Icon(name=icon, size=14, angle=0)
+          else:
+            text prefix font="type.caption"
+      input value=value
+        change=change
+        class=Field
+        flex=1
+        background-color="transparent"
+        padding-left=(prefix == "" && icon == "" ? 8 : 0)
+        aria-label=accessibleLabel
+        hatch="control"
+        data-tip=(hint == "" ? accessibleLabel : hint)
+        testId=testId
+        disabled=disabled
+        data-nudge="commit"
+        data-nudge-min=minimum
+
+component PropertyField:
+  props:
+    label: string
+    accessibleLabel: string
+    value: string
+    testId: string
+    change: action
+  view:
+    InlineField(
+      minimum="",
+      prefix=label,
+      icon="",
+      value=value,
+      accessibleLabel=accessibleLabel,
+      hint=accessibleLabel,
+      testId=testId,
+      disabled=false,
+      change=change
+    )
+
+component MenuItem:
+  props:
+    label: string
+    icon: string
+    shortcut: string
+    disabled: bool
+    destructive: bool
+    menu: string
+    testId: string
+    press: action
+  view:
+    button id=testId press=press class=MenuRow role="menuitem" popovertarget=menu popovertargetaction="hide" disabled=disabled destructive=destructive testId=testId color=(destructive ? "ink.danger" : "ink.primary"):
+      if icon != "":
+        Icon(name=icon, size=16, angle=0)
+      else:
+        column width=16 flex-shrink=0
+      text label flex=1 font="type.body"
+      if shortcut != "":
+        text shortcut color="ink.secondary" font="type.caption" aria-hidden=true
+
+component MenuDivider:
+  view:
+    hr margin="5px 4px" border-width=0 height=1 background-color="line.subtle"
+
+// A setting in a menu. The menu stays open, so several can be switched in one visit.
+component MenuCheck:
+  props:
+    label: string
+    shortcut: string
+    checked: bool
+    testId: string
+    press: action
+  view:
+    button press=press class=MenuRow role="menuitemcheckbox" aria-checked=checked testId=testId color="ink.primary":
+      if checked:
+        Icon(name="check", size=16, angle=0)
+      else:
+        column width=16 flex-shrink=0
+      text label flex=1 font="type.body"
+      if shortcut != "":
+        text shortcut color="ink.secondary" font="type.caption" aria-hidden=true
+
+// One of several choices in a menu, such as a project or a layout: a check mark on the current one, its label in bold,
+// an optional muted second line, and an optional trailing icon. `role="menuitemradio"`; choosing closes the menu.
+component MenuChoice:
+  props:
+    label: string
+    detail: string
+    icon: string
+    checked: bool
+    menu: string
+    testId: string
+    press: action
+  view:
+    button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=(detail == "" ? 28 : 40) align-items="center" testId=testId color="ink.primary" hatch="control" data-tip=(detail == "" ? label : `${label} · ${detail}`):
+      if checked:
+        Icon(name="check", size=16, angle=0)
+      else:
+        column width=16 flex-shrink=0
+      column flex=1 min-width=0 gap=1 align-items="flex-start":
+        text label font="type.body"
+          font-weight=(checked ? 600 : 400)
+          width="100%"
+          overflow="hidden"
+          white-space="nowrap"
+          text-overflow="ellipsis"
+          text-align="left"
+        if detail != "":
+          text detail font="type.caption"
+            color="ink.muted"
+            width="100%"
+            overflow="hidden"
+            white-space="nowrap"
+            text-overflow="ellipsis"
+            text-align="left"
+      if icon != "":
+        column color="ink.muted" flex-shrink=0:
+          Icon(name=icon, size=16, angle=0)
+
+component Divider:
+  view:
+    column width=1
+      height=16
+      flex-shrink=0
+      margin="0 4px"
+      background-color="line.subtle"
+      aria-hidden=true
+
+// Keyboard hint chip used in empty states and dialogs.
+component Kbd:
+  props:
+    label: string
+  view:
+    text label font="type.caption"
+      color="ink.secondary"
+      padding="1px 5px"
+      border="1px solid line.strong"
+      border-radius=4
+      background-color="surface.field"
+
+// Shared compound-value shell: identifier and input align as one control.
+style InspectorValue:
+  background-color="surface.field"
+  border-radius="radius.control"
+  min-width=0
+
+// Expo's mark, which identifies Expo Simulators. Path data from Simple Icons 13.21.0 (CC0-1.0); Expo and its logo are
+// trademarks of 650 Industries. It is filled, unlike the stroked Lucide set, and inherits the enclosing text colour.
+component ExpoMark:
+  props:
+    size: number
+  view:
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden=true pointer-events="none":
+      path d="M0 20.084c.043.53.23 1.063.718 1.778.58.849 1.576 1.315 2.303.567.49-.505 5.794-9.776 8.35-13.29a.761.761 0 011.248 0c2.556 3.514 7.86 12.785 8.35 13.29.727.748 1.723.282 2.303-.567.57-.835.728-1.42.728-2.046 0-.426-8.26-15.798-9.092-17.078-.8-1.23-1.044-1.498-2.397-1.542h-1.032c-1.353.044-1.597.311-2.398 1.542C8.267 3.991.33 18.758 0 19.77Z"
+        fill="currentColor"

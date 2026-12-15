@@ -1,8 +1,8 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {existsSync} from 'node:fs';
 import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,symlink,utimes,writeFile} from 'node:fs/promises';
 import {basename,dirname,resolve} from 'node:path';
-import {generationOf,leaseGeneration} from '../.exact-sdk/host/web/generations.mjs';
-import {buildFileCards} from '../.exact-sdk/host/web/serve.mjs';
+
 import type {SourceChange} from './change-set';
 
 /** A build of the app that its dev server keeps, and keeps serving, until it is released. */
@@ -13,15 +13,17 @@ async function servedBuild(url:string,app:string){
   const page=await fetch(url+'/',{redirect:'error',signal:AbortSignal.timeout(4000)}).then(r=>r.text());
   const id=/<base\s+href=["']\/\.exact\/gen\/([a-f0-9]{32})\/["']/i.exec(page)?.[1];
   if(!id)return null;
+  const {generationOf,leaseGeneration}=await import('../.exact-sdk/host/web/generations.mjs');
   const loops=resolve(app,'target/web-loops'),dirs=[resolve(app,'dist'),...(await readdir(loops).catch(()=>[])).map(name=>resolve(loops,name,'js'))];
   const dist=dirs.find(dir=>existsSync(`${dir}.gen/${id}`)||generationOf(dir)===id);
-  return dist?{id,dist}:null;
+  return dist?{id,dist,generationOf,leaseGeneration}:null;
 }
 
 /** The build the app at this address runs now. Null when its dev server does not keep earlier builds. */
 export async function holdBuild(url:string,app:string):Promise<HeldBuild|null>{
+  const local=exact3Builds.get(url);if(local?.dir===app)return local.hold();
   const served=await servedBuild(url,app);
-  return served?{id:served.id,release:leaseGeneration(served.dist,served.id)}:null;
+  return served?{id:served.id,release:served.leaseGeneration(served.dist,served.id)}:null;
 }
 
 const sdk=resolve(import.meta.dir,'../.exact-sdk');
@@ -30,8 +32,11 @@ const skipped=new Set(['target','dist','.exact','.git','node_modules']);
  *  the dev server's kept builds, so the server serves it like one of its own. A dev build of a copy, so it matches
  *  what the canvas runs. */
 export async function buildWith(url:string,app:string,changes:SourceChange[]):Promise<HeldBuild>{
+  const local=exact3Builds.get(url);if(local?.dir===app)return local.hold(changes);
   const served=await servedBuild(url,app);
   if(!served)throw new Error('This app’s server doesn’t keep earlier builds.');
+  const {generationOf,leaseGeneration}=served;
+  const {buildFileCards}=await import('../.exact-sdk/host/web/serve.mjs');
   const root=await realpath(app);await mkdir(resolve(root,'target'),{recursive:true});
   // Inside the app's target folder: on the same disk as the kept builds, and skipped by every source walk.
   const work=await mkdtemp(resolve(root,'target','exact-design-compare-')),copy=resolve(work,basename(root)),out=resolve(work,'out');

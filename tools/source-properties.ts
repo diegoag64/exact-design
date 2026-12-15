@@ -17,6 +17,7 @@ export function valueEnd(source:string,start:number){
     if(c==='"'||c==='`'){quote=c;continue;}
     if('([{'.includes(c)){stack.push(c);continue;}
     if(')]}'.includes(c)){if(!stack.length||'([{'.indexOf(stack.pop()!)!==')]}'.indexOf(c))return null;continue;}
+    if(!stack.length&&c===':'&&/^(?:\s|$)/.test(source.slice(i+1)))return i;
     if(!stack.length&&( /\s/.test(c)||source.slice(i,i+2)==='//'))return i;
   }
   return quote||stack.length?null:source.length;
@@ -37,7 +38,7 @@ export function elementInsertion(source:string,at:SourceAddress){
   // multiline opening expression; don't guess where the opening node ends.
   for(;i<source.length;){
     while(source[i]===' '||source[i]==='\t')i++;
-    if(i>=source.length||source[i]==='\n'||source[i]==='\r'||source.slice(i,i+2)==='//')return i;
+    if(i>=source.length||source[i]===':'||source[i]==='\n'||source[i]==='\r'||source.slice(i,i+2)==='//')return i;
     const end=valueEnd(source,i);if(end===null||source.slice(i,end).includes('\n'))return null;
     i=end;
   }

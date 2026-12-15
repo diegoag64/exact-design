@@ -1,0 +1,343 @@
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { checkGraphics, mountPublication, publishedOrigin } from './tests/publication.mjs';
+import { studioData } from './tests/studio-data.mjs';
+import { studioInteractions, emberInteractions } from './tests/interactions.mjs';
+import { publishedData, sharedJournal } from './tests/ember-data.mjs';
+
+const { chromium } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
+});
+const [studio, ember, helper, fixture, unconnected] = process.argv.slice(2);
+let site = process.env.EMBER_SITE;
+let temp;
+const matches = (name) => !process.env.CASE || new RegExp(process.env.CASE).test(name);
+let failures = 0,
+  passed = 0;
+const readState = (path) => path.split('.').reduce((o, k) => o?.[k.trim()], window.exact.read());
+async function run(origin, body) {
+  const lines = body
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s && !s.startsWith('//'));
+  const config = (key) => lines.find((s) => s.startsWith(key + ' '))?.slice(key.length + 1);
+  const [width, height] = (config('size') || '1440x900').split('x').map(Number);
+  const page = await browser.newPage({
+    viewport: { width, height },
+    timezoneId: JSON.parse(config('time-zone') || '"UTC"'),
+    reducedMotion: config('prefer') ? 'reduce' : 'no-preference',
+  });
+  const published = origin === publishedOrigin;
+  if (published) await mountPublication(page, await publication());
+  const errors = [];
+  const simulated =
+    lines.some((s) => /^clock \+\d+$/.test(s)) &&
+    !lines.some((s) => s.endsWith(' real') || s.startsWith('request '));
+  if (simulated) {
+    const time = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(new Date(+time + 1000));
+  }
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(6000);
+  const lookup = (id) => page.getByTestId(id).first();
+  const settle = async () => {
+    // Published pages have no comparison host idle hook. Synchronize
+    // assertions on their DOM results after the next paint.
+    if (!published) await page.waitForFunction(() => window.exact?.idle());
+    if (!simulated)
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
+      );
+    if (!published) await page.waitForFunction(() => window.exact?.idle());
+  };
+  let step = '';
+  try {
+    if (config('epoch')) await page.clock.setFixedTime(new Date(JSON.parse(config('epoch'))));
+    let started = false;
+    for (const line of lines) {
+      step = line;
+      if (/^(size|epoch|time-zone|at|prefer) /.test(line)) continue;
+      if (line.startsWith('request ')) {
+        const [, method, url, data] = line.match(/^request (\w+) "([^"]+)"(?: (.*))?$/);
+        assert.ok([fixture, helper].includes(new URL(url).origin));
+        const res = await page.request.fetch(url, { method, data: data ? JSON.parse(data) : undefined });
+        assert.ok(res.ok(), await res.text());
+        continue;
+      }
+      if (!started) {
+        await page.goto(origin + JSON.parse(config('at') || '"/"'));
+        started = true;
+        await settle();
+        if (line === 'reload') continue;
+      }
+      const id = line.match(/"([^"]*)"/)?.[1],
+        el = lookup(id || '');
+      if (line === 'reload') {
+        await page.reload();
+        await settle();
+      } else if (line.startsWith('fail fetch')) await page.route(id + '/**', (r) => r.abort());
+      else if (line.startsWith('pass fetch')) await page.unroute(id + '/**');
+      else if (line.startsWith('clock until')) {
+        const [, path, expected, timeout] = line.match(/state (.+?) == (.*) within (\d+)/);
+        const end = Date.now() + Number(timeout);
+        while ((await page.evaluate(readState, path)) !== JSON.parse(expected)) {
+          assert.ok(Date.now() < end, 'Timed out');
+          await page.waitForTimeout(40);
+        }
+      } else if (line.startsWith('clock +')) {
+        const ms = Number(line.split(' ')[1]);
+        if (simulated) await page.clock.runFor(ms);
+        else await page.waitForTimeout(ms);
+      } else if (line === 'clock data' || line === 'clock settle') await settle();
+      else if (line.startsWith('tap ')) {
+        const [, mode, ...parts] = line.slice(line.lastIndexOf('"') + 1).split(' ');
+        if (mode === 'hover') await el.hover();
+        else if (mode === 'contextmenu') await el.click({ button: 'right' });
+        else if (mode === 'wheel') await el.dispatchEvent('wheel', { deltaX: +parts[0], deltaY: +parts[1] });
+        else if (mode === 'drag') {
+          const [dx, dy, , x, y] = parts.map(Number),
+            box = await el.boundingBox();
+          await page.mouse.move(box.x + x, box.y + y);
+          await page.mouse.down();
+          await page.mouse.move(box.x + x + dx, box.y + y + dy);
+          await page.mouse.up();
+        } else await el.click();
+      } else if (line.startsWith('type ')) {
+        const [, key, text] = line.match(/^type "[^"]+" (key )?(".*")$/);
+        if (key) await el.press(JSON.parse(text));
+        else if (id === 'app' && published)
+          await page.evaluate((url) => window.navigation.navigate(url).finished.then(() => true), JSON.parse(text));
+        else if (id === 'app') await page.evaluate((url) => window.exact.navigate(url), JSON.parse(text));
+        else if (await el.evaluate((e) => e.tagName === 'SELECT')) await el.selectOption(JSON.parse(text));
+        else await el.fill(JSON.parse(text));
+      } else if (line.startsWith('expect state ')) {
+        const [, path, op, rhs] = line.match(/state (.*?) (==|>=|!=) (.*)/);
+        if (published && path === 'nav.tab' && op === '==') {
+          const selected = '[role=tab][aria-selected=true][aria-controls="panel-' + JSON.parse(rhs) + '"]';
+          await page.locator(selected).waitFor();
+          assert.deepEqual(errors, []);
+          continue;
+        }
+        const actual = await page.evaluate(readState, path);
+        const expected = rhs.startsWith('state ')
+          ? await page.evaluate(readState, rhs.slice(6))
+          : JSON.parse(rhs);
+        if (op === '>=') assert.ok(actual >= expected);
+        else if (op === '!=') assert.notDeepEqual(actual, expected);
+        else assert.deepEqual(actual, expected);
+      } else if (published && line.startsWith('expect text ')) {
+        const value = JSON.parse(line.slice(line.indexOf(' == ') + 4));
+        await page.waitForFunction(([id, value]) => {
+          const node = document.querySelector('[data-testid="' + id + '"]');
+          return node?.checkVisibility() && node.textContent === value;
+        }, [id, value]);
+      } else if (published && line.startsWith('expect tree ')) {
+        await el.waitFor({ state: line.startsWith('expect tree has') ? 'visible' : 'detached' });
+      } else if (line.startsWith('expect text ')) {
+        if (origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
+        assert.equal(
+          await el.evaluate((e) => (e.matches('input,textarea,select') ? e.value : e.textContent)),
+          JSON.parse(line.slice(line.indexOf(' == ') + 4)),
+        );
+      } else if (line.startsWith('expect tree ')) {
+        const present = line.startsWith('expect tree has');
+        assert.equal((await el.count()) > 0, present);
+        if (present && origin === ember) assert.ok(await el.isVisible(), id + ' is hidden');
+      } else if (line.startsWith('expect focused '))
+        assert.ok(await el.evaluate((e) => document.activeElement === e));
+      else if (line.startsWith('expect disabled ')) assert.ok(await el.isDisabled());
+      else throw Error('Unknown test step');
+      if (errors.length) throw Error(errors[0]);
+    }
+  } catch (error) {
+    throw Error(
+      step +
+        ' — ' +
+        (errors[0] ?? error.message).slice(0, 800) +
+        ' ' +
+        JSON.stringify(await page.evaluate(() => window.exact?.pending()).catch(() => null)),
+    );
+  } finally {
+    await page.context().close();
+  }
+}
+async function connection() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const get = (id) => page.getByTestId(id);
+  try {
+    await page.goto(
+      studio + '/?connect=' + ember + '&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal',
+    );
+    await get('onboarding-finish').click();
+    await get('edit-app').waitFor();
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('iframe')].filter(
+          (f) => new URL(f.src).pathname === '/' && f.src.includes('__ed_frame='),
+        ).length >= 2,
+    );
+    const frames = page
+      .frames()
+      .filter((f) => f.url().includes('__ed_frame=') && new URL(f.url()).pathname === '/');
+    assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
+    const [a, b] = frames;
+    await a
+      .getByTestId('water-more')
+      .first()
+      .evaluate((el) => el.click());
+    await b.waitForFunction(() =>
+      document.querySelector('[data-testid="water-count"]')?.textContent.startsWith('6 of 8'),
+    );
+    await get('edit-app').click();
+    await get('element-0').click();
+    await get('design-source').waitFor();
+    assert.match(await get('design-source').textContent(), /app\.contract:\d+/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.context().close();
+  }
+}
+// Projects share one origin and storage across tabs. A reload and a switch
+// must both recover the last edit to the requested project.
+async function projectTabs() {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(15000);
+  const wait = (page, name) =>
+    page.waitForFunction(
+      (n) =>
+        document.querySelector('[data-testid="document-name"]')?.textContent === n &&
+        new URL(location.href).searchParams.has('project'),
+      name,
+    );
+  const open = async (origin, name) => {
+    const page = await context.newPage();
+    await page.goto(studio + '/?connect=' + origin + '&name=' + name + '&viewports=Phone&skip=1');
+    await wait(page, name);
+    return page;
+  };
+  const resize = async (page, width) => {
+    await page.locator('[data-testid^="view-view-"]').first().click();
+    const field = page.getByTestId('frame-width');
+    await field.fill(width);
+    await field.press('Enter');
+    await page.waitForFunction(
+      (w) => document.querySelector('[data-testid^="view-view-"]')?.textContent.includes(w + ' ×'),
+      width,
+    );
+  };
+  const check = async (page, name, width) => {
+    await wait(page, name);
+    await page.locator('[data-testid^="view-view-"]').first().click();
+    assert.equal(await page.getByTestId('frame-width').inputValue(), width);
+  };
+  try {
+    const a = await open(ember, 'Ember'),
+      b = await open(fixture, 'Library');
+    await Promise.all([resize(a, '512'), resize(b, '640')]);
+    await Promise.all([a.reload(), b.reload()]);
+    await check(a, 'Ember', '512');
+    await check(b, 'Library', '640');
+    await a.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await a.getByRole('menuitemradio', { name: /^Library/ }).click();
+    await check(a, 'Library', '640');
+  } finally {
+    await context.close();
+  }
+}
+async function publication() {
+  if (!site) {
+    temp = await mkdtemp(resolve(tmpdir(), 'ember-release-'));
+    site = resolve(temp, 'site');
+    execFileSync(resolve('.exact/exact3-target/debug/exact'), [
+      '--static-web', 'build', resolve('exact3/ember'), '--out', site,
+    ], { stdio: 'inherit' });
+  }
+  return site;
+}
+try {
+  if (matches('studio interactions')) {
+    await studioInteractions(browser, studio);
+    console.log('PASS Studio modal focus, shortcuts and menu placement');
+    passed++;
+  }
+  for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
+    if (!matches(name + ' interactions')) continue;
+    await emberInteractions(browser, origin, origin === publishedOrigin ? await publication() : null);
+    console.log('PASS', name, 'sheet dismissal, keyboard containment, history and reset confirmation');
+    passed++;
+  }
+  if (matches('studio data publication')) {
+    await studioData(browser, studio, helper);
+    console.log('PASS Studio data on the official Exact3 web publisher');
+    passed++;
+  }
+  if (matches('published Ember graphics')) {
+    await checkGraphics(browser, await publication());
+    console.log('PASS published Ember live rings, hourly bars and responsive tabs');
+    passed++;
+  }
+  if (matches('ember data publication')) {
+    await publishedData(browser);
+    console.log('PASS Ember data on the official Exact3 web publisher');
+    passed++;
+  }
+  if (matches('ember shared journal')) {
+    await sharedJournal(browser, ember);
+    console.log('PASS Ember v1 journal, simultaneous appends and reloads');
+    passed++;
+  }
+  if (matches('connection')) {
+    await connection();
+    console.log('PASS Studio connection, Ember source selection and shared water log');
+    passed++;
+  }
+  if (matches('tabs')) {
+    await projectTabs();
+    console.log('PASS independent edits across two Studio tabs, reload and project switch');
+    passed++;
+  }
+  for (const [name, origin] of [
+    ['published', publishedOrigin],
+    ['ember', ember],
+    ['studio', studio],
+  ]) {
+    const suite = (
+      await readFile(
+        new URL(
+          name === 'studio' ? '../studio/app.test.contract' : '../examples/ember/app.test.contract',
+          import.meta.url,
+        ),
+        'utf8',
+      )
+    )
+      .replaceAll('http://127.0.0.1:5174', unconnected)
+      .replaceAll('http://127.0.0.1:5175', helper)
+      .replaceAll('http://127.0.0.1:5176', fixture);
+    for (const test of suite.split(/^test "/m).slice(1)) {
+      const [title, ...body] = test.split('"\n');
+      if (!matches(name + ' ' + title)) continue;
+
+      try {
+        await run(origin, body.join('"\n'));
+        console.log('PASS', name, title);
+        passed++;
+      } catch (error) {
+        console.error('FAIL', name, title, error.message);
+        failures++;
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  if (temp) await rm(temp, { recursive: true, force: true });
+}
+console.log({ passed, failures });
+if (failures || !passed) process.exitCode = 1;

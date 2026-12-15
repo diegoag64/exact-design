@@ -6,6 +6,10 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
+
+- An opt-in [Exact3 web studio and Ember demo](docs/development.md#exact3-web-migration) with separate local workspaces and a shared launcher. The original studio and demo commands are unchanged.
+
 - **Chat**. Ask for a change in words, from the selected element to a new theme for the whole app, and watch every screen update. Codex or Claude makes the change on your own sign-in, and each answer can be undone, redone or compared with the app without it. Every answer is one entry in the timeline, marked Applied or Reverted, and **Revert** there takes it back even after a new chat or a restart of `bun run dev`; undoing and redoing change that entry's state and never add entries. The number beside the send button is the tokens the conversation has used, with an estimated price for Claude. Open it with the speech bubble in the bottom toolbar, or press C.
 - A native macOS studio. Run `bun run dev` and your app, then `bun run mac`. It has the web studio's canvas, live previews, app editing, plan view, regions, tooltips and number fields, with native menus and dialogs. It keeps its own workspaces, and changes made to an app's data in its previews last until you quit.
 - Projects. Each app you connect has its own workspace, with its own screens, layout, camera, drafts and timeline. The project menu under the project name lists them: choose one to switch, **Project settings…** to change the shown project's connection, or **Connect another app…** to open another app in its own workspace. Each tab's address names its project, so two tabs can edit two apps side by side.
@@ -40,6 +44,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- [Exact3 Studio](docs/development.md#studio-data-on-exact3) now uses declared sources for project data, edits and live previews. Existing workspaces reopen on the same origin. Rerun `bun run setup:exact3` and restart the launcher. The web studio needs service workers and local storage enabled.
+- The Exact3 Ember demo now uses its own data sources. Existing preview journals reopen on the same origin, and concurrent tabs can append meals without dropping an entry in browsers with Web Locks. Rerun `bun run setup:exact3` to install the TypeScript driver.
 - Update the Exact SDK pin to `2c054acfd`, the December 6 upstream sync in the `diegoag64/exact` fork.
 - Switching projects shows **Loading screens** while the project's previews load, then shows them together, as when the page opens. A project with no previews to load opens at once.
 - Apps are identified by their folder, read from Exact's local editing API, not by their address. An app that moves to another port keeps its workspace. When a different app answers at a project's address, the project's screens pause, editing is refused, and the running app can open in its own workspace. Work saved before identities were checked, or an address that cannot be verified, waits for you to confirm or start a new workspace before an app is tied to it.
@@ -59,6 +65,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- In the Exact3 preview, sheets prevent edits to the screen behind them. Ember returns to the tab that opened a sheet, keeps dismissed sheets out of Back navigation and separates the Reset and Cancel controls.
+- Exact3 Studio restores workspaces after a hard reload and keeps context menus on screen. Source edits can use `split()`, and the editor reports unsupported preview calls before saving.
 - Canvas previews load their data again after an edit is undone. Returning to an earlier build left some screens without it.
 - Native previews stay current when the first build generates `app.contract.d.ts`.
 - Onboarding previews load when the project URL ends in a slash.

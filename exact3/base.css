@@ -1,0 +1,78 @@
+:root {
+  color-scheme: light dark;
+  font: 16px system-ui;
+}
+body,
+#exact-root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+html {
+  height: 100%;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden],
+[popover]:not(:popover-open) {
+  display: none !important;
+}
+[data-kind='column'],
+[data-kind='scroll'],
+[data-kind='row'] {
+  display: flex;
+  flex-direction: column;
+}
+[data-kind='row'] {
+  flex-direction: row;
+}
+[data-kind='scroll'] {
+  overflow: auto;
+}
+[data-kind='text'] {
+  display: block;
+}
+button,
+select,
+input,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+[data-kind='image']:is(span) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2em;
+  height: 1.2em;
+  flex-shrink: 0;
+}
+[data-kind='image'][style*='mask'] {
+  background: currentColor;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 500;
+}
+body:has(#exact-inspect) [data-design-selected] {
+  outline: 2px solid #0d99ff !important;
+}
+/* Each presentation owns its stacking order, including the editor's floating sidebars. */
+[navigationpresentation] {
+  z-index: 20;
+}
+
+main:has(> [role='tablist']) [data-kind='column']:not([navigationpresentation]) {
+  box-sizing: content-box;
+}

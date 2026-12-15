@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {previewScreens} from './preview-screens';
 import { projectUrl, localPreview } from '../studio/project';
 import { previewStatesFor, type AppStates } from './app-states';
@@ -67,6 +68,7 @@ export function startDiscoveryServer(port=5175,studioPort=5173) {
       // Open in Simulator: a top-level tab, so no CORS headers; the per-process key in the link guards it.
       if(url.pathname==='/expo/open'&&req.method==='GET')return (await expoModule()).expoOpen(url);
       if(url.pathname==='/expo/status'&&req.method==='GET')return (await expoModule()).expoStatus(url);
+      if(exact3Builds.size&&(url.pathname==='/design'||url.pathname==='/design/events')&&origin&&origin!==`http://127.0.0.1:${studioPort}`)return new Response('Forbidden',{status:403});
       if(url.pathname==='/design/events'&&req.method==='GET'){
         const response=designEvents(url.searchParams.get('session')??'',req);
         for(const [key,value]of Object.entries(headers))response.headers.set(key,value);

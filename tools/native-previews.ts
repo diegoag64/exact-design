@@ -1,3 +1,4 @@
+import {builds as exact3Builds} from './exact3-inspection';
 import {createHash} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
 import {mkdir,readFile,readdir,realpath,stat,statfs,writeFile,rename,unlink} from 'node:fs/promises';
@@ -130,7 +131,9 @@ export class NativePreviews {
     return deviceParallelism({devices:devices.length,cold,cap,available});
   }
   versions(){return this.version??=Promise.all([this.run(['git','-C',join(root,'.exact-sdk'),'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
-  async project(project:string){if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');const cached=this.mappings.get(project);if(cached&&cached.until>Date.now())return this.app(cached.dir);
+  async project(project:string){
+    if(exact3Builds.has(project))throw new Error('This Exact3 web build has no iOS data host. Native previews require a simulator build of this app.');
+    if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');const cached=this.mappings.get(project);if(cached&&cached.until>Date.now())return this.app(cached.dir);
     const unknown='No unique registered native app matches this project. Set EXACT_DESIGN_NATIVE_APPS to its app directory.';
     let m:any;try{m=await manifest(project,this.options.fetch);}catch(e){throw new Error(`${unknown} ${brief(e)}`);}
     const dirs=[...new Set(await Promise.all((this.options.apps??[join(root,'examples/ember'),join(root,'examples/lumen'),...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];

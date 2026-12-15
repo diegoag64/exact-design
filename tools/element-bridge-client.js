@@ -182,6 +182,13 @@ async function select(id,sequence){
 async function deliver(task){
   if(!Number.isSafeInteger(task.seq)||task.seq<=command)return;
   command=task.seq;
+  if(task.op==='inspect'&&globalThis.exact?.designHost){
+    const gate=document.getElementById('exact-inspect');
+    if(task.id==='on'&&!gate){
+      const marker=document.createElement('div');marker.id='exact-inspect';document.body.append(marker);
+    }else if(task.id==='off')gate?.remove();
+    unsettle();
+  }
   if(task.op==='select'){selectionCommand=task.seq;if(task.plan===globalThis.exact?.plan)await select(task.id,task.seq);}
   if(task.op==='deselect'){selectionCommand=task.seq;if(document.getElementById('exact-inspect')){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).clearStudioSelection?.();}}
   if(task.op==='outlines'){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).showStudioOutlines?.(task.id!=='hide');}

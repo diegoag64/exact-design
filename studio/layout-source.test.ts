@@ -101,3 +101,7 @@ test('on-canvas spacing drafts preserve shorthand sides before Apply',async()=>{
     await expect(session.editSpacing(selected.version,'padding-top','30')).rejects.toThrow('changed');
   }finally{await rm(app,{recursive:true,force:true});}
 });
+test('changing a Slate layout literal preserves the block delimiter',()=>{
+  const row='column gap=12:\n  text "Hello"';
+  expect(patchLayout(row,site(row),'20')).toBe(row.replace('12','20'));
+});

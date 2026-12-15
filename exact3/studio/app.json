@@ -1,0 +1,69 @@
+{
+  "name": "Exact Design",
+  "short_name": "Exact Design",
+  "id": "dev.exactdesign.studio",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "dev.exactdesign.studio",
+    "name": "Exact Design"
+  },
+  "host": {
+    "web": {},
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    }
+  },
+  "server": {
+    "database": false
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "macos": "0"
+    }
+  },
+  "modules": ["studio-data"],
+  "hatches": {
+    "preview-engines": [
+      "web",
+      "macos"
+    ],
+    "canvas": [
+      "macos"
+    ],
+    "command": [
+      "macos"
+    ],
+    "control": [
+      "macos"
+    ],
+    "preview": [
+      "macos"
+    ]
+  },
+  "data": [
+    "camera-zoom",
+    "canvas-editing",
+    "nudge",
+    "nudge-min",
+    "parked",
+    "plan-boxes",
+    "plan-text",
+    "plan-view",
+    "preview-animations",
+    "preview-blur",
+    "screen-theme",
+    "scrub",
+    "scrub-spacing",
+    "studio-theme",
+    "tip",
+    "tool"
+  ]
+}

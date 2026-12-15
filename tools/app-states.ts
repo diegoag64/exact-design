@@ -12,6 +12,7 @@
  * A state's answers replace shared answers for the same prefix and method; a store value of null removes a shared one.
  * The helper reads only registered app folders whose `app.json` matches the project's `manifest.json`, as native
  * previews do. Register a folder with EXACT_DESIGN_APPS (paths separated by the platform delimiter). */
+import {builds as exact3Builds} from './exact3-inspection';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {delimiter,join,resolve,relative,isAbsolute} from 'node:path';
 import {STATE_PARAM,previewState,type PreviewFixture,type PreviewState} from './preview-states';
@@ -53,6 +54,7 @@ async function readManifest(origin:string,request:typeof fetch){
 
 /** The one registered folder whose app matches the project, or null. */
 export async function appFolder(origin:string,{apps=registeredApps(),request=fetch}:{apps?:string[];request?:typeof fetch}={}){
+  const local=exact3Builds.get(origin);if(local)return local.dir;
   let manifest:any;try{manifest=await readManifest(origin,request);}catch{return null;}
   const dirs=[...new Set(await Promise.all(apps.map(p=>realpath(p).catch(()=>''))))].filter(Boolean);
   const matches:string[]=[];
@@ -83,7 +85,8 @@ export async function leadingAnswers(dir:string,file:string,run=compileTests):Pr
   return answers;
 }
 async function compileTests(path:string,dir:string){
-  const child=Bun.spawn([compiler,'test',path,'--app',dir],{cwd:dir,stdout:'pipe',stderr:'pipe'});
+  const local=[...exact3Builds.values()].find(b=>b.dir===dir);
+  const child=Bun.spawn([local?.compiler??compiler,'test',path,'--app',dir],{cwd:dir,stdout:'pipe',stderr:'pipe'});
   const timer=setTimeout(()=>child.kill(),30000);
   const [out,err,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
   clearTimeout(timer);
