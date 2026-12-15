@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { previewMode, previewProjects, previewRegistry, publishPreviewPolicy } from '../builtin-previews';
+import { previewMode, previewProjects, previewRegistry, stagePreviews } from '../builtin-previews';
 import { bridgeFor, stopElementBridges } from '../../tools/element-bridge';
 import { projectUrl } from '../../studio/project';
 import { samePreviewVisit } from '../runtime-previews.js';
@@ -62,31 +62,31 @@ test('preview projects are distinct local apps with private bridge ports', () =>
   ]) expect(() => previewProjects([ember, invalid], 5273)).toThrow();
 });
 
-test('multi-project publication requires matching SDK and CSP declarations on every page', async () => {
-  const site = await mkdtemp(join(tmpdir(), 'preview-policy-'));
-  const projects = previewProjects([ember, other], 5273);
-  const first = projects.get(ember)!;
-  const html = (list: string) => '<meta http-equiv="Content-Security-Policy" content="frame-src ' + list +
-    '"><script type="module" src="/exact-preview.mjs" data-preview-origins="' + list + '"></script>';
-  const home = join(site, 'index.html'), missing = join(site, '404.html');
+test('Studio declares every fixed preview origin in the SDK manifest', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'preview-policy-'));
+  const source = join(import.meta.dir, '../studio');
   try {
-    await writeFile(home, html(first));
-    for (const bad of ['', html(first).replace(first, '*'), html(first) + html(first)]) {
-      await writeFile(missing, bad);
-      await expect(publishPreviewPolicy(site, projects)).rejects.toThrow('Unexpected Exact3');
-      expect(await readFile(home, 'utf8')).toBe(html(first));
+    for (const values of [[ember], [ember, other], []]) {
+      const projects = previewProjects(values, 5273);
+      const app = await stagePreviews(source, temp, projects);
+      const config = JSON.parse(await readFile(join(app, 'app.json'), 'utf8'));
+      const contract = await readFile(join(app, 'app.contract'), 'utf8');
+      if (projects.size) {
+        expect(config.web_previews).toEqual({ origins: [...projects.values()].sort() });
+        expect(contract).toBe(await readFile(join(source, 'app.contract'), 'utf8'));
+      } else {
+        expect(config.web_previews).toBeUndefined();
+        expect(contract).toContain('studio-frame');
+      }
     }
-    await writeFile(missing, html(first));
-    await publishPreviewPolicy(site, projects);
-    for (const page of [home, missing])
-      expect(await readFile(page, 'utf8')).toBe(html([...projects.values()].join(' ')));
   } finally {
-    await rm(site, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
   }
 });
 
 test('discovery admits only Studio requests for local projects with readable routes', async () => {
-  const registry = previewRegistry(previewProjects([ember], 5273), 5273);
+  const initial = previewProjects([ember, other], 5273);
+  const registry = previewRegistry(initial, 5273);
   const studio = 'http://127.0.0.1:5273';
   const request = (project: string, origin = studio) => registry.register(new Request(studio + '/_preview-project', {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ project }),
@@ -100,9 +100,10 @@ test('discovery admits only Studio requests for local projects with readable rou
       return reads === 1 ? new Response('not a manifest') : Response.json({ routes: [{ name: 'home', pattern: '/' }] });
     },
   });
-  const first = previewProjects([ember], 5273).get(ember)!;
-  const original = new Blob(['<meta http-equiv="Content-Security-Policy" content="frame-src ' + first +
-    '"><script type="module" src="/exact-preview.mjs" data-preview-origins="' + first + '"></script>']);
+  const list = [...initial.values()].sort().join(' ');
+  const html = (origins: string) => '<meta http-equiv="Content-Security-Policy" content="frame-src ' + origins +
+    '"><script type="module" src="/exact-preview.mjs" data-preview-origins="' + origins + '"></script>';
+  const original = new Blob([html(list)]);
   try {
     expect((await request(app.url.origin, ember)).status).toBe(403);
     for (const bad of [studio, 'http://127.0.0.1:5275', 'http://example.org', app.url.origin + '/app'])
@@ -115,8 +116,10 @@ test('discovery admits only Studio requests for local projects with readable rou
     for (const reply of replies) expect(await reply.json()).toEqual({ bridge: bridge.origin });
     expect(bridge.previewEditor).toBe(studio);
     const updated = await (await registry.document(original)).text();
-    expect(updated).toBe((await original.text()).replaceAll(first, first + ' ' + bridge.origin));
-    expect(await previewRegistry(previewProjects([ember], 5273), 5273).document(original)).toBe(original);
+    expect(updated).toBe(html([...initial.values(), bridge.origin].sort().join(' ')));
+    for (const bad of ['', html('*'), html(list).replace(list, '*'), html(list) + html(list)])
+      await expect(registry.document(new Blob([bad]))).rejects.toThrow('Unexpected Exact3 preview policy');
+    expect(await previewRegistry(initial, 5273).document(original)).toBe(original);
   } finally {
     app.stop(true);
     stopElementBridges();

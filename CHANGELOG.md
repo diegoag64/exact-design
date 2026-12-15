@@ -53,7 +53,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
-- Updated Exact3 to `3c7faf3a7`. Rerun `bun run setup:exact3` and restart the launcher. [Studio previews](docs/development.md#published-studio-previews) now use SDK iframes and discover local Exact apps by default. For direct web URLs, restart with `--module-previews`.
+- Updated Exact3 to `c1ab411d2`. Exact3 now publishes the full list of declared preview origins directly. Rerun `bun run setup:exact3` and restart the launcher. [Studio previews](docs/development.md#published-studio-previews) now use SDK iframes and discover local Exact apps by default. For direct web URLs, restart with `--module-previews`.
 
 - Exact3 development, builds and tests now use the SDK web publisher for both apps. Rerun `bun run setup:exact3` and restart the launcher. The original SDK commands are unchanged.
 

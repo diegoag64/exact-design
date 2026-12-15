@@ -533,7 +533,7 @@ async function runtimeDiscovery() {
     await get('onboarding-loading').waitFor({ state: 'detached' });
     const bridge = new URL(await get('onboarding-frame').locator('iframe').getAttribute('src')).origin;
     assert.ok(!initial.split(' ').includes(bridge));
-    assert.equal(await policy(), initial + ' ' + bridge);
+    assert.equal(await policy(), [...initial.split(' '), bridge].sort().join(' '));
     await get('onboarding-finish').click();
     const canvas = page.locator('[data-testid="canvas-stage"] iframe').first();
     await canvas.contentFrame().getByText('Screen preview').waitFor();

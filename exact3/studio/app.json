@@ -1,6 +1,6 @@
 {
   "name": "Exact Design",
-  "web_previews": { "origin": "http://127.0.0.1:43962" },
+  "web_previews": { "origins": ["http://127.0.0.1:43962"] },
   "web_live_markdown": true,
   "web_settings": {
     "version": 1,

@@ -26,21 +26,6 @@ export function previewProjects(values: string[], port: number) {
   return projects;
 }
 
-// The pinned publisher emits one origin for bound URLs. Its frame runtime
-// reads a space-separated list. Keep CSP and the SDK list identical, and
-// refuse a changed publisher format before writing any documents.
-export async function publishPreviewPolicy(site: string, projects: Map<string, string>) {
-  if (projects.size < 2) return;
-  const origins = [...projects.values()];
-  const files = new Map<string, string>();
-  for await (const path of new Bun.Glob('**/*.html').scan({ cwd: site, absolute: true })) {
-    const html = await readFile(path, 'utf8');
-    files.set(path, previewDocument(html, origins[0], origins.join(' ')));
-  }
-  if (!files.size) throw Error('Missing Exact3 preview documents');
-  for (const [path, html] of files) await writeFile(path, html);
-}
-
 export function previewMode(args: string[]) {
   const fixed = args.includes('--builtin-previews');
   const module = args.includes('--module-previews');
@@ -53,13 +38,18 @@ export function previewMode(args: string[]) {
   return standalone || (fixed && !runtime) ? 'fixed' : 'discover';
 }
 
-export async function stagePreviews(source: string, temp: string, bridge?: string) {
+// Exact3 emits the declared set in lexical order, independent of launch order.
+function origins(projects: Map<string, string>) {
+  return [...projects.values()].sort();
+}
+
+export async function stagePreviews(source: string, temp: string, projects: Map<string, string>) {
   const app = resolve(temp, 'studio');
   await cp(source, app, { recursive: true });
   const manifest = resolve(app, 'app.json');
   const config = JSON.parse(await readFile(manifest, 'utf8'));
-  if (bridge) {
-    config.web_previews = { origin: bridge };
+  if (projects.size) {
+    config.web_previews = { origins: origins(projects) };
   } else {
     // Direct URLs cannot be declared by the local discovery registry.
     // Adapt just the three frame bindings in the compatibility copy.
@@ -82,9 +72,9 @@ export async function stagePreviews(source: string, temp: string, bridge?: strin
   return app;
 }
 
-// Use the same guarded replacement for a publication and for fresh documents
-// served by the discovery launcher. Never mutate another tab's active policy.
-export function previewDocument(html: string, previous: string, next: string) {
+// Only the development server extends an already published document, and
+// only after a new local project passes registration.
+function previewDocument(html: string, previous: string, next: string) {
   for (const prefix of ['<meta http-equiv="Content-Security-Policy" content="frame-src ',
     '<script type="module" src="/exact-preview.mjs" data-preview-origins="']) {
     const tag = prefix + previous + '">';
@@ -97,7 +87,7 @@ export function previewDocument(html: string, previous: string, next: string) {
 
 export function previewRegistry(initial: Map<string, string>, port: number) {
   const editor = 'http://127.0.0.1:' + port;
-  const original = [...initial.values()].join(' ');
+  const original = origins(initial).join(' ');
   const projects = new Map(initial);
   return {
     async register(req: Request) {
@@ -124,7 +114,7 @@ export function previewRegistry(initial: Map<string, string>, port: number) {
     },
     async document(file: Blob) {
       if (projects.size === initial.size) return file;
-      const html = previewDocument(await file.text(), original, [...projects.values()].join(' '));
+      const html = previewDocument(await file.text(), original, origins(projects).join(' '));
       return new Blob([html], { type: file.type });
     },
   };

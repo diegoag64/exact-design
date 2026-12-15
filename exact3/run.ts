@@ -1,4 +1,4 @@
-import { previewMode, previewRegistry, previewProjects, publishPreviewPolicy, stagePreviews } from './builtin-previews';
+import { previewMode, previewRegistry, previewProjects, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
@@ -128,7 +128,7 @@ async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>)
   if (name !== 'studio') return run(dir);
   const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
   try {
-    return await run(await stagePreviews(dir, temp, projects.get(project)));
+    return await run(await stagePreviews(dir, temp, projects));
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -170,7 +170,6 @@ async function publish(name: string, dir: string) {
         stdout: 'inherit', stderr: 'inherit',
       });
       if (await proc.exited) throw Error('Studio publication failed');
-      if (paired) await publishPreviewPolicy(site, projects);
       // The local data service and Markdown reader live at the worker's root.
       await Bun.write(resolve(site, 'studio-data.js'), await bundleData());
       await copyFile(resolve(import.meta.dir, 'studio-worker.js'), resolve(site, 'studio-worker.js'));
