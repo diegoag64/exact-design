@@ -98,6 +98,7 @@ export async function sharedJournal(browser, origin, site) {
     weights: [{ day: today, kg: 72 }], sessions: [],
   };
   try {
+    await context.clock.setFixedTime(new Date('2024-02-29T19:00:00Z'));
     const pages = await Promise.all([context.newPage(), context.newPage()]);
     const raw = JSON.stringify(existing);
     const legacy = site ? JSON.stringify(raw) : raw;
@@ -106,7 +107,6 @@ export async function sharedJournal(browser, origin, site) {
     }, { key, legacy });
     await Promise.all(pages.map(async (page) => {
       if (site) await mountPublication(page, site);
-      await page.clock.setFixedTime(new Date('2024-02-29T19:00:00Z'));
       await page.goto(origin);
       await page.getByTestId('water-count').filter({ hasText: '3 of 8' }).first().waitFor();
       await page.getByTestId('add-dinner').first().click();
@@ -137,7 +137,6 @@ export async function sharedJournal(browser, origin, site) {
     const stale = await context.newPage();
     if (site) await mountPublication(stale, site);
     await stale.addInitScript(() => { delete window.BroadcastChannel; });
-    await stale.clock.setFixedTime(new Date('2024-02-29T19:00:00Z'));
     await stale.goto(origin + '/diary');
     const first = 'remove-' + today + '-dinner-pizza-e1';
     const replacement = 'remove-' + today + '-dinner-pizza-e3';
@@ -208,7 +207,6 @@ export async function storageMigration(browser, site) {
     const stale = await page.context().newPage();
     await stale.addInitScript(() => { delete window.BroadcastChannel; });
     await mountPublication(stale, site);
-    await stale.clock.setFixedTime(new Date('2026-11-11T21:00:00Z'));
     await stale.goto(publishedOrigin);
     await water(stale, 6);
     await tap(page, 'water-more');
@@ -287,20 +285,89 @@ export async function storageMigration(browser, site) {
     assert.equal((await readJournal(page)).entries.length, alternate.entries.length + 1);
     await page.context().close();
 
+    // An unreadable slot cannot silently select the other copy, or stop
+    // the user recovering it. A failed import must still be retryable.
+    const mixed = { [key]: JSON.stringify(sample), [slot]: '{bad' };
+    page = await open(mixed);
+    const choose = page.getByRole('button', { name: /Preview/ });
+    await page.getByRole('alert').filter({ hasText: 'readable journal' }).waitFor();
+    await choose.waitFor();
+    assert.equal(await readJournal(page), null);
+    await failNextWrite();
+    await choose.click();
+    await page.getByTestId('storage-error').waitFor();
+    assert.equal(await readJournal(page), null);
+    await tap(page, 'retry-journal');
+    await choose.click();
+    await water(page, 6);
+    assert.deepEqual(await readJournal(page), sample);
+    for (const [name, value] of Object.entries(mixed))
+      assert.equal(await page.evaluate(k => localStorage.getItem(k), name), value);
+    await page.context().close();
+
     page = await open({ [key]: '{bad' });
     await page.getByTestId('storage-error').waitFor();
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), '{bad');
     assert.equal(await readJournal(page), null);
+    await tap(page, 'retry-journal');
+    await page.getByTestId('storage-error').waitFor();
+    assert.equal(await readJournal(page), null);
+    await page.evaluate(({ key, sample }) => localStorage.setItem(key, JSON.stringify(sample)), { key, sample });
+    await tap(page, 'retry-journal');
+    await water(page, 6);
+    assert.deepEqual(await readJournal(page), sample);
+
+    // Abort a refresh after startup. No other tab has written anything,
+    // so the retry must re-enable controls even at the same revision.
+    const failRefresh = () => page.evaluate(() => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (...args) {
+        const request = get.apply(this, args);
+        if (this.name === 'header') {
+          IDBObjectStore.prototype.get = get;
+          this.transaction.abort();
+        }
+        return request;
+      };
+      window.dispatchEvent(new Event('focus'));
+    });
+    await failRefresh();
+    await page.getByTestId('storage-error').waitFor();
+    await tap(page, 'retry-journal');
+    await tap(page, 'water-more');
+    await water(page, 7);
+    assert.deepEqual(await readJournal(page), { ...sample, water: { ...sample.water, '2026-11-11': 7 } });
+
+    // A second tab can keep writing while the first tab is blocked.
+    await failRefresh();
+    await page.getByTestId('storage-error').waitFor();
+    const other = await page.context().newPage();
+    await mountPublication(other, site);
+    await other.goto(publishedOrigin);
+    await water(other, 7);
+    await tap(other, 'water-more');
+    await water(other, 8);
+    await tap(page, 'retry-journal');
+    await water(page, 8);
+    await tap(page, 'water-less');
+    await water(other, 7);
     await page.context().close();
 
     page = await browser.newPage();
     await mountPublication(page, site);
     await page.addInitScript(() => {
-      IDBFactory.prototype.open = () => { throw new DOMException('Disabled', 'SecurityError'); };
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = () => {
+        IDBFactory.prototype.open = open;
+        throw new DOMException('Disabled', 'SecurityError');
+      };
     });
     await page.goto(publishedOrigin);
     await page.getByTestId('storage-error').waitFor({ timeout: 6000 });
     assert.ok(await page.getByTestId('water-more').first().evaluate((el) => !!el.closest('[inert]')));
+    await tap(page, 'retry-journal');
+    await tap(page, 'water-more');
+    await water(page, 6);
   } finally {
     await page.context().close();
   }

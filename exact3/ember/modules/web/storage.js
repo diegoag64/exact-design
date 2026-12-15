@@ -29,18 +29,26 @@ function validate(data) {
 
 function legacyJournals() {
   const copies = new Map(), seen = new Set();
+  let damaged = false;
   for (const key of Object.keys(localStorage).sort()) {
     const match = published.exec(key);
     if (!match && key !== preview) continue;
     const raw = localStorage.getItem(key);
-    const journal = match ? JSON.parse(raw) : raw;
-    if (journal === '' || seen.has(journal)) continue;
-    const data = validate(JSON.parse(journal));
-    copies.set(match ? 'Web ' + match[1] : 'Preview', data);
-    seen.add(journal);
+    // Access errors must stop the entire import. A malformed value only
+    // disqualifies that copy and requires an explicit choice of another.
+    try {
+      const journal = match ? JSON.parse(raw) : raw;
+      if (journal === '' || seen.has(journal)) continue;
+      const data = validate(JSON.parse(journal));
+      copies.set(match ? 'Web ' + match[1] : 'Preview', data);
+      seen.add(journal);
+    } catch {
+      damaged = true;
+    }
   }
-  if (copies.size < 2) return copies;
-  return journalChoices(copies);
+  if (damaged && !copies.size) throw Error('No readable journal');
+  const prompt = damaged || copies.size > 1;
+  return { choices: prompt ? journalChoices(copies) : copies, prompt, damaged };
 }
 
 // Show the same distinguishing details on otherwise identical cards.
@@ -130,7 +138,7 @@ function write(tx, previous, data, revision) {
 
 // A write compares its base revision inside the readwrite transaction. On a
 // conflict, return the winner so Contract can recompute its queued gesture.
-function transact(db, previous, edit, choice) {
+function transact(db, previous, edit, choice, reopening = false) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, edit || !previous ? 'readwrite' : 'readonly');
     let result;
@@ -155,15 +163,15 @@ function transact(db, previous, edit, choice) {
       } else if (!current) {
         if (previous?.revision === 0) { result = previous; return; }
         if (previous) throw Error('Missing journal header');
-        const choices = legacyJournals();
-        if (choices.size > 1 && !choices.has(choice)) {
-          result = { choices: [...choices.keys()] };
+        const { choices, prompt, damaged } = legacyJournals();
+        if (prompt && !choices.has(choice)) {
+          result = { choices: [...choices.keys()], damaged };
           return;
         }
         const data = choices.get(choice) ?? choices.values().next().value;
         if (data) write(tx, null, data, 1);
         result = { revision: data ? 1 : 0, data, imported: !!data };
-      } else if (previous?.revision === revision) {
+      } else if (!reopening && previous?.revision === revision) {
         result = previous;
       } else {
         const rows = tx.objectStore('entries').getAll();
@@ -181,35 +189,52 @@ function transact(db, previous, edit, choice) {
 export function journalView(send) {
   let db, channel, snapshot, closed = false, completed = 0, chosen = '';
   const notify = (text) => { if (!closed) send('message', text); };
-  const unavailable = () => notify('blocked:Could not open your Ember journal. Check browser storage and reload. Your previous data was left in place.');
+  let retry = 0;
+  function unavailable() {
+    db?.close();
+    db = undefined;
+    chosen = '';
+    notify('blocked:Could not open your Ember journal. Check browser storage and try again. Your previous data was left in place.');
+  }
   const text = () => snapshot.data ? JSON.stringify(snapshot.data) : '';
-  async function read() {
-    const next = await transact(db, snapshot, null, chosen);
-    if (next.choices) return notify('choose:' + next.choices.join('\n'));
-    if (next === snapshot) return;
+  async function read(reopening = false) {
+    if (!db || closed) return;
+    // A reopened database can have a different journal at the same
+    // revision. Reload its rows, but keep the missing-header safeguard.
+    const next = await transact(db, snapshot, null, chosen, reopening);
+    if (next.choices) return notify((next.damaged ? 'repair:' : 'choose:') + next.choices.join('\n'));
+    if (!reopening && next === snapshot) return;
     snapshot = next;
     notify('read:' + text());
     if (next.imported && !closed) channel?.postMessage(next.revision);
   }
   // Serialize refreshes with acknowledgments so late reads cannot replace a
   // newer commit. Other tabs send only a wake-up, never a journal or an edit.
-  let tail = open().then(async (connection) => {
+  async function connect() {
+    if (closed || db) return;
+    const connection = await open();
     if (closed) return connection.close();
     db = connection;
-    db.onversionchange = () => { db.close(); unavailable(); };
-    if (typeof BroadcastChannel === 'function') {
+    db.onversionchange = unavailable;
+    db.onclose = unavailable;
+    if (!channel && typeof BroadcastChannel === 'function') {
       channel = new BroadcastChannel(name);
       channel.onmessage = refresh;
     }
-    await read();
-  }).catch(unavailable);
+    await read(true);
+  }
+  let tail = connect().catch(unavailable);
   function refresh() {
     if (!closed && db) tail = tail.then(read).catch(unavailable);
   }
   addEventListener('pageshow', refresh);
   addEventListener('focus', refresh);
   return {
-    update({ ticket, proposal, choice }) {
+    update({ ticket, proposal, choice, retryOpen }) {
+      if (Number(retryOpen) > retry) {
+        retry = Number(retryOpen);
+        tail = tail.then(connect).catch(unavailable);
+      }
       if (choice && choice !== chosen) {
         chosen = choice;
         refresh();
@@ -218,7 +243,7 @@ export function journalView(send) {
       const edit = JSON.parse(proposal);
       if (edit.ticket !== Number(ticket)) return;
       tail = tail.then(async () => {
-        if (closed || !snapshot || edit.ticket <= completed || edit.base !== text()) return;
+        if (closed || !db || !snapshot || edit.ticket <= completed || edit.base !== text()) return;
         if (!edit.ok) {
           completed = edit.ticket;
           return notify('error:' + edit.error);

@@ -741,8 +741,20 @@ async function publication() {
   return site;
 }
 try {
-  if (matches('web input') || matches('startup input') || matches('preview focus') || matches('studio shortcuts')) {
+  if (matches('web input') || matches('startup input') || matches('preview focus') || matches('studio shortcuts') ||
+      matches('ember shared journal') || matches('published shared journal') || matches('published storage migration')) {
     async function checkInput(engine) {
+      for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
+        if (!matches(name + ' shared journal')) continue;
+        await sharedJournal(engine, origin, name === 'published' ? await publication() : null);
+        console.log('PASS', engine.browserType().name(), name, 'v1 journal, simultaneous appends, queued changes and reloads');
+        passed++;
+      }
+      if (matches('published storage migration')) {
+        await storageMigration(engine, await publication());
+        console.log('PASS', engine.browserType().name(), 'published storage migration, large diaries and failure recovery');
+        passed++;
+      }
       if (matches('studio shortcuts')) {
         await studioShortcuts(engine, studio);
         console.log('PASS', engine.browserType().name(), 'Studio tool shortcuts, workspace undo, redo and save');
@@ -813,17 +825,6 @@ try {
   if (matches('ember data publication')) {
     await publishedData(browser, await publication());
     console.log('PASS Ember data across two Exact3 publications');
-    passed++;
-  }
-  for (const [name, origin] of [['ember', ember], ['published', publishedOrigin]]) {
-    if (!matches(name + ' shared journal')) continue;
-    await sharedJournal(browser, origin, name === 'published' ? await publication() : null);
-    console.log('PASS', name, 'v1 journal, simultaneous appends, queued changes and reloads');
-    passed++;
-  }
-  if (matches('published storage migration')) {
-    await storageMigration(browser, await publication());
-    console.log('PASS published storage migration, large diaries and failure recovery');
     passed++;
   }
   if (matches('connection published canvas')) {
