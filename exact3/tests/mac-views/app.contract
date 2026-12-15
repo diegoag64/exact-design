@@ -1,9 +1,22 @@
+use { canvas-input, CanvasWheel } from "local/canvas-input"
 use guide-layer, preview-pane from "local/studio-probe"
 
 // Contract owns the camera. The overlay must never consume a preview click.
 component App:
+  state pan = 8
+  state panY = 0
+  state zoom = 1
   state moved = false
   state visible = true
+  action wheel(e: CanvasWheel):
+    if e.zooming:
+      let next = min(3, max(0.01, zoom * (1 - e.deltaY * 0.005)))
+      pan = e.offsetX - (e.offsetX - pan) * next / zoom
+      panY = e.offsetY - (e.offsetY - panY) * next / zoom
+      zoom = next
+    else:
+      pan = pan - e.deltaX
+      panY = panY - e.deltaY
   action move:
     moved = !moved
   action toggle:
@@ -13,7 +26,9 @@ component App:
       row gap=12:
         button "Move guide" press=move
         button "Toggle preview" press=toggle
+      text `Pan ${pan}, ${panY}, zoom ${zoom}`
       if visible:
         column position="relative" width=320 height=240:
-          preview-pane(title="Today", width=320, height=240)
-          guide-layer(guide=96, magnification=(moved ? 2 : 1), panX=8, position="absolute", inset=0, pointer-events="none")
+          canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
+          preview-pane(testId="canvas-preview", title="Today", width=320, height=240)
+          guide-layer(guide=96, magnification=(moved ? 2 : 1) * zoom, panX=pan, position="absolute", inset=0, pointer-events="none")

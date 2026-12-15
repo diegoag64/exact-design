@@ -1,3 +1,4 @@
+use { canvas-input, CanvasWheel } from "local/canvas-input"
 use Icon from "./icons.contract"
 use ChatDrawer, ChatReply, ChatModel, ChatStatus from "./chat.contract"
 use Tool, SmallTool, SmallToolSelected, Field, FieldShell, TreeRow, TreeRowSelected, RowAction, Crumb, PanelSection, SectionHead, FloatingBar, Segmented, Segment, SegmentOn, Chip, ChipSelected, RowButton, PrimaryButton, SecondaryButton, Dialog, Menu, IconButton, SmallButton, ToolbarButton, SectionHeading, FieldLabel, InlineField, MenuItem, MenuDivider, Divider, Kbd, PropertyField, VisibilityButton, ExpoMark, screensWidth, inspectorWidth, MenuCheck, MenuChoice, BodyText, CaptionText, HeadingText, MonoText, FrameSizeText from "./ui.contract"
@@ -1978,15 +1979,14 @@ component Studio:
       dragging = false
       dx = 0
       dy = 0
-  action wheel(e: WheelEvent):
+  action wheel(e: CanvasWheel):
     let wasCameraZoom = cameraZoom
     let wasCameraX = cameraX
     let wasCameraY = cameraY
     cancelPan()
     fitWhenReady = false
     tidyFit = false
-    preventDefault()
-    if e.ctrlKey || e.metaKey:
+    if e.zooming:
       let z = min(3, max(0.01, wasCameraZoom * (1 - e.deltaY * 0.005)))
       let old = wasCameraZoom
       zoom = z
@@ -2713,7 +2713,8 @@ component Studio:
                                   white-space="nowrap"
                                   text-overflow="ellipsis"
 
-              column id="canvas-stage" hatch="canvas" outline="none" tabindex=-1 contextmenu=canvasMenu data-context-menu="studio-menu" testId="canvas-stage" wheel=wheel flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas":
+              column id="canvas-stage" hatch="canvas" outline="none" tabindex=-1 contextmenu=canvasMenu data-context-menu="studio-menu" testId="canvas-stage" flex=1 min-width=0 min-height=0 position="relative" overflow="clip" background-color="surface.canvas":
+                canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
                 // Keys the browser modules handle on the web. The Mac module presses these too, for keys a preview receives.
                 if onMac:
                   column position="absolute" width=1 height=1 overflow="hidden" opacity=0 pointer-events="none" aria-hidden=true:
