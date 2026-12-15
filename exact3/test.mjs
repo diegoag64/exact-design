@@ -329,18 +329,20 @@ async function chartSelection(apply = false) {
     });
     assert.equal((await picked).status(), 200, 'The helper rejected the first pick');
     const source = await page.getByTestId('design-source').innerText();
-    assert.match(source, /^app\.contract:\d+$/);
-    const lines = (await readFile(new URL('./ember/app.contract', import.meta.url), 'utf8')).split('\n');
+    assert.match(source, /^cards\.contract:\d+$/);
+    const readLines = async name => (await readFile(new URL('./ember/' + name, import.meta.url), 'utf8')).split('\n');
+    const lines = await readLines('cards.contract');
+    const app = await readLines('app.contract');
     const line = Number(source.split(':')[1]);
     const declaration = lines.slice(line - 1, line + 1).join('\n');
     assert.match(declaration, /^\s*column flex=1\s+height=pct\(v, top\)/, 'Expected the hourly bar source');
-    const location = (call) => {
-      const i = lines.findIndex(line => line.trimStart().startsWith(call));
+    const location = (call, file, rows) => {
+      const i = rows.findIndex(line => line.trimStart().startsWith(call));
       assert.ok(i >= 0, call);
-      return `app.contract:${i + 1}:${lines[i].indexOf(call) + 1}`;
+      return `${file}:${i + 1}:${rows[i].indexOf(call) + 1}`;
     };
     const hint = page.getByTestId('design-source').locator('..');
-    assert.equal(await hint.getAttribute('data-tip'), `Hourly · ${source} · Called at ${location('Hourly(')}`);
+    assert.equal(await hint.getAttribute('data-tip'), `Hourly · ${source} · Called at ${location('Hourly(', 'app.contract', app)}`);
 
     // Pick the card's padding, then exercise the real draft channel.
     await chart.evaluate((el) => {
@@ -359,7 +361,7 @@ async function chartSelection(apply = false) {
     await waitGap('23px');
     await page.locator('[data-testid="apply-design"]:enabled').waitFor();
     if (apply) {
-      const file = resolve(process.env.TEST_EMBER_DIR, 'app.contract');
+      const file = resolve(process.env.TEST_EMBER_DIR, 'cards.contract');
       const before = lines.join('\n');
       const read = () => readFile(file, 'utf8');
       assert.equal(await read(), before, 'Draft wrote to source');
@@ -377,6 +379,8 @@ async function chartSelection(apply = false) {
       const after = before.replace('gap=16 testId="hourly"', 'gap=23 testId="hourly"');
       assert.notEqual(after, before);
       assert.ok(await read() === after, 'Apply should only write the selected gap');
+      assert.ok(await readFile(resolve(process.env.TEST_EMBER_DIR, 'app.contract'), 'utf8') === app.join('\n'),
+        'Apply changed the caller');
       // A draft can already paint this gap. Require a new plan and the
       // same inspector selection before checking the persisted Timeline.
       await activity.waitForFunction(old => window.exact?.plan && window.exact.plan !== old, plan, { timeout: 120000 });
@@ -400,7 +404,7 @@ async function chartSelection(apply = false) {
     });
     const head = lines.findIndex(line => line === 'component Head:');
     const title = lines.findIndex((line, i) => i > head && line.trim() === 'text title role="heading"');
-    const expected = `Head · app.contract:${title + 1} · Called at ${location('Head(title="Today"')}`;
+    const expected = `Head · cards.contract:${title + 1} · Called at ${location('Head(title="Today"', 'cards.contract', lines)}`;
     await page.waitForFunction(text =>
       document.querySelector('[data-testid="design-source"]')?.parentElement.dataset.tip === text, expected);
   } finally {
@@ -924,6 +928,12 @@ try {
     if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(browser, studio, origin));
     else await studioChat(browser, studio, fixture);
     console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
+    passed++;
+  }
+  if (matches('connection rebuild')) {
+    const { rebuild } = await import('./tests/rebuild.mjs');
+    await rebuild(browser, ember);
+    console.log('PASS live CSS reload, retained route, last good publication and recovery');
     passed++;
   }
   // Apply changes the private publication. Run it after all baseline checks.

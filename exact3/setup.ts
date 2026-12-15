@@ -75,4 +75,6 @@ serde_json = "1"
 `,
 );
 run(['cargo', 'build', '--offline', '--manifest-path', manifest], sdk);
+if (!matchesRevision(sdk))
+  throw Error('Exact3 changed during setup. Run bun run setup:exact3 again to provision the pinned SDK.');
 await Bun.write(resolve(target, 'revision'), revision);

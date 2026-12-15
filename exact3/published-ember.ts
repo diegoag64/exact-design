@@ -2,14 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { cli } from './sdk.mjs';
-import { digests } from '../tools/exact3-inspection';
+import { inputs } from './inputs';
 
 export type Site = Map<string, Blob>;
 
 // Only development output carries the compiler sites needed for selection.
 // Keep each snapshot independent of subsequent builds and file changes.
-export async function publishEmber(dir: string, { app, after }: {
-  app: { digest: string; version: string }; after: Record<string, string>;
+export async function publishEmber(dir: string, { app }: {
+  app: { digest: string; version: string };
 }) {
   const temp = await mkdtemp(resolve(tmpdir(), 'ember-preview-'));
   const site = resolve(temp, 'site');
@@ -18,7 +18,7 @@ export async function publishEmber(dir: string, { app, after }: {
       stdout: 'inherit', stderr: 'inherit',
     });
     if (await proc.exited) throw Error('Ember publication failed');
-    if (JSON.stringify(await digests(dir, Object.keys(after))) !== JSON.stringify(after))
+    if ((await inputs(dir)).version !== app.version)
       throw Error('Source changed during publication.');
     const files: Site = new Map();
     for await (const path of new Bun.Glob('**/*').scan({ cwd: site, onlyFiles: true })) {

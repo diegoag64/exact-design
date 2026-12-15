@@ -66,17 +66,23 @@ export async function sourceLiteral(app:string,site:LayoutSite) {
 }
 /** `replacements` maps files to their new text; `null` checks the app without that file. */
 export async function checkLayout(app:string,file:string,source:string,replacements?:Record<string,string|null>) {
+  const build=[...exact3Builds.values()].find(b=>b.dir===app);
+  // Only existing Contract files support in-memory replacement. Preserve
+  // the complete staged tree for creations, deletions and theme changes.
+  const buffers={[file]:source,...replacements};
+  if(build && Object.entries(buffers).every(([path,text])=>
+    typeof text==='string' && path.endsWith('.contract') && Object.hasOwn(build.files,path)))
+    return build.validate(app,buffers as Record<string,string>);
   const cache=resolve(app,'.exact');await mkdir(cache,{recursive:true});
   const stage=await mkdtemp(resolve(cache,'layout-check-'));
   try {
-    const build=[...exact3Builds.values()].find(b=>b.dir===app);
     let count=0;
     const filter=async(path:string)=>{
       const rel=relative(app,path),parts=rel.split(sep);
       if(parts.some(p=>['.exact','target','dist','.git','node_modules','assets'].includes(p)))return false;
       if(++count>3000)throw new Error('This project is too large for local layout validation.');
       if(build && parts[0]==='modules' && parts[1]==='web' && /\.(js|css)$/.test(path))return true;
-      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path) || (rel==='app.ts' && !!build?.files[rel]);
+      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path) || (!!build && path.endsWith('.ts'));
     };
     for(const name of await readdir(app)) {
       const from=resolve(app,name);

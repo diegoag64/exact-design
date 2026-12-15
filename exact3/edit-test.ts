@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { copyFile, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { builds, LocalInspection, propose, type Build } from '../tools/exact3-inspection';
+import { builds, digests, LocalInspection, propose, type Build } from '../tools/exact3-inspection';
 import { applyDesignDraft, bindingTargets, bindingKey } from '../tools/design-drafts';
 import { checkLayout } from '../tools/layout-source';
-import { writeChanges } from '../tools/change-set';
+import { swapChanges, writeChanges } from '../tools/change-set';
 
 // The same nested declaration can be inlined twice or shared. In both cases
 // the author is Head and each mounted call points to its own line in Card.
@@ -64,10 +64,61 @@ component Head:
   }
 }
 
+// Rename an imported component and its caller. Neither half works in isolation.
+async function checkBatch(build: Build) {
+  const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-batch-')));
+  const key = 'test:' + dir;
+  const root = (name: string) => `use ${name} from "./part.contract"
+component App:
+  view:
+    ${name}()
+`;
+  const part = (name: string) => `component ${name}:
+  view:
+    text "Hello"
+`;
+  const edits = [
+    { file: 'app.contract', before: root('Title'), after: root('Heading') },
+    { file: 'part.contract', before: part('Title'), after: part('Heading') },
+  ];
+  async function verify(side: 'before' | 'after') {
+    for (const edit of edits) assert.equal(await readFile(resolve(dir, edit.file), 'utf8'), edit[side]);
+  }
+  try {
+    await writeFile(resolve(dir, 'app.json'), '{"app":{"id":"dev.exactdesign.batch","name":"Batch"}}');
+    for (const edit of edits) await writeFile(resolve(dir, edit.file), edit.before);
+    const files = await digests(dir, edits.map(edit => edit.file));
+    builds.set(key, { ...build, dir, files });
+    await assert.rejects(writeChanges(dir, edits.slice(0, 1)));
+    await verify('before');
+    await writeChanges(dir, edits);
+    await verify('after');
+    await swapChanges(dir, edits);
+    await verify('before');
+    await swapChanges(dir, edits, true);
+    await verify('after');
+    // A removal still requires staging. Validate it with its changed caller.
+    const remove = [
+      { file: 'app.contract', before: root('Heading'), after: part('App') },
+      { file: 'part.contract', before: part('Heading'), after: null },
+    ];
+    await assert.rejects(writeChanges(dir, remove.slice(1)));
+    await verify('after');
+    await writeChanges(dir, remove);
+    await swapChanges(dir, remove);
+    await verify('after');
+    console.log('PASS Exact3 multi-file Apply, undo, redo, deletion and recreation');
+  } finally {
+    builds.delete(key);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 // Exercise the same compiler map and digest-gated writer used by the inspector,
 // with a private app folder. Never write a test edit to the running demo.
 export async function checkEditing(build: Build) {
   await checkCallers(build);
+  await checkBatch(build);
   // The writer resolves the project root before looking up its compiler.
   const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-exact3-')));
   const key = 'test:' + dir;

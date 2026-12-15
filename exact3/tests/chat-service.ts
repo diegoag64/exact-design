@@ -12,8 +12,12 @@ const fixture: AgentProvider = {
     return {
       async send() {
         const edit = await start.call('edit_source', {
-          summary: 'Rename water heading',
-          edits: [{ file: 'app.contract', old: 'text "Water"', new: 'text "Water intake"' }],
+          summary: 'Rename heading and chart',
+          edits: [
+            { file: 'app.contract', old: 'text "Water"', new: 'text "Water intake"' },
+            { file: 'app.contract', old: 'Hourly', new: 'HourlyChart', all: true },
+            { file: 'cards.contract', old: 'component Hourly:', new: 'component HourlyChart:' },
+          ],
         });
         start.emit({ type: 'done', error: edit.error ? edit.text : undefined });
       },

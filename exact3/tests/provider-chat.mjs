@@ -17,6 +17,12 @@ const to = 'text "Water intake"';
 assert.equal(before[file].split(from).length, 2, 'Expected one Water heading in Ember');
 const after = { ...before, [file]: before[file].replace(from, to) };
 
+// The fixture also renames a component across its declaration and caller.
+// Each intermediate file on its own would fail compilation.
+if (provider === 'fixture') {
+  after[file] = after[file].replaceAll('Hourly', 'HourlyChart');
+  after['cards.contract'] = before['cards.contract'].replace('component Hourly:', 'component HourlyChart:');
+}
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
 });
@@ -45,7 +51,9 @@ try {
   console.log('Using', await choice.getAttribute('data-testid'));
   await choice.click();
   await id('chat-composer').fill('In app.contract, use edit_source to replace only ' + from + ' with ' + to +
-    ' in the Water component. Keep every other character and file unchanged. Save the change and reply briefly.');
+    ' in the Water component.' + (provider === 'fixture'
+      ? ' Also rename Hourly to HourlyChart in both files.'
+      : ' Keep every other character and file unchanged.') + ' Save the change and reply briefly.');
   await id('chat-send').click();
   const swap = id(/^chat-undo-/);
   await expectChange(swap.filter({ hasText: 'Undo' }));

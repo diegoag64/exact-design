@@ -41,13 +41,30 @@ function caller(map: MapData, source: Node, instance: unknown[]) {
   return at ? `${at.file}:${at.line}:${at.col}` : '';
 }
 
+// Imported declarations can use absolute paths while the entry is relative.
+// Only map exact paths from the compiler to known project files. A basename
+// alone could turn an unrelated declaration into a writable address.
+export function projectMap(map: MapData, dir: string, paths: string[]) {
+  const names = new Map(paths.map(path => [resolve(dir, path), path]));
+  function local(at: Address) {
+    at.file = names.get(resolve(dir, at.file)) ?? at.file;
+  }
+  for (const node of map.nodes) {
+    local(node);
+    node.chain?.forEach(local);
+    for (const binding of node.bindings) if (binding.at) local(binding.at);
+  }
+  map.component_uses?.forEach(local);
+  return map;
+}
+
 export type Build = {
   dir: string;
   map: MapData;
   files: Record<string, string>;
   ir: unknown;
   compiler: string;
-  validate: (stage: string) => void | Promise<void>;
+  validate: (stage: string, buffers?: Record<string, string>) => void | Promise<void>;
   sdk: string;
   hold: (changes?: SourceChange[]) => Promise<HeldBuild>;
 };
