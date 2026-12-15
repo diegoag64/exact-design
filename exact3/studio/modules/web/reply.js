@@ -1,5 +1,5 @@
-// The publisher’s live reader requires a standalone entry without routes.
-// Studio interleaves assistant text with interactive changes and tool steps.
+// The publisher accepts routed transcripts, but its Markdown rows cannot
+// include Studio’s interactive changes and tool steps.
 // Use the same reader from Exact3 web/src/live_reader.rs for these rows.
 let reader;
 const sources = new WeakMap();
