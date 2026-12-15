@@ -102,6 +102,42 @@ test('Exact3 waits for the applied digest before timing out frame restoration',a
   }finally{builds.delete(origin);}
 });
 
+test('Exact3 restores an unchanged caller only after all imported edits publish',async()=>{
+  const origin='http://127.0.0.1:5988';
+  const before={'app.contract':'caller','cards.contract':'old','app.forma':'light'};
+  const after={...before,'cards.contract':'new','app.forma':'dark'};
+  const build={files:before,ir:{tokens:[]},map:{digest:'new',nodes:[]}} as unknown as Build;
+  builds.set(origin,build);
+  try{
+    const s=new DesignSession(origin,'test');
+    const node={id:'macros',path:'root/macros',parent:'',site:45,instance:[],depth:0,label:'Macros',kind:'column',tag:'div'};
+    const frame={frame:'phone',plan:'old',inspecting:true,nodes:[node]};
+    const picks:string[]=[];
+    s.bridge={frames:new Map([['phone',frame]]),select:(_:string,id:string)=>picks.push(id)} as any;
+    const arm=()=>{
+      build.files=s.files=before;
+      s.picked={frame:'phone',node};
+      s.selection={source:{file:'app.contract',line:1040,col:5}};
+      s.armRestore(after);
+      s.selection=null;
+      s.restoring!.since-=20000;
+    };
+    arm();
+    expect((await s.poll()).restoring).toBe(true);
+    frame.plan='new';
+    build.files={...before,'cards.contract':'new'};
+    expect((await s.poll()).restoring).toBe(true);
+    expect(picks).toEqual([]);
+    build.files=after;
+    await s.poll();
+    expect(picks).toEqual(['macros']);
+    arm();
+    build.files={...before,'cards.contract':'unrelated'};
+    expect((await s.poll()).restoring).toBe(false);
+    expect(picks).toEqual(['macros']);
+  }finally{builds.delete(origin);}
+});
+
 test('closing an old editor session leaves reconnected previews and hover active',async()=>{
   const calls:any[]=[],builds=[{id:'reconnected',inspector:'new-client'},{id:'old-preview',inspector:'old-client'}];
   const request=(async(_url:string,init:any)=>{

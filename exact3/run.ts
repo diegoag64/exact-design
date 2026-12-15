@@ -3,12 +3,14 @@ import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, realpath, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
-import { builds, digests } from '../tools/exact3-inspection';
-import { rmSync, readdirSync, existsSync, watch } from 'node:fs';
+import { copyInputs, inputs, watchInputs } from './inputs';
+import { metadata, validate } from './validate';
+import { builds, projectMap } from '../tools/exact3-inspection';
+import { rmSync, existsSync } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
 const root = resolve(import.meta.dir, '..');
 const bin = resolve(target, 'debug');
@@ -94,22 +96,11 @@ if (process.argv.includes('--check-web')) {
 }
 const snapshots = new Map<string, Site>();
 const publishStudio = process.argv.includes('--publish-studio') || buildOnly;
-const contractFiles = (dir: string) =>
-  readdirSync(dir).filter((f) => f.endsWith('.contract') && !f.endsWith('.test.contract'));
-function metadata(dir: string, files: string[]) {
-  const result = Bun.spawnSync([bin + '/design-metadata', ...files], {
-    cwd: dir,
-    env: { ...process.env, EXACT_ROOT: sdk },
-    stderr: 'inherit',
-  });
-  if (!result.success) throw Error('Cannot read Contract service parameters and routes.');
-  return JSON.parse(result.stdout.toString());
-}
 async function compile(name: string, dir: string, stage = false) {
-  const files = contractFiles(dir);
-  const sources = [...files, 'app.forma', 'app.json'];
-  if (name === 'ember') sources.push('app.ts');
-  const before = await digests(dir, sources);
+  const before = await inputs(dir);
+  const sources = Object.keys(before.files).filter(path =>
+    !path.includes('/') && (/\.(contract|forma)$/.test(path) || path === 'app.json' || path === 'app.ts'));
+  const files = sources.filter(path => path.endsWith('.contract'));
   // The driver writes fixed-name TypeScript sidecars beside the plan.
   const output = stage ? dir : resolve(root, '.exact/exact3-plans', String(process.pid), name);
   await mkdir(output, { recursive: true });
@@ -120,7 +111,7 @@ async function compile(name: string, dir: string, stage = false) {
   );
   if (await proc.exited) throw Error(name + ' compilation failed');
   const app = metadata(dir, files);
-  const map = await Bun.file(plan + '.map.json').json();
+  const map = projectMap(await Bun.file(plan + '.map.json').json(), dir, files);
   app.digest = map.digest;
   const forma = Bun.spawnSync([bin + '/contract', 'forma', 'ir', dir], {
     cwd: dir,
@@ -132,9 +123,9 @@ async function compile(name: string, dir: string, stage = false) {
   app.tokens = Object.fromEntries(
     ir.tokens.map((t: { name: string; values: string[] }) => [t.name, t.values[0]]),
   );
-  const after = await digests(dir, sources);
-  if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Source changed during compilation.');
-  app.version = createHash('sha256').update(JSON.stringify(after)).digest('hex');
+  if (before.version !== (await inputs(dir)).version) throw Error('Source changed during compilation.');
+  app.version = before.version;
+  const after = Object.fromEntries(sources.map(path => [path, before.files[path]]));
   return { app, map, ir, after };
 }
 async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>): Promise<T> {
@@ -218,7 +209,7 @@ async function publish(name: string, dir: string) {
     }
   }
   const manifest = await Bun.file(dir + '/app.json').json();
-  const published = await publishEmber(dir, { app, after });
+  const published = await publishEmber(dir, { app });
   async function hold(changes?: SourceChange[]) {
     const id = randomUUID().replaceAll('-', '');
     if (!changes) {
@@ -226,9 +217,7 @@ async function publish(name: string, dir: string) {
     } else {
       const temp = await mkdtemp(resolve(tmpdir(), 'exact3-compare-'));
       try {
-        for (const folder of ['assets', 'modules'])
-          await cp(resolve(dir, folder), resolve(temp, folder), { recursive: true });
-        for (const file of Object.keys(after)) await copyFile(resolve(dir, file), resolve(temp, file));
+        await copyInputs(dir, temp);
         for (const change of changes) {
           if (basename(change.file) !== change.file || !change.file.match(/\.(contract|forma)$/))
             throw Error('Only Contract and Forma comparisons are supported.');
@@ -252,14 +241,7 @@ async function publish(name: string, dir: string) {
   const origin = 'http://127.0.0.1:' + (port + 1);
   builds.set(origin, {
     dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
-    async validate(stage) {
-      const check = Bun.spawn([cli, 'check', 'web', 'app.contract', '--json'], {
-        cwd: stage, stdout: 'pipe', stderr: 'inherit',
-      });
-      const report = await new Response(check.stdout).json();
-      if (await check.exited)
-        throw Error(report.findings.find((item: any) => item.severity === 'error')?.message ?? 'Web publication refused');
-    },
+    validate,
   });
   return async function serve(req: Request) {
     const url = new URL(req.url);
@@ -311,22 +293,28 @@ if (!buildOnly) {
   const servers = [service];
   for (const [index, initial] of [studio, ember].entries()) {
     const name = index ? 'ember' : 'studio';
-    let current = initial,
-      queue = Promise.resolve(),
-      timer;
-    servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: req => current(req) }));
+    let current = initial;
+    let state = 'ready';
+    servers.push(Bun.serve({
+      hostname: '127.0.0.1', port: port + index,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.origin === project && index === 1 && url.pathname === '/__dev/status')
+          return Response.json({ state }, { headers: { 'cache-control': 'no-store' } });
+        return current(req);
+      },
+    }));
     if (testEmber && name === 'studio') continue;
-    watch(testEmber ?? resolve(import.meta.dir, name), (_, file) => {
-      if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        queue = queue
-          .then(async () => {
-            const next = await build(name);
-            if (next) current = next;
-          })
-          .catch(console.error);
-      }, 150);
+    watchInputs(testEmber ?? resolve(import.meta.dir, name), async () => {
+      state = 'building';
+      try {
+        const next = await build(name);
+        if (next) current = next;
+        state = 'ready';
+      } catch (error) {
+        state = 'failed';
+        console.error(error);
+      }
     });
   }
   if (agents && testEmber) {

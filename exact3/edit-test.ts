@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { copyFile, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { builds, LocalInspection, propose, type Build } from '../tools/exact3-inspection';
+import { builds, digests, LocalInspection, propose, type Build } from '../tools/exact3-inspection';
 import { applyDesignDraft, bindingTargets, bindingKey } from '../tools/design-drafts';
 import { checkLayout } from '../tools/layout-source';
-import { writeChanges } from '../tools/change-set';
+import { swapChanges, writeChanges } from '../tools/change-set';
 
 // The same nested declaration can be inlined twice or shared. In both cases
 // the author is Head and each mounted call points to its own line in Card.
@@ -64,10 +64,65 @@ component Head:
   }
 }
 
+// Rename an imported component and its caller. Neither half works in isolation.
+async function checkBatch(build: Build) {
+  const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-batch-')));
+  const key = 'test:' + dir;
+  const root = (name: string) => `use ${name} from "./part.contract"
+component App:
+  view:
+    ${name}()
+`;
+  const part = (name: string) => `component ${name}:
+  view:
+    text "Hello"
+`;
+  const edits = [
+    { file: 'app.contract', before: root('Title'), after: root('Heading') },
+    { file: 'part.contract', before: part('Title'), after: part('Heading') },
+  ];
+  async function verify(side: 'before' | 'after') {
+    for (const edit of edits) assert.equal(await readFile(resolve(dir, edit.file), 'utf8'), edit[side]);
+  }
+  try {
+    await writeFile(resolve(dir, 'app.json'), '{"app":{"id":"dev.exactdesign.batch","name":"Batch"}}');
+    for (const edit of edits) await writeFile(resolve(dir, edit.file), edit.before);
+    const files = await digests(dir, edits.map(edit => edit.file));
+    builds.set(key, { ...build, dir, files });
+    await assert.rejects(writeChanges(dir, edits.slice(0, 1)));
+    await verify('before');
+    await writeChanges(dir, edits);
+    await verify('after');
+    await swapChanges(dir, edits);
+    await verify('before');
+    await swapChanges(dir, edits, true);
+    await verify('after');
+    // A removal still requires staging. Validate it with its changed caller.
+    const remove = [
+      { file: 'app.contract', before: root('Heading'), after: part('App') },
+      { file: 'part.contract', before: part('Heading'), after: null },
+    ];
+    // The entry no longer imports part, but the launcher still parses it.
+    await assert.rejects(writeChanges(dir, [remove[0], { ...remove[1], after: 'invalid syntax\n' }]),
+      /part\.contract/);
+    await verify('after');
+    await assert.rejects(writeChanges(dir, remove.slice(1)));
+    await verify('after');
+    await writeChanges(dir, remove);
+    await swapChanges(dir, remove);
+    await verify('after');
+    console.log('PASS Exact3 multi-file Apply, undo, redo, deletion and recreation');
+  } finally {
+    builds.delete(key);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 // Exercise the same compiler map and digest-gated writer used by the inspector,
 // with a private app folder. Never write a test edit to the running demo.
 export async function checkEditing(build: Build) {
   await checkCallers(build);
+  await checkBatch(build);
   // The writer resolves the project root before looking up its compiler.
   const dir = await realpath(await mkdtemp(resolve(tmpdir(), 'design-exact3-')));
   const key = 'test:' + dir;
@@ -123,14 +178,43 @@ export async function checkEditing(build: Build) {
       /literal sandbox policy/,
     );
     assert.equal(await read(), before);
+    // Web admission accepts this call. The generated TypeScript signature
+    // requires a third argument, so the write must fail before publication.
+    const missing = before.replace('loadDay(journal, localDay, pickedDay)', 'loadDay(journal, localDay)');
+    assert.notEqual(missing, before);
+    await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: missing }]), /TS2322/);
+    assert.equal(await read(), before);
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');
     await writeFile(module, original.replace('export function proposeEdit', 'function proposeEdit'));
     await assert.rejects(checkLayout(dir, 'app.contract', before), /proposeEdit/);
+    // A runtime .ts helper can depend on both .mts and .d.ts through type
+    // imports. A Forma edit must bring them into the staged project too.
+    await writeFile(resolve(dir, 'ambient.d.ts'), 'export type Search = string;\n');
+    await writeFile(resolve(dir, 'types.mts'), 'export type { Search } from "./ambient.js";\n');
+    await writeFile(resolve(dir, 'normalize.ts'), 'import type { Search } from "./types.mjs";\n' +
+      'export function queryText(query: Search) { return query.trim().toLowerCase() }\n');
+    const search = original.replace('query.trim().toLowerCase()', 'queryText(query)');
+    assert.notEqual(search, original);
+    await writeFile(module, 'import { queryText } from "./normalize";\n' + search);
+    await checkLayout(dir, 'app.forma', await readFile(resolve(dir, 'app.forma'), 'utf8'));
     await writeFile(module, original);
     assert.equal(await read(), before);
-    await applyDesignDraft(dir, [patch]);
+    const cards = resolve(dir, 'cards.contract');
+    const styles = await readFile(cards, 'utf8');
+    const shared = build.map.nodes.flatMap(node => node.bindings)
+      .find(row => row.origin === 'class:Card' && row.attr === 'padding')?.at;
+    assert.ok(shared && shared.file === 'cards.contract');
+    const padding = { ...shared, sha256: build.files['cards.contract'], property: 'padding', shared: true };
+    const uses = bindingTargets(build.map, dir, padding);
+    assert.ok(uses.length > 1, 'Expected shared Card padding across multiple sites');
+    await applyDesignDraft(dir, [patch, {
+      binding: padding, key: bindingKey(padding), original: '20', value: '24', operation: null,
+      preview: { ...patch.preview, site: uses[0].site, property: 'padding', value: '24px',
+        key: bindingKey(padding), scope: 'style', targets: uses },
+    }]);
     assert.equal(await read(), before.replace('gap=18:', 'gap=23:'));
+    assert.equal(await readFile(cards, 'utf8'), styles.replace('padding=20', 'padding=24'));
     await assert.rejects(applyDesignDraft(dir, [patch]), /source changed/);
     const theme = await propose(local, [{ op: 'set-token', name: 'AccentColor', value: '#123456' }]);
     assert.match(theme['app.forma'], /AccentColor = #123456/);
