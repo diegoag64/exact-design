@@ -180,8 +180,21 @@ export async function checkEditing(build: Build) {
     await assert.rejects(checkLayout(dir, 'app.contract', before), /proposeEdit/);
     await writeFile(module, original);
     assert.equal(await read(), before);
-    await applyDesignDraft(dir, [patch]);
+    const cards = resolve(dir, 'cards.contract');
+    const styles = await readFile(cards, 'utf8');
+    const shared = build.map.nodes.flatMap(node => node.bindings)
+      .find(row => row.origin === 'class:Card' && row.attr === 'padding')?.at;
+    assert.ok(shared && shared.file === 'cards.contract');
+    const padding = { ...shared, sha256: build.files['cards.contract'], property: 'padding', shared: true };
+    const uses = bindingTargets(build.map, dir, padding);
+    assert.ok(uses.length > 1, 'Expected shared Card padding across multiple sites');
+    await applyDesignDraft(dir, [patch, {
+      binding: padding, key: bindingKey(padding), original: '20', value: '24', operation: null,
+      preview: { ...patch.preview, site: uses[0].site, property: 'padding', value: '24px',
+        key: bindingKey(padding), scope: 'style', targets: uses },
+    }]);
     assert.equal(await read(), before.replace('gap=18:', 'gap=23:'));
+    assert.equal(await readFile(cards, 'utf8'), styles.replace('padding=20', 'padding=24'));
     await assert.rejects(applyDesignDraft(dir, [patch]), /source changed/);
     const theme = await propose(local, [{ op: 'set-token', name: 'AccentColor', value: '#123456' }]);
     assert.match(theme['app.forma'], /AccentColor = #123456/);
