@@ -114,6 +114,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Full Exact3 Studio now passes `bun run check:exact3:macos` after a fix to the spacing labels’ borders. Building the Mac app still stops at dynamic SVG icons.
+
 - In Exact3 Ember, tabbing to Search foods now highlights the entire field, including its icon, in the app and in Studio Preview.
 
 - Exact3 Ember previews keep the selected meal, date and search field in sync when a single action changes them together on the new SDK.

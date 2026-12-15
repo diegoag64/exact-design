@@ -3012,31 +3012,14 @@ component Studio:
                                                         hatch="control"
                                                         data-tip=(linked > 1 ? `Updates all ${linked} gaps · Enter to apply · Escape to cancel` : "Enter to apply · Escape to cancel")
                                                         testId="spacing-value"
+                                                    // The Mac host needs a fixed foreground on boxes with computed borders.
+                                                    // Keep the spacing ink on the text inside each box.
                                                     elif spacingProperty == target.property:
-                                                      text (spacingValue == "" ? box.value : spacingValue) position="absolute"
-                                                        left=(cameraX + (v.x + box.labelX) * cameraZoom)
-                                                        top=(cameraY + (v.y + box.labelY) * cameraZoom)
-                                                        data-center="xy"
-                                                        display="flex"
-                                                        align-items="center"
-                                                        justify-content="center"
-                                                        box-sizing="border-box"
-                                                        min-width="1.5rem"
-                                                        min-height="1.25rem"
-                                                        padding="0.1875rem"
-                                                        border-width=1
-                                                        border-style="solid"
-                                                        border-color=spacingInk(box.property)
-                                                        border-radius=4
-                                                        background-color="surface.panel"
-                                                        color=spacingInk(box.property)
-                                                        font-size="0.625rem"
-                                                        font-weight=600
-                                                        aria-hidden=true
-                                                        testId=`spacing-mirror-${box.property}`
+                                                      row color="ink.primary" position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) data-center="xy" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=spacingInk(box.property) border-radius=4 background-color="surface.panel" font-size="0.625rem" font-weight=600 aria-hidden=true testId=`spacing-mirror-${box.property}`:
+                                                        text (spacingValue == "" ? box.value : spacingValue) color=spacingInk(box.property)
                                                     else:
-                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) data-center="xy" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color=spacingInk(box.property) font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` hatch="control" data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=box.value testId=`spacing-${box.property}`:
-                                                        text box.value
+                                                      button press=openSpacing(target.property, target.value, box.key) hover=hoverSpacing(box.property) position="absolute" left=(cameraX + (v.x + box.labelX) * cameraZoom) top=(cameraY + (v.y + box.labelY) * cameraZoom) data-center="xy" display="flex" align-items="center" justify-content="center" box-sizing="border-box" min-width="1.5rem" min-height="1.25rem" padding="0.1875rem" border-width=1 border-style="solid" border-color=(lit ? spacingInk(box.property) : spacingEdge(box.property)) border-radius=4 background-color="surface.panel" color="ink.primary" font-size="0.625rem" font-weight=600 pointer-events="auto" aria-label=`Edit ${spacingName(box.property)}` hatch="control" data-tip=(target.shared ? `${tip} · Shared style · Drag to adjust` : `${tip} · Drag to adjust`) data-scrub-spacing=box.value testId=`spacing-${box.property}`:
+                                                        text box.value color=spacingInk(box.property)
                         none:
                           column display="none"
                     none:
