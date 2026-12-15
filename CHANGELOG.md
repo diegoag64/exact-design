@@ -84,7 +84,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Exact3 Studio now responds to the keyboard shortcuts for Select, Pan, Plan view, Chat, Undo, Redo and Save. Text fields keep their normal editing keys.
+- Exact3 Studio now responds to keyboard shortcuts for Select, Pan, Plan view, Chat, Undo, Redo and Save, including on non-Latin layouts. Undo, Redo and Save still work when their buttons are hidden in narrow windows. Text fields keep their normal editing keys.
 
 - Exact3 Studio keeps the inspector selection after **Apply to code** when Ember takes more than 15 seconds to rebuild.
 

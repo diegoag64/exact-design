@@ -222,6 +222,33 @@ function mirrorPaintValues(root, signal) {
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
 }
 
+// The SDK handles visible logical shortcuts first. Its when_hidden policy
+// matches literal IDs, but route instances qualify IDs with a dynamic suffix.
+// Keep only the collapsed ActionBar commands available by their stable names.
+function fallbackShortcut(root, event) {
+  const target = event.target;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+      event.altKey || event.getModifierState('AltGraph') || !(target instanceof Element) ||
+      (!root.contains(target) && target !== document.body && target !== document.documentElement) ||
+      target.isContentEditable || target.closest('input,textarea,select,[role="textbox"],[role="combobox"],[role="menu"]') ||
+      document.querySelector('dialog:modal') || !/^\p{L}$/u.test(event.key)) return;
+  const physical = !/\p{Script=Latin}/u.test(event.key) && /^Key[A-Z]$/.test(event.code);
+  if (!physical && !event.ctrlKey && !event.metaKey) return;
+  const key = (physical ? event.code.slice(3) : event.key).toLowerCase();
+  const chord = [event.metaKey && 'Meta', event.ctrlKey && 'Control', event.shiftKey && 'Shift', key]
+    .filter(Boolean).join('+');
+  for (const button of root.querySelectorAll('button[aria-keyshortcuts]')) {
+    if (!button.getAttribute('aria-keyshortcuts').split(/\s+/).includes(chord) ||
+        button.matches(':disabled,[aria-disabled=true]') || button.closest('[inert],dialog:not([open]),[popover]:not(:popover-open)')) continue;
+    const visible = button.getClientRects().length && getComputedStyle(button).visibility === 'visible';
+    if (visible && !physical) continue;
+    if (!visible && !['undo', 'redo', 'save'].includes(button.dataset.testid)) continue;
+    event.preventDefault();
+    if (!event.repeat) button.click();
+    return;
+  }
+}
+
 // The root module owns the browser controls on both web hosts. The native
 // hatch stays on main for macOS. Contract remains the source of selection.
 export function mountEditor(node, signal) {
@@ -232,6 +259,7 @@ export function mountEditor(node, signal) {
   mountContextMenu(root, signal);
   element(context);
   mountPanels(root, signal);
+  window.addEventListener('keydown', event => fallbackShortcut(root, event), { signal });
 
   // Exact3 emits literal :active rules with !important. Only override the
   // selected variants and the timeline's neutral ink, using compiled Forma.

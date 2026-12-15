@@ -8,6 +8,12 @@ export async function studioShortcuts(browser, studio) {
   const pressed = name => id(name).and(page.locator('[aria-pressed="true"]')).waitFor();
   const title = value => page.waitForFunction(expected =>
     document.querySelector('[data-testid="text-content"]')?.value === expected, value);
+  // Playwright's keyboard uses a US layout. Supply the key/code pairs a
+  // browser reports with a Russian layout and observe actual Studio actions.
+  const key = (key, code, modifiers = {}) => page.evaluate(init =>
+    !document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, ...init,
+    })), { key, code, ...modifiers });
   try {
     await page.goto(studio);
     await id('layer-title').click();
@@ -15,6 +21,12 @@ export async function studioShortcuts(browser, studio) {
     await page.keyboard.press('h');
     await pressed('hand-tool');
     await page.keyboard.press('v');
+    await pressed('select-tool');
+    assert.equal(await key('р', 'KeyH', { isComposing: true }), false);
+    assert.equal(await key('р', 'KeyH', { altKey: true }), false);
+    assert.equal(await key('р', 'KeyH'), true);
+    await pressed('hand-tool');
+    assert.equal(await key('м', 'KeyV'), true);
     await pressed('select-tool');
     await page.keyboard.press('Shift+p');
     await pressed('toggle-plan');
@@ -25,6 +37,8 @@ export async function studioShortcuts(browser, studio) {
     const original = await field.inputValue();
     await field.fill('A new ');
     await field.press('h');
+    assert.equal(await key('р', 'KeyH'), false);
+    assert.equal(await key('я', 'KeyZ', { ctrlKey: true }), false);
     assert.equal(await field.inputValue(), 'A new h');
     assert.equal(await id('hand-tool').getAttribute('aria-pressed'), 'false');
     await field.fill('A new heading');
@@ -39,6 +53,34 @@ export async function studioShortcuts(browser, studio) {
     }
     await page.keyboard.press('Control+s');
     await id('save-status').filter({ hasText: /^Saved$/ }).waitFor();
+    // A Latin layout that swaps Y and Z must retain its logical shortcuts.
+    assert.equal(await key('y', 'KeyZ', { ctrlKey: true }), false);
+    await page.setViewportSize({ width: 650, height: 900 });
+    await id('save').waitFor({ state: 'hidden' });
+    for (const name of ['undo', 'redo', 'save']) {
+      assert.equal(await id(name).count(), 1);
+      assert.equal(await id(name).isVisible(), false);
+    }
+    await id('preview').click();
+    await id('close-preview').waitFor();
+    assert.equal(await key('я', 'KeyZ', { ctrlKey: true }), false);
+    await page.keyboard.press('Escape');
+    await id('close-preview').waitFor({ state: 'detached' });
+    await id('select-tool').focus();
+    assert.equal(await key('Я', 'KeyZ', { metaKey: true, shiftKey: true }), false);
+    await page.keyboard.press('Control+z');
+    await id('redo').and(page.locator(':enabled')).waitFor({ state: 'attached' });
+    assert.equal(await key('Я', 'KeyZ', { metaKey: true, shiftKey: true }), true);
+    await id('redo').and(page.locator(':disabled')).waitFor({ state: 'attached' });
+    assert.equal(await key('я', 'KeyZ', { ctrlKey: true }), true);
+    await id('redo').and(page.locator(':enabled')).waitFor({ state: 'attached' });
+    await page.keyboard.press('Control+Shift+z');
+    await id('redo').and(page.locator(':disabled')).waitFor({ state: 'attached' });
+    await id('save-status').waitFor({ state: 'hidden' });
+    assert.equal(await key('ы', 'KeyS', { ctrlKey: true }), true);
+    await id('save-status').filter({ hasText: /^Saved$/ }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await title('A new heading');
     await page.reload();
     await id('layer-title').click();
     await title('A new heading');
