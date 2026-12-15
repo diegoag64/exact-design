@@ -1,0 +1,84 @@
+import { expect, test } from 'bun:test';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { startMacData } from '../mac-data';
+
+test('Mac editor authenticates sources, reuses streams and persists each workspace', async () => {
+  const root = await mkdtemp(resolve(tmpdir(), 'mac-data-service-'));
+  let subscriptions = 0;
+  const helper = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+    if (new URL(req.url).pathname !== '/previews') return new Response(null, { status: 404 });
+    subscriptions++;
+    const body = [false, true].map(ready =>
+      'data: ' + JSON.stringify({ frames: [{ id: 'preview', ready, height: 600 }] }) + '\n\n').join('');
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  } });
+  let key = '';
+  let screens = 0;
+  try {
+    for (const reopen of [false, true]) {
+      const data = await startMacData(root, helper.url.origin);
+      const url = data.origin + '/_studio/';
+      const headers = { 'x-studio-session': data.token };
+      const signal = AbortSignal.timeout(5000);
+      const post = async (name: string, args: object) => {
+        const response = await fetch(url + name, { method: 'POST', headers, body: JSON.stringify(args), signal });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      try {
+        expect((await fetch(url + 'changes')).status).toBe(403);
+        expect((await fetch(url + 'changes', { headers: { ...headers, origin: helper.url.origin } })).status).toBe(403);
+        const events = await fetch(url + 'changes', { headers, signal });
+        const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+        expect((await reader.read()).value).toBe('ready\n');
+        expect((await fetch(url + 'changes', { headers })).status).toBe(409);
+        expect((await fetch(url + 'edit', { method: 'POST' })).status).toBe(403);
+        expect((await fetch(url + 'constructor', { headers, method: 'POST' })).status).toBe(404);
+        const document = () => post('document', { since: 10, key });
+        const doc = await document();
+        if (reopen) {
+          expect(doc.projectKey).toBe(key);
+          expect(doc.groups.length).toBe(screens + 1);
+          expect(doc.cameraX).toBe(14);
+          expect(doc.cameraY).toBe(-9);
+          expect(doc.cameraZoom).toBe(1.25);
+          expect(doc.canUndo).toBe(false);
+        } else {
+          key = doc.projectKey;
+          screens = doc.groups.length;
+          const edit = (op: string) => post('edit', { timestamp: 12, op, value: '', id: '', y: 0, x: 0, key });
+          await edit('screen');
+          expect((await document()).groups.length).toBe(screens + 1);
+          await edit('undo');
+          expect((await document()).groups.length).toBe(screens);
+          await edit('redo');
+          await post('camera', { next: '', zoom: 1.25, y: -9, x: 14, key });
+          const sizes = () => post('previews', { requests: '[{"url":"http://127.0.0.1/"}]' });
+          expect((await sizes()).loaded).toBe(0);
+          expect((await reader.read()).value).toBe('previews\n');
+          expect((await sizes()).loaded).toBe(1);
+          expect(subscriptions).toBe(1);
+        }
+        await reader.cancel();
+        // The listener owns the editor. Once disconnected, even requests
+        // carrying the build token must not reach a detached session.
+        let status = 0;
+        for (let i = 0; i < 50 && status !== 409; i++) {
+          await Bun.sleep(10);
+          const result = await fetch(url + 'history', {
+            method: 'POST', headers, body: JSON.stringify({ key }), signal,
+          });
+          status = result.status;
+          await result.body?.cancel();
+        }
+        expect(status).toBe(409);
+      } finally {
+        data.stop();
+      }
+    }
+  } finally {
+    helper.stop(true);
+  }
+}, 12000);
