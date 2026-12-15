@@ -84,6 +84,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Exact3 Studio keeps the inspector selection after **Apply to code** when Ember takes more than 15 seconds to rebuild.
+
 - Studio now discovers local apps entered in **Preview URL** and shows restart options when a preview cannot be registered.
 
 - Exact3 Studio focuses the setup heading, keeps the editor visible but inactive behind it, and restores monospaced text for routes, paths and diffs.

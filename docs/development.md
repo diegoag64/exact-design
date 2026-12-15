@@ -96,7 +96,9 @@ Run `bun run dev:exact3` to serve both apps through the official Exact3 web publ
 
 The [development bridge](../exact3/published-preview.js) keeps Studio’s frame parameters separate from Ember’s route inputs. It combines compiler sites with the renderer’s keyed ancestor path to distinguish repeated rows and shared components. Live frames share unsaved form values through BroadcastChannel. Each frame navigates independently. On source changes, the bridge reloads the current route with the original Studio frame parameters. Durable edits still go through IndexedDB. The launcher retains earlier publications for comparison and checks the full staged batch with the web publisher before Apply.
 
-Run `CASE='^connection published' bun run test:exact3` to check Auto height at each list setting, the Before frame after navigation and multi-field edits across three viewports. Run `bun run test:exact3` to exercise the pair, including draft previews, shared charts and Ember scenarios. Apply and stale-source rejection use a private copy of Ember.
+Run `CASE='^connection published' bun run test:exact3` to check Auto height at each list setting, the Before frame after navigation and multi-field edits across three viewports. Run `bun run test:exact3` to exercise the pair, including draft previews, shared charts and Ember scenarios. Test runs serve a private copy of Ember so Apply never edits the demo checkout.
+
+Run `CASE='^connection apply$' bun run test:exact3` to exercise draft undo, Apply, live rebuild, selection restoration and Timeline persistence. The test runs last because it changes the private app. While the Exact3 publisher serves the old source digest, Studio allows up to two minutes for the new build. Once the expected digest arrives, the preview has 15 seconds to restore the selected element. A different source digest cancels restoration.
 
 Run `CASE='^connection$|^studio interactions$|^studio chat rendering$|^studio data publication$' bun run test:exact3` to check onboarding, full-screen Preview, Plan view, canvas navigation, drawer scrolling, shared data and source selection.
 

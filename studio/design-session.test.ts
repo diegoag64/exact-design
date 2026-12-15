@@ -1,4 +1,5 @@
 import {test,expect} from 'bun:test';
+import {builds, type Build} from '../tools/exact3-inspection';
 import {DesignSession,editableRows,rowOperation,themeColors,colorFacts} from '../tools/design-session';
 const row={name:'font_size',editable:{rung:'template',file:'app.contract',at:{line:10,col:8},sha256:'abc',row:'font-size',text:'28'}};
 test('only supported source-backed visual rows become editable',()=>{
@@ -56,6 +57,45 @@ test('reconnected viewports sharing a build resolve selection against the intend
   await s.poll();expect(s.picked?.frame).toBe('tablet');
   s.pick('phone','card');events=[{event:'selection',build:'shared-build',site:45,instance,rows:[row]}];
   await s.poll();expect(s.picked?.frame).toBe('phone');
+});
+
+test('Exact3 waits for the applied digest before timing out frame restoration',async()=>{
+  const origin='http://127.0.0.1:5987',file='app.contract';
+  const build={files:{[file]:'before'},ir:{tokens:[]},map:{digest:'new',nodes:[]}} as unknown as Build;
+  builds.set(origin,build);
+  try{
+    const s=new DesignSession(origin,'test');
+    const node={id:'card',path:'root/card',parent:'',site:45,instance:[],depth:0,label:'Card',kind:'column',tag:'div'};
+    const frame={frame:'phone',plan:'old',inspecting:true,nodes:[node]};
+    const picks:string[]=[];
+    s.bridge={frames:new Map([['phone',frame]]),select:(_:string,id:string)=>picks.push(id)} as any;
+    const arm=()=>{
+      build.files=s.files={[file]:'before'};
+      frame.plan='old';
+      s.picked={frame:'phone',node};
+      s.selection={source:{file,line:10,col:3}};
+      s.armRestore({[file]:'after'});
+      s.selection=null;
+      s.restoring!.since-=20000;
+    };
+    arm();
+    expect((await s.poll()).restoring).toBe(true);
+    expect(picks).toEqual([]);
+    build.files={[file]:'after'};
+    expect((await s.poll()).restoring).toBe(true);
+    frame.plan='new';
+    await s.poll();
+    expect(picks).toEqual(['card']);
+    s.restoring!.since-=16000;
+    expect((await s.poll()).restoring).toBe(false);
+    arm();
+    build.files={[file]:'unrelated'};
+    expect((await s.poll()).restoring).toBe(false);
+    arm();
+    s.restoring!.since-=120000;
+    expect((await s.poll()).restoring).toBe(false);
+    expect(picks).toEqual(['card']);
+  }finally{builds.delete(origin);}
 });
 
 test('closing an old editor session leaves reconnected previews and hover active',async()=>{

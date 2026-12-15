@@ -305,7 +305,7 @@ async function connection() {
 }
 // A visible chart can still be missing from the inspector when its compiler
 // site and the component call chain in the preview don't match.
-async function chartSelection() {
+async function chartSelection(apply = false) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(15000);
   try {
@@ -342,8 +342,7 @@ async function chartSelection() {
     const hint = page.getByTestId('design-source').locator('..');
     assert.equal(await hint.getAttribute('data-tip'), `Hourly · ${source} · Called at ${location('Hourly(')}`);
 
-    // Pick the card's padding, then exercise the real draft channel. Apply
-    // runs separately on a private copy so this test never edits the demo.
+    // Pick the card's padding, then exercise the real draft channel.
     await chart.evaluate((el) => {
       el.scrollIntoView({ block: 'center' });
       const rect = el.getBoundingClientRect();
@@ -359,6 +358,39 @@ async function chartSelection() {
     await gap.press('Tab');
     await waitGap('23px');
     await page.locator('[data-testid="apply-design"]:enabled').waitFor();
+    if (apply) {
+      const file = resolve(process.env.TEST_EMBER_DIR, 'app.contract');
+      const before = lines.join('\n');
+      const read = () => readFile(file, 'utf8');
+      assert.equal(await read(), before, 'Draft wrote to source');
+      await page.getByTestId('undo').filter({ visible: true }).click();
+      await waitGap('16px');
+      assert.equal(await read(), before, 'Undo wrote to source');
+      await gap.fill('23');
+      await gap.press('Tab');
+      await waitGap('23px');
+      const original = await chart.getAttribute('data-site');
+      const plan = await chart.evaluate(() => window.exact.plan);
+      const pickedSource = await page.getByTestId('design-source').innerText();
+      await page.getByTestId('apply-design').click();
+      await page.getByTestId('apply-design').waitFor({ state: 'hidden', timeout: 60000 });
+      const after = before.replace('gap=16 testId="hourly"', 'gap=23 testId="hourly"');
+      assert.notEqual(after, before);
+      assert.ok(await read() === after, 'Apply should only write the selected gap');
+      // A draft can already paint this gap. Require a new plan and the
+      // same inspector selection before checking the persisted Timeline.
+      await activity.waitForFunction(old => window.exact?.plan && window.exact.plan !== old, plan, { timeout: 120000 });
+      await waitGap('23px');
+      assert.equal(await chart.getAttribute('data-site'), original);
+      await page.waitForFunction(() => document.querySelector('input[aria-label="Gap all"]')?.value === '23');
+      assert.equal(await page.getByTestId('design-source').innerText(), pickedSource);
+      await page.reload();
+      await page.getByTestId('toggle-timeline').filter({ visible: true }).click();
+      await page.getByRole('button', { name: /Change .*Apply to code/ }).click();
+      assert.match(await page.getByTestId('timeline-detail').innerText(), /gap/i);
+      assert.ok(await read() === after, 'Reload changed the applied source');
+      return;
+    }
     await page.getByTestId('discard-design').click();
     await waitGap('16px');
     // The heading comes from Head, even when its caller is another component.
@@ -887,6 +919,12 @@ try {
     if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(browser, studio, origin));
     else await studioChat(browser, studio, fixture);
     console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
+    passed++;
+  }
+  // Apply changes the private publication. Run it after all baseline checks.
+  if (matches('connection apply')) {
+    await chartSelection(true);
+    console.log('PASS Studio draft undo, Apply, rebuilt selection and persistent history');
     passed++;
   }
 } finally {
