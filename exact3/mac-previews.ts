@@ -1,3 +1,4 @@
+import { stageMacMarks } from './mac-marks';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -22,6 +23,7 @@ export async function installMacPreviews(app: string, projects: Map<string, stri
 export async function stageMacStudio(source: string, app: string, projects: Map<string, string>) {
   await cp(source, app, { recursive: true });
   await installMacPreviews(app, projects);
+  await stageMacMarks(app);
   const file = resolve(app, 'app.contract');
   const contract = await readFile(file, 'utf8');
   // Like --module-previews, adapt only the host elements. Keep the enclosing

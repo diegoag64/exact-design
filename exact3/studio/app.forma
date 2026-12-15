@@ -46,6 +46,7 @@ theme
   measure.ink = #ffffff scheme=fixed
   canvas.title = #8c8c8c scheme=fixed
   canvas.handle = #ffffff scheme=fixed
+  canvas.guide = #e44c91 scheme=fixed
   radius.control: length = 5px
   radius.panel: length = 8px
   radius.menu: length = 12px

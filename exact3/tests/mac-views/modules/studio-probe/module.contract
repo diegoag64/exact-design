@@ -1,7 +1,3 @@
 module:
-  view guide-layer:
-    prop guide: number
-    prop magnification: number
-    prop panX: number
   view preview-pane:
     prop title: string

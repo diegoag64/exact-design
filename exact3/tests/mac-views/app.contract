@@ -1,6 +1,7 @@
 use project-preview from "local/project-preview"
 use { canvas-input, CanvasWheel } from "local/canvas-input"
-use guide-layer, preview-pane from "local/studio-probe"
+use SnapGuides, SnapTarget from "./mac-guides.contract"
+use preview-pane from "local/studio-probe"
 
 // Contract owns the camera. The overlay must never consume a preview click.
 component App:
@@ -8,6 +9,14 @@ component App:
   state panY = 0
   state zoom = 1
   state moved = false
+  state gaps = false
+  state aligned = true
+  action offset:
+    aligned = !aligned
+  action toggleGaps:
+    gaps = !gaps
+  derive x = moved ? 192 : 96
+  derive y = moved ? 120 : 80
   state visible = true
   state live = false
   state status = "Loading"
@@ -32,14 +41,20 @@ component App:
   view:
     column padding=24 gap=16:
       row gap=12:
-        button "Move guide" press=move
-        button "Toggle preview" press=toggle
+        button "Move guide" testId="move" press=move
+        button "Gaps" testId="gaps" press=toggleGaps
+        button "Offset" testId="offset" press=offset
+        button "Toggle preview" testId="toggle" press=toggle
       text `Pan ${pan}, ${panY}, zoom ${zoom}`
       if visible:
-        column position="relative" width=320 height=240:
+        column position="relative" width=420 height=320:
           canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
-          preview-pane(testId="canvas-preview", title="Today", width=320, height=240)
-          guide-layer(guide=96, magnification=(moved ? 2 : 1) * zoom, panX=pan, position="absolute", inset=0, pointer-events="none")
+          preview-pane(testId="canvas-preview", title="Today", width=420, height=320)
+          SnapGuides(
+            targetsX=[SnapTarget(value=x, guide=(gaps ? (moved ? x + 180 : x - 80) : x), start=0, end=320, gap=gaps)],
+            targetsY=[SnapTarget(value=y, guide=(gaps ? (moved ? y + 180 : y - 80) : y), start=0, end=420, gap=gaps)],
+            x=(aligned ? x : x + 1), y=(aligned ? y : y - 1), width=100, height=100, zoom=zoom, panX=pan, panY=panY
+          )
       button "Toggle live Ember" press=toggleLive
       if live:
         text status
