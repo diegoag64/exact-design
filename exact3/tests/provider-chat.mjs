@@ -74,7 +74,19 @@ try {
     const card = page.getByRole('group', { name: 'Rename heading and chart', exact: true });
     const changes = card.getByRole('region', { name: 'Code changes · Rename heading and chart' });
     await current.press('Tab');
-    assert.ok(await changes.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle !== 'none'));
+    assert.deepEqual(await changes.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [el === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineColor];
+    }), [true, 'solid', '2px', 'rgb(13, 153, 255)']);
+    const transcript = id('chat-transcript');
+    const outerTop = await transcript.evaluate(el => el.scrollTop);
+    const { top, max } = await changes.evaluate(el => ({
+      top: el.scrollTop, max: el.scrollHeight - el.clientHeight,
+    }));
+    assert.ok(max > top, 'Code diff must have room to page down');
+    await page.keyboard.press('PageDown');
+    assert.ok(await changes.evaluate(el => el.scrollTop) > top, 'Page Down scrolls the focused diff');
+    assert.equal(await transcript.evaluate(el => el.scrollTop), outerTop, 'Conversation stays in place');
     const code = await changes.innerText();
     for (const term of ['app.contract', 'cards.contract', 'HourlyChart', 'Water intake']) assert.ok(code.includes(term), term);
     await diff.click();

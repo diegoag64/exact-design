@@ -290,8 +290,12 @@ export function mountEditor(node, signal) {
     main [data-testid="chat-transcript"] { overflow-y: auto; }
     main [data-testid="chat-transcript"]:focus-visible,
     main [data-testid^="chat-code-"]:focus-visible {
-      outline: 2px solid Highlight;
+      outline: 2px solid ${STUDIO_COLORS.accent};
       outline-offset: -2px;
+    }
+    @media (forced-colors: active) {
+      main [data-testid="chat-transcript"]:focus-visible,
+      main [data-testid^="chat-code-"]:focus-visible { outline-color: Highlight; }
     }
     /* The covered editor stays inert. Show its canvas behind setup even
        when the launch link is still waiting for the screen choices. */
@@ -323,13 +327,13 @@ export function mountEditor(node, signal) {
     main [data-press-tone="selected"] > [data-press-tone="label"]${active},
     main [data-press-tone="tool"][aria-pressed=true]${active},
     main [data-press-tone="chip"][aria-pressed=true]${active} {
-      background-color: ${STUDIO_PRESS.selected} !important;
+      background-color: ${STUDIO_COLORS.selected} !important;
     }
     main [data-press-tone="action"][aria-pressed=true]${active} {
-      background-color: ${STUDIO_PRESS.action} !important;
+      background-color: ${STUDIO_COLORS.action} !important;
     }
     main [data-press-tone="chip"][aria-pressed=false]${active} {
-      color: ${STUDIO_PRESS.ink} !important;
+      color: ${STUDIO_COLORS.ink} !important;
     }`;
   document.head.append(style);
   signal.addEventListener('abort', () => {

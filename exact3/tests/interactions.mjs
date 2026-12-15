@@ -66,6 +66,10 @@ export async function studioChat(browser, studio, fixture) {
     const conversation = page.getByRole('region', { name: 'Conversation', exact: true });
     assert.equal(await conversation.evaluate(el => el.tabIndex), 0);
     await conversation.press('PageUp');
+    assert.deepEqual(await conversation.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineColor];
+    }), ['solid', '2px', 'rgb(13, 153, 255)']);
     await page.waitForFunction(() => {
       const el = document.activeElement;
       return el.dataset.testid === 'chat-transcript' && el.scrollHeight - el.clientHeight - el.scrollTop > 100;
