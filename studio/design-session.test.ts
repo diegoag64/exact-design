@@ -69,14 +69,14 @@ test('Exact3 waits for the applied digest before timing out frame restoration',a
     const frame={frame:'phone',plan:'old',inspecting:true,nodes:[node]};
     const picks:string[]=[];
     s.bridge={frames:new Map([['phone',frame]]),select:(_:string,id:string)=>picks.push(id)} as any;
-    const arm=()=>{
+    const arm=(elapsed=20000)=>{
       build.files=s.files={[file]:'before'};
       frame.plan='old';
       s.picked={frame:'phone',node};
       s.selection={source:{file,line:10,col:3}};
       s.armRestore({[file]:'after'});
       s.selection=null;
-      s.restoring!.since-=20000;
+      s.restoring!.since-=elapsed;
     };
     arm();
     expect((await s.poll()).restoring).toBe(true);
@@ -91,8 +91,12 @@ test('Exact3 waits for the applied digest before timing out frame restoration',a
     arm();
     build.files={[file]:'unrelated'};
     expect((await s.poll()).restoring).toBe(false);
-    arm();
-    s.restoring!.since-=120000;
+    arm(121000);
+    expect((await s.poll()).restoring).toBe(false);
+    // Polling resumed after the deadline with both the build and frame ready.
+    arm(121000);
+    build.files={[file]:'after'};
+    frame.plan='new';
     expect((await s.poll()).restoring).toBe(false);
     expect(picks).toEqual(['card']);
   }finally{builds.delete(origin);}

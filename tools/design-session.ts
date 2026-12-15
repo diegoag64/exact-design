@@ -167,13 +167,16 @@ export class DesignSession {
       // Exact3 still advertises the previous digests while publishing. Give
       // the frame its own restore window once the expected build is served.
       const sha=this.files[pending.file],now=Date.now();
+      const timeout=pending.awaitingPublication?120000:15000;
+      if(now-pending.since>timeout || (sha!==pending.sha&&sha!==pending.before)){
+        this.restoring=null;
+        return this.view();
+      }
       if(pending.awaitingPublication&&sha===pending.sha){
         pending.awaitingPublication=false;
         pending.since=now;
       }
-      const timeout=pending.awaitingPublication?120000:15000;
-      if(now-pending.since>timeout || (sha!==pending.sha&&sha!==pending.before)){this.restoring=null;}
-      else if(!pending.awaitingPublication&&frame?.inspecting&&(pending.allowSamePlan||frame.plan!==pending.plan)&&pending.sent!==(frame.page||frame.build)+':'+frame.plan){
+      if(!pending.awaitingPublication&&frame?.inspecting&&(pending.allowSamePlan||frame.plan!==pending.plan)&&pending.sent!==(frame.page||frame.build)+':'+frame.plan){
         const matches=frame.nodes.filter(n=>n.path===pending.path);
         if(matches.length===1){this.local?.pick(matches[0],frame.plan,frame.build);this.bridge.select(frame.frame,matches[0].id);pending.sent=(frame.page||frame.build)+':'+frame.plan;}
       }
