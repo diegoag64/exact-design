@@ -1,6 +1,8 @@
 # Development reference
 
-The root [package.json](../package.json) defines the development commands. [tools/setup.mjs](../tools/setup.mjs) pins the Exact SDK revision, rejects a checkout at another revision, and builds the Contract compiler that validates source writes. Runtime adapters depend on that pin. The current SDK uses Rust 1.100.1 and Forma theme files (`app.forma`, starting with `forma <name>`). Apps connected for source editing must expose the `forma/1` protocol. Older Tamber apps need an SDK update and theme migration before reconnecting.
+Both setup commands fetch pinned commits from [expo/exact](https://github.com/expo/exact). Neither requires a sibling checkout. Run `bun run setup` for Exact 2 and `bun run setup:exact3` for the migration. The two versions use separate SDK directories, build outputs and browser origins.
+
+The root [package.json](../package.json) defines the development commands. [tools/setup.mjs](../tools/setup.mjs) pins Exact 2 from the `exact2-release` history in `.exact-sdk` and builds the Contract compiler that validates source writes. Existing installations at merge `2c054acfd` are also accepted because their Git tree matches upstream `6ccf4752c`. Setup leaves other revisions untouched and stops if the pin differs. Runtime adapters depend on that pin. The current SDK uses Rust 1.100.1 and Forma theme files (`app.forma`, starting with `forma <name>`). Apps connected for source editing must expose the `forma/1` protocol. Older Tamber apps need an SDK update and theme migration before reconnecting.
 
 Before migrating an existing app, stop its Tamber server. If the app has `.exact/tamber.journal`, resolve the unfinished write and its temporary files before renaming theme files, then remove the journal. Remove the stale `.exact/tamber.lock` after stopping the server. Forma refuses to start while either file exists; these ignored files can remain in the studio and Ember folders after updating the checkout.
 
@@ -15,7 +17,7 @@ bun run dev:exact3
 
 Open [Studio with Ember](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) or [Ember alone](http://127.0.0.1:5274/). The helper listens on 5275. Set `DESIGN_PORT` to change the first of the three consecutive loopback ports. Workspace data is stored in the browser under this origin. Existing workspaces on 5173 stay separate.
 
-[Setup](../exact3/setup.ts) uses a sibling `../exact3` checkout at the [pinned revision](../exact3/sdk.mjs) when available. Otherwise it fetches that revision into `.exact/exact3-sdk-<revision>` and leaves the sibling untouched. To use a specific checkout, set `EXACT3` to its path. An explicit checkout must match the pin.
+[Setup](../exact3/setup.ts) fetches the [pinned revision](../exact3/sdk.mjs) from the new `main` history into `.exact/exact3-sdk-<revision>`. To use a specific checkout, set `EXACT3` to its path. An explicit checkout must match the pin.
 
 Rerun `bun run setup:exact3` and restart the launcher after a pin change or an edit to [the metadata reader](../exact3/metadata.rs). Setup builds the compiler, metadata reader and native TypeScript driver into `.exact/exact3-target-<revision>`. The first build for each pin takes longer because it generates fresh SDK tables and leaves earlier builds intact. The launcher checks the installed revision before running. Set `EXACT_TS_TOOLS_DIR` only if you have a matching driver, esbuild 0.28.2 and TypeScript 7.0.2.
 
