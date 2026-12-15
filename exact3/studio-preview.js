@@ -112,6 +112,23 @@ function followTranscript(port, content) {
 // controls inside the drawer intact, including when there is no overflow.
 function mountPanels(root, signal) {
   const stop = (event) => event.stopPropagation();
+  // Keep paging inside the focused scroll area, even at its boundaries.
+  // Keys on nested controls and modified shortcuts retain their defaults.
+  root.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey) return;
+    const port = event.target;
+    if (!port.matches('[data-testid="chat-transcript"], [data-testid^="chat-code-"]')) return;
+    const page = Math.max(1, port.clientHeight - 32);
+    switch (event.key) {
+      case 'Home': port.scrollTop = 0; break;
+      case 'End': port.scrollTop = port.scrollHeight; break;
+      case 'PageUp': port.scrollTop -= page; break;
+      case 'PageDown': port.scrollTop += page; break;
+      default: return;
+    }
+    event.preventDefault();
+  }, { signal });
   let chat, native, content, release;
   let preview, setupTitle;
   function bind(previous, next) {
@@ -271,6 +288,11 @@ export function mountEditor(node, signal) {
        binding also registers the transcript for route restoration, which
        resets newly arrived replies to the top after a discovery reload. */
     main [data-testid="chat-transcript"] { overflow-y: auto; }
+    main [data-testid="chat-transcript"]:focus-visible,
+    main [data-testid^="chat-code-"]:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
     /* The covered editor stays inert. Show its canvas behind setup even
        when the launch link is still waiting for the screen choices. */
     main:has([data-testid="onboarding"]) [inert] [data-testid="canvas-loading"] { display: none !important; }

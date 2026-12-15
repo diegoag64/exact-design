@@ -90,7 +90,15 @@ async function run(origin, body) {
         continue;
       }
       if (!started) {
-        await page.goto(origin + JSON.parse(config('at') || '"/"'));
+        const entry = new URL(JSON.parse(config('at') || '"/"'), origin);
+        await page.goto(entry.href);
+        // A focused scenario can be the first to register the fixture.
+        // Discovery reloads Studio before it can mount that project's frame.
+        if (process.env.DISCOVERY_APP && origin === studio &&
+            entry.searchParams.get('connect') === fixture && entry.searchParams.get('skip') === '1') {
+          await page.locator('[data-testid="canvas-stage"] iframe[src*="__ed_frame="]').first()
+            .waitFor({ state: 'attached', timeout: 15000 });
+        }
         started = true;
         await settle();
         if (line === 'reload') continue;
@@ -874,6 +882,14 @@ try {
       console.log('PASS', name, 'manual route without a manifest on a declared project');
       passed++;
     }
+    if (matches('studio chat rendering')) {
+      // Force a first visit even when earlier tests registered the shared
+      // fixture. Route restoration after discovery must not rewind chat.
+      if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(engine, studio, origin));
+      else await studioChat(engine, studio, fixture);
+      console.log('PASS', name, 'Studio chat renders bold assistant text and preserves literal user messages');
+      passed++;
+    }
     if (matches('tabs')) {
       if (engine === browser) await projectTabs(engine, fixture);
       else await withLocalApp(origin => projectTabs(engine, origin));
@@ -883,7 +899,7 @@ try {
   }
   await checkProjects(browser);
   if (process.env.DISCOVERY_APP && process.env.EXACT3_WEBKIT === '1' &&
-      ['direct preview', 'runtime recovery', 'reconnect', 'manual route', 'tabs'].some(matches)) {
+      ['direct preview', 'runtime recovery', 'reconnect', 'manual route', 'tabs', 'studio chat rendering'].some(matches)) {
     const engine = await webkit.launch();
     try { await checkProjects(engine); } finally { await engine.close(); }
   }
@@ -921,14 +937,6 @@ try {
         failures++;
       }
     }
-  }
-  if (matches('studio chat rendering')) {
-    // Force a first visit even when earlier tests registered the shared
-    // fixture. Route restoration after discovery must not rewind chat.
-    if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(browser, studio, origin));
-    else await studioChat(browser, studio, fixture);
-    console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
-    passed++;
   }
   if (matches('connection rebuild')) {
     const { rebuild } = await import('./tests/rebuild.mjs');
