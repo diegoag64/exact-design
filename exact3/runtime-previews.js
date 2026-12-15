@@ -1,5 +1,7 @@
+import { localPreview } from '../studio/project';
+
 // The publisher reads the preview list once per document. Only a successful
-// connection can request a new document. Do not replay the library write.
+// registration can request a new document. Do not replay the library write.
 const handoff = 'exact-design:prepared-preview';
 
 // While registration is in flight Studio can replace "/" with the saved
@@ -23,6 +25,7 @@ export function runtimePreviews(signal, send) {
   sessionStorage.removeItem(handoff);
   if (prepared === location.href) send('message', 'resume-preview');
   const pending = new Map();
+  const failed = new Set();
   let retrySetup;
   let navigating = false;
   async function register(project) {
@@ -34,7 +37,55 @@ export function runtimePreviews(signal, send) {
     const { bridge } = await response.json();
     return !allowed.has(bridge);
   }
-  return async (operation, args, result) => {
+  function registration(origin) {
+    if (!pending.has(origin)) {
+      failed.delete(origin);
+      pending.set(origin, register(origin).catch(() => null).then(reload => {
+        if (reload === null) failed.add(origin);
+        return reload;
+      }));
+    }
+    return pending.get(origin);
+  }
+
+  // Preview URL edits have no project connection. Register the original
+  // origins together, never the proxy URLs returned by the preview helper.
+  let documentVersion = 0;
+  async function direct(result) {
+    const version = ++documentVersion;
+    // A failed save leaves the edit in memory. Never reload it away.
+    const current = new URL(location.href);
+    if (current.pathname !== '/' || current.searchParams.has('connect') ||
+        (current.searchParams.has('project') && current.searchParams.get('project') !== result.projectKey) ||
+        (result.status && result.status !== 'Saved')) return;
+    const sources = new Set();
+    for (const view of result.views) {
+      if (view.route || view.hidden || !localPreview(view.source)) continue;
+      const url = new URL(view.source);
+      if (!url.username && !url.password) sources.add(url.origin);
+    }
+    // Keep a refusal while the same screen is being edited. Clearing and
+    // re-entering the URL should retry even if the origin hasn't changed.
+    for (const origin of failed) {
+      if (!sources.has(origin)) pending.delete(origin);
+    }
+    if (!sources.size) return;
+    const changes = await Promise.all([...sources].map(registration));
+    if (!changes.includes(true) || navigating || signal.aborted || version !== documentVersion ||
+        !samePreviewVisit(current, location.href, result.projectKey)) return;
+    navigating = true;
+    location.reload();
+  }
+
+  function help(source, frame) {
+    if (!source) return '';
+    if (!localPreview(source)) return 'remote';
+    const origin = new URL(source).origin;
+    return (frame ? !allowed.has(new URL(frame).origin) : failed.has(origin)) ? origin : '';
+  }
+
+  async function update(operation, args, result) {
+    if (operation === 'document') return direct(result);
     if (operation === 'library') retrySetup = undefined;
     const setup = operation === 'library' && result.ok && result.onboard;
     const connected = operation === 'connection' && ['ok', 'unverified'].includes(result.state);
@@ -44,9 +95,8 @@ export function runtimePreviews(signal, send) {
       retrySetup && result.owner === retrySetup.address ? retrySetup : undefined;
     if (!setup && !connected && !retry) return;
     const address = setup ? args[3] : retry ? retry.address : result.url;
-    if (!URL.canParse(address)) return;
+    if (!localPreview(address)) return;
     const url = new URL(address);
-    if (url.protocol !== 'http:' || !['localhost','127.0.0.1','[::1]'].includes(url.hostname)) return;
     const current = new URL(location.href);
     if (connected && (current.pathname !== '/' || current.searchParams.has('connect') ||
       (current.searchParams.has('project') && current.searchParams.get('project') !== result.key))) return;
@@ -59,9 +109,8 @@ export function runtimePreviews(signal, send) {
       target.searchParams.set('viewports', current.searchParams.get('viewports') || '');
       if (current.searchParams.get('layout') === 'collage') target.searchParams.set('layout', 'collage');
     }
-    if (!pending.has(address)) pending.set(address, register(address));
-    const reload = await pending.get(address).catch(() => null);
-    if (reload === null) pending.delete(address);
+    if (failed.has(url.origin)) pending.delete(url.origin);
+    const reload = await registration(url.origin);
     if (navigating || signal.aborted || (retry && retry !== retrySetup)) return;
     if (!samePreviewVisit(current, location.href, connected && result.key)) return;
     if (reload === null && setup) retrySetup = { address, target };
@@ -74,5 +123,6 @@ export function runtimePreviews(signal, send) {
       sessionStorage.setItem(handoff, location.href);
     }
     location.reload();
-  };
+  }
+  return { update, help };
 }

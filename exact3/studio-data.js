@@ -1,4 +1,3 @@
-import { localPreview } from '../studio/project';
 import { runtimePreviews } from './runtime-previews';
 import { createStudioService } from '../studio/studio-service';
 import { request, subscribe } from './transport';
@@ -41,9 +40,7 @@ export async function connect(send, signal) {
     for (const stream of streams.values()) stream.controller.abort();
   });
 
-  // A local bridge can be registered on demand. A direct remote URL
-  // cannot, so tell the affected screen how to open it instead.
-  const needsModule = url => STUDIO_DISCOVER && !!url && !localPreview(url);
+  const previewHelp = item => preview?.help(item.source, item.previewSource) ?? '';
   async function read(name, args) {
     const previous = streams.get(name);
     if (previous && previous.key === JSON.stringify(args)) return previous.latest;
@@ -51,11 +48,14 @@ export async function connect(send, signal) {
     streams.delete(name);
     const result = await operations[name](args, storage);
     signal.throwIfAborted();
-    if (preview) await preview(name, args, result);
-    if (name === 'discover') return { ...result, needsModule: needsModule(result.owner) };
+    if (preview) await preview.update(name, args, result);
+    if (name === 'discover') {
+      const frame = result.routes.find(route => route.previewSource);
+      return { ...result, previewHelp: preview?.help(result.owner, frame?.previewSource) ?? '' };
+    }
     if (name === 'document' || name === 'scene') return {
-      ...result, needsModule: needsModule(result.previewSource),
-      views: result.views.map(view => ({ ...view, needsModule: needsModule(view.previewSource) })),
+      ...result, previewHelp: previewHelp(result),
+      views: result.views.map(view => ({ ...view, previewHelp: previewHelp(view) })),
     };
     if (name === 'expoSetup') {
       streams.get('expo')?.controller.abort();

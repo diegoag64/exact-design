@@ -84,6 +84,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Studio now discovers local apps entered in **Preview URL** and shows restart options when a preview cannot be registered.
+
 - Exact3 Studio focuses the setup heading, keeps the editor visible but inactive behind it, and restores monospaced text for routes, paths and diffs.
 - Studio now explains how to open remote and LAN previews when running with Exact3 discovery.
 - The Exact3 chat drawer keeps the latest reply in view after Studio reloads to connect a new local project.
