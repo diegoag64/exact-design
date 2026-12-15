@@ -38,12 +38,16 @@ Run `CASE='interactions|studio data publication' bun run test:exact3` to check s
 
 Studio's `Menu` style hides popovers in the prerender. The [editor stylesheet](../exact3/studio-preview.js) restores flex layout for open popovers. An unconditional flex layout overrides the browser's default hiding rule and puts closed menu items in the Tab sequence. A native host needs its own presentation rule.
 
-Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen. To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
+Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen.
+
+Run `CASE='preview focus' bun run test:exact3` to check the full-screen Studio dialog, focus return, keyboard input in Ember and Escape inside an embedded sheet. Add `--discover-previews` to exercise SDK-managed frames. Contract owns whether Preview is mounted. The web module presents the shared dialog with `showModal()` so the browser keeps the editor inert. A native Studio host will need equivalent focus handling.
+
+To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
 
 ```sh
 sdk=$(node --input-type=module -e "import { sdk } from './exact3/sdk.mjs'; console.log(sdk)")
 node "$sdk/node_modules/playwright-core/cli.js" install webkit
-EXACT3_WEBKIT=1 CASE='web input|startup input' bun run test:exact3
+EXACT3_WEBKIT=1 CASE='web input|startup input|preview focus' bun run test:exact3
 ```
 
 The [startup checks](../exact3/tests/startup.mjs) try keyboard focus and pointer input on both prerendered apps with scripts disabled. In Ember they delay IndexedDB on Today and on direct links to Add Food and Log Workout. Check that the controls stay inactive until the journal opens, the sheet title receives focus on direct loads, and an embedded sheet leaves focus in its host. In Studio they also pause service worker registration and the first document response, then verify that Add Screen works after the document arrives. A failed registration must leave a visible alert and an inactive editor. Safari, VoiceOver and physical touch devices still need separate verification.

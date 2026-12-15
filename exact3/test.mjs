@@ -11,7 +11,7 @@ import { checkGraphics, mountPublication, publishedOrigin } from './tests/public
 import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
-import { emberInput, studioTouch } from './tests/web-input.mjs';
+import { emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
 
 const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -648,13 +648,18 @@ async function publication() {
   return site;
 }
 try {
-  if (matches('web input') || matches('startup input')) {
+  if (matches('web input') || matches('startup input') || matches('preview focus')) {
     async function checkInput(engine) {
       if (matches('startup input')) {
         await startup(engine, studio, ember);
         await journalStartup(engine, ember);
         await journalStartup(engine, publishedOrigin, await publication());
         console.log('PASS', engine.browserType().name(), 'startup input before scripts, worker, workspace and journal');
+        passed++;
+      }
+      if (matches('preview focus')) {
+        await studioPreviewFocus(engine, studio, ember);
+        console.log('PASS', engine.browserType().name(), 'Studio preview focus and embedded Ember keyboard input');
         passed++;
       }
       if (!matches('web input')) return;
