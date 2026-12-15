@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch.
+
 - `bun run build:exact3:macos` builds a signed Studio shell with Lucide icons. It uses an inert data endpoint for local verification.
 
 - The Exact3 Mac data probe now shows bold, italic, inline code and strikethrough in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.

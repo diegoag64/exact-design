@@ -26,6 +26,8 @@
     "publish:exact3:studio": "bun exact3/run.ts --publish-studio",
     "publish:exact3:ember": "bun exact3/run.ts --publish-ember",
     "check:exact3:macos": "bun exact3/run.ts --check-macos",
+    "dev:exact3:macos": "lockf -t 0 \"$HOME/Library/Application Support/Exact Design Exact3.lock\" bun exact3/run.ts --dev-macos",
+    "test:exact3:macos": "lockf -t 0 .exact/mac-test.lock bun exact3/run.ts --test-macos",
     "build:exact3:macos": "bun exact3/run.ts --build-macos",
     "check:exact3": "bun exact3/run.ts --check-web",
     "test:exact3": "bun exact3/run.ts --test",

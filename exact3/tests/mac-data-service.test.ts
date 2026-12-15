@@ -2,7 +2,21 @@ import { expect, test } from 'bun:test';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { startDiscoveryServer } from '../../tools/discovery-server';
 import { startMacData } from '../mac-data';
+
+test('the native helper admits the launcher and rejects browser origins', async () => {
+  const helper = startDiscoveryServer(0, null);
+  try {
+    const url = helper.url.origin + '/health';
+    expect((await fetch(url)).ok).toBe(true);
+    for (const origin of ['http://127.0.0.1:5273', 'http://localhost:5274', 'null']) {
+      expect((await fetch(url, { headers: { origin } })).status).toBe(403);
+    }
+  } finally {
+    helper.stop(true);
+  }
+});
 
 test('Mac editor authenticates sources, reuses streams and persists each workspace', async () => {
   const root = await mkdtemp(resolve(tmpdir(), 'mac-data-service-'));
