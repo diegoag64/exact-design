@@ -31,7 +31,7 @@ private final class CanvasInput: LocalCanvasInput_CanvasInput {
     let point = surface.convert(event.locationInWindow, from: nil)
     guard surface.visibleRect.contains(point) else { return false }
     let location = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-    guard StageWheel.accepts(root.hitTest(location)) else { return false }
+    guard StageWheel.accepts(root.hitTest(location), at: point, in: surface) else { return false }
     let wheel = StageWheel(event)
     do {
       try emitMoved(CanvasWheel(

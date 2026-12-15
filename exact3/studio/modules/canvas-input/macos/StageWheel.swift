@@ -19,20 +19,31 @@ struct StageWheel {
     }
   }
 
-  // A preview may have its own internal scroll view. Only a preview explicitly
-  // marked as belonging to the canvas can override normal scroll ownership.
-  @MainActor static func accepts(_ hit: NSView?) -> Bool {
+  private static func isDrawer(_ id: String?) -> Bool {
+    id == "chat-drawer" || id == "native-drawer"
+  }
+
+  @MainActor static func accepts(_ hit: NSView?, at point: NSPoint, in surface: NSView) -> Bool {
     var node = hit
     var control = false
+    var preview = false
     while let view = node {
-      switch view.accessibilityIdentifier() {
-      case "canvas-preview": return true
-      case "canvas", "canvas-stage": return !control
-      default: break
+      let id = view.accessibilityIdentifier()
+      if isDrawer(id) { return false }
+      // A canvas preview can contain its own scroll view.
+      if id == "canvas-preview" { preview = true }
+      if id == "canvas-stage" {
+        // Noninteractive header gaps can hit the canvas behind the drawer.
+        // Both drawers are direct children of the stage, above the canvas.
+        return (preview || !control) && !view.subviews.contains { child in
+          isDrawer(child.accessibilityIdentifier()) && !child.isHiddenOrHasHiddenAncestor
+            && child.bounds.contains(child.convert(point, from: surface))
+        }
       }
       if view is NSScrollView || view is NSControl { control = true }
       node = view.superview
     }
-    return false
+    // The standalone view probe has no enclosing stage.
+    return preview
   }
 }
