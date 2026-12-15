@@ -303,6 +303,11 @@ component App:
   state journal = ""
   state choices = ""
   state choice = ""
+  state damagedCopy = false
+  state retryOpen = 0
+  action retryJournal:
+    storageError = ""
+    retryOpen = retryOpen + 1
   action chooseJournal(label: string):
     choice = label
   state storageReady = false
@@ -318,7 +323,8 @@ component App:
       storageError = ""
       edits = edits.concat([Edit(operation=operation, inputs=inputs, visit=top(nav).id)])
   action stored(result: string):
-    if result.startsWith("choose:"):
+    if result.startsWith("choose:") || result.startsWith("repair:"):
+      damagedCopy = result.startsWith("repair:")
       choices = result.slice(7)
     elif result.startsWith("read:"):
       choices = ""
@@ -326,6 +332,8 @@ component App:
       storageReady = true
     elif result.startsWith("blocked:"):
       storageReady = false
+      choice = ""
+      choices = ""
       storageError = result.slice(8)
     elif busy:
       let completed = current
@@ -512,7 +520,7 @@ component App:
     // Only the top sheet shares that outlet. Bind each sheet key to its stack
     // entry so the web publisher can locate the heading on route arrival.
     main navigationKey=`${paneId}` navigationBack="back" navigate=follow width="100%" height="100%" display="flex" flex-direction="column" background-color="page" color="ink" font-family="system-ui" testId="app":
-      ember-storage message=stored proposal=proposal ticket=ticket choice=choice position="absolute" width=0 height=0
+      ember-storage message=stored proposal=proposal ticket=ticket choice=choice retryOpen=retryOpen position="absolute" width=0 height=0
       ember-controls message=sharedControl position="absolute" width=0 height=0
         sharedPickedDay=pickedDay
         sharedQuery=query
@@ -532,12 +540,17 @@ component App:
           column width="100%" max-width=480 box-sizing="border-box" padding=24 margin-left="auto" margin-right="auto" gap=12:
             if storageError != "":
               text storageError role="alert" testId="storage-error"
+              button press=retryJournal class=Pill testId="retry-journal":
+                text "Try again"
             elif choices != "":
               row align-items="center" gap=6 padding-top=28:
                 image "symbol:icon.flame" color="ember" font-size=22 aria-hidden=true
                 text "Ember" font-weight=750 font-size=18
               text "Choose a journal" role="heading" aria-level=1 font-weight=800 font-size=28 letter-spacing="-0.7px"
-              text "Earlier versions saved different journals in this browser. Pick one to continue. Your originals will stay here." color="ink-2" line-height=1.4 padding-bottom=8
+              if damagedCopy:
+                text "Some saved copies couldn’t be read. Choose a readable journal to continue. All originals will stay in this browser." role="alert" color="ink-2" line-height=1.4 padding-bottom=8
+              else:
+                text "Earlier versions saved different journals in this browser. Pick one to continue. Your originals will stay here." color="ink-2" line-height=1.4 padding-bottom=8
               for label in choices.split("\n") key=label:
                 button press=chooseJournal(label) appearance="none" display="flex" align-items="center" gap=12 padding=18 border-radius=20 border="1px solid line" background-color="card":
                   column flex=1 min-width=0 gap=5:
