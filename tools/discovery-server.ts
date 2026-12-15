@@ -52,7 +52,7 @@ const expoModule=():Promise<ExpoModule>=>process.env.EXACT_DESIGN_TEST==='1'?imp
 /** The chat can start an agent and write source, so only the studio's own page may ask: other local pages, such as an
  *  app's preview, also have loopback origins. Programs send no Origin. Test launchers use private ports and a fixture. */
 const fromStudio=(origin:string|null,studioPort:number)=>!origin||process.env.EXACT_DESIGN_TEST==='1'||[`http://127.0.0.1:${studioPort}`,`http://localhost:${studioPort}`].includes(origin);
-export function startDiscoveryServer(port=5175,studioPort=5173) {
+export function startDiscoveryServer(port=5175,studioPort=5173,agents?:import('./agent-chat').AgentService) {
   return Bun.serve({hostname:'127.0.0.1',port,maxRequestBodySize:524288,idleTimeout:255,
     async fetch(req) {
       const url=new URL(req.url), origin=req.headers.get('origin');
@@ -78,7 +78,7 @@ export function startDiscoveryServer(port=5175,studioPort=5173) {
         if(!fromStudio(origin,studioPort))return new Response('Forbidden',{status:403});
         if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
         if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))return new Response(null,{status:405,headers});
-        const service=await (await import('./agent-chat')).agentService(),body=await req.json().catch(()=>null);
+        const service=agents??await (await import('./agent-chat')).agentService(),body=await req.json().catch(()=>null);
         const response=url.pathname==='/agent'?service.stream(body,req):Response.json(await service.action(body));
         for(const [key,value]of Object.entries(headers))response.headers.set(key,value);
         return response;

@@ -21,8 +21,13 @@ if (
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 const testing = process.argv.includes('--test');
+const chatCheck = process.argv.includes('--chat-check');
+const provider = process.argv[3];
+if (chatCheck && (process.argv[2] !== '--chat-check' || process.argv.length !== 4 ||
+    !['fixture', 'codex', 'claude'].includes(provider) || process.env.EXACT_DESIGN_TEST === '1'))
+  throw Error('Use bun run test:exact3:chat <fixture|codex|claude> without EXACT_DESIGN_TEST.');
 if (testing) process.env.EXACT_DESIGN_TEST = '1';
-const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
+const port = Number(process.env.DESIGN_PORT ?? (chatCheck ? 5473 : testing ? 5373 : 5273));
 const helper = port + 2;
 const mode = previewMode(process.argv.slice(2));
 const discover = mode === 'discover';
@@ -46,7 +51,7 @@ const registry = discover ? previewRegistry(projects, port) : null;
 const buildOnly = process.argv.includes('--build');
 // Browser tests use the real Apply path and file watcher. Only the private
 // copy is ever registered with the test helper, including on rebuilds.
-const testEmber = testing ? await realpath(await mkdtemp(resolve(tmpdir(), 'design-test-ember-'))) : undefined;
+const testEmber = testing || chatCheck ? await realpath(await mkdtemp(resolve(tmpdir(), 'design-test-ember-'))) : undefined;
 if (testEmber) {
   process.on('exit', () => rmSync(testEmber, { recursive: true, force: true }));
   await cp(resolve(import.meta.dir, 'ember'), testEmber, {
@@ -299,7 +304,10 @@ if (!buildOnly) {
     if (discover) console.log('For direct web URLs, restart with --module-previews.');
   }
   if (!studio || !ember) throw Error('Missing development site');
-  const service = startDiscoveryServer(helper, port);
+  const agents = chatCheck && testEmber
+    ? await (await import('./tests/chat-service')).chatService(provider, project, testEmber)
+    : undefined;
+  const service = startDiscoveryServer(helper, port, agents);
   const servers = [service];
   for (const [index, initial] of [studio, ember].entries()) {
     const name = index ? 'ember' : 'studio';
@@ -307,7 +315,7 @@ if (!buildOnly) {
       queue = Promise.resolve(),
       timer;
     servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: req => current(req) }));
-    if (testing && name === 'studio') continue;
+    if (testEmber && name === 'studio') continue;
     watch(testEmber ?? resolve(import.meta.dir, name), (_, file) => {
       if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
       clearTimeout(timer);
@@ -320,6 +328,18 @@ if (!buildOnly) {
           .catch(console.error);
       }, 150);
     });
+  }
+  if (agents && testEmber) {
+    try {
+      const child = Bun.spawn(['node', resolve(import.meta.dir, 'tests/provider-chat.mjs'),
+        'http://127.0.0.1:' + port, project, testEmber, provider],
+        { env: { ...process.env, EXACT_ROOT: sdk }, stdout: 'inherit', stderr: 'inherit' });
+      process.exitCode = await child.exited;
+    } finally {
+      agents.stop();
+      for (const server of servers) server.stop(true);
+    }
+    process.exit(process.exitCode);
   }
   if (fixture) {
     const charts = await (await import('./edit-test')).checkEditing(builds.get('http://127.0.0.1:' + (port + 1))!);
