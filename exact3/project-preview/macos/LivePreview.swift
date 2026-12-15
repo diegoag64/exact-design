@@ -6,6 +6,7 @@ import WebKit
 @MainActor final class LivePreview: NSView, WKNavigationDelegate {
   private var source: String?
   private var port: Int?
+  private var hasDocument = false
   private(set) var browser: WKWebView?
   var shown: (() -> Void)?
 
@@ -43,6 +44,7 @@ import WebKit
     browser?.navigationDelegate = nil
     browser?.stopLoading()
     browser = nil
+    hasDocument = false
     port = nil
     source = nil
     subviews = []
@@ -68,9 +70,23 @@ import WebKit
 
   func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse,
                decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
-    let allowed = web === browser && response.isForMainFrame && response.canShowMIMEType &&
-      port != nil && Self.bridge(response.response.url) == port
-    decisionHandler(allowed ? .allow : .cancel)
+    guard web === browser, response.isForMainFrame, port != nil,
+          Self.bridge(response.response.url) == port else {
+      decisionHandler(.cancel)
+      return
+    }
+    // A bridge error is a displayable document, but cannot signal readiness.
+    guard let http = response.response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          response.canShowMIMEType else {
+      decisionHandler(.cancel)
+      if !hasDocument { failure("Preview unavailable") }
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
+    if web === browser { hasDocument = true }
   }
 
   func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
@@ -93,7 +109,13 @@ import WebKit
   }
 
   func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-    if web === browser && (error as NSError).code != NSURLErrorCancelled { failure("Preview unavailable") }
+    guard web === browser else { return }
+    let cause = error as NSError
+    if cause.domain == NSURLErrorDomain && cause.code == NSURLErrorCancelled { return }
+    // WebKit reports interrupted provisional loads after a policy cancellation.
+    // Keep the committed page, but still report a blocked first load.
+    if hasDocument && cause.domain == "WebKitErrorDomain" && cause.code == 102 { return }
+    failure("Preview unavailable")
   }
 
   func webView(_ web: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

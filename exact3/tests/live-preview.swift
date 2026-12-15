@@ -28,16 +28,29 @@ preview.display(source, title: "Zoomed", zoom: 0.5)
 precondition(preview.browser === first && first.pageZoom == 0.5)
 first.evaluateJavaScript("document.querySelector('button').click()")
 waitFor("scripted button") { first.title == "Clicked" }
-first.evaluateJavaScript("location.href = '\(other)/escape'")
-RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-precondition(first.url?.absoluteString == source && ready == 1)
-first.evaluateJavaScript("location.href = '/redirect'")
-RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-precondition(first.url?.absoluteString == source && ready == 1)
+for destination in [other + "/escape", "/redirect", "/file.bin"] {
+  first.evaluateJavaScript("location.href = '\(destination)'")
+  RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+  precondition(preview.browser === first && first.superview === preview, destination)
+  precondition(first.url?.absoluteString == source && first.title == "Clicked" && ready == 1)
+}
+precondition(!first.configuration.websiteDataStore.isPersistent)
+preview.close()
+preview.display(source, title: "Remounted", zoom: 1)
+waitFor("same-origin remount") { ready == 2 }
+let remounted = preview.browser!
+precondition(remounted !== first && remounted.title == "Settled")
+precondition(!remounted.configuration.websiteDataStore.isPersistent)
 preview.display(other + "/?__ed_frame=second", title: "Second", zoom: 1)
-waitFor("second bridge") { ready == 2 }
-precondition(preview.browser !== first && first.navigationDelegate == nil)
+waitFor("second bridge") { ready == 3 }
+precondition(preview.browser !== remounted && remounted.navigationDelegate == nil)
 precondition(preview.browser!.title == "Isolated")
 preview.close()
 precondition(preview.browser == nil && preview.subviews.isEmpty)
-print("PASS live WebKit readiness, input, zoom, navigation policy and remount")
+for path in ["/?__ed_state=missing", "/unavailable"] {
+  preview.display(origin + path, title: "Error", zoom: 1)
+  waitFor("HTTP error " + path) { preview.browser == nil || ready != 3 }
+  precondition(ready == 3 && (preview.subviews.first as? NSTextField)?.stringValue == "Preview unavailable")
+}
+preview.close()
+print("PASS live WebKit readiness, input, zoom, blocked navigation, same-origin remount and HTTP failures")

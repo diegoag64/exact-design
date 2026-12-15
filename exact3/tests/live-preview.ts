@@ -5,6 +5,7 @@ import { ElementBridge } from '../../tools/element-bridge';
 export async function testLivePreview(dir: string) {
   let escaped = false;
   let redirected = false;
+  let downloaded = false;
   const second = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
     if (new URL(req.url).pathname === '/escape') escaped = true;
     return new Response(`<html><head></head><body><script>
@@ -13,16 +14,23 @@ export async function testLivePreview(dir: string) {
   } });
   const other = new ElementBridge(second.url.origin);
   const project = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
-    if (new URL(req.url).pathname === '/redirect') {
+    const path = new URL(req.url).pathname;
+    if (path === '/unavailable') return new Response('App unavailable', { status: 502 });
+    if (path === '/file.bin') {
+      downloaded = true;
+      return new Response('data', { headers: { 'content-type': 'application/octet-stream' } });
+    }
+    if (path === '/redirect') {
       redirected = true;
       return Response.redirect(other.origin + '/escape');
     }
     return new Response(`<html><head><style data-exact-design-hold></style></head>
       <body><button onclick="document.title='Clicked'">Click</button><script>
+        const previousProject = localStorage.getItem('project');
         localStorage.setItem('project', 'first');
         addEventListener('load', () => setTimeout(() => {
-          document.title = 'Settled';
-          document.querySelector('[data-exact-design-hold]').remove();
+          document.title = previousProject ? 'Leaked' : 'Settled';
+          setTimeout(() => document.querySelector("[data-exact-design-hold]").remove(), 100);
         }, 500));
       </script></body></html>`, { headers: { 'content-type': 'text/html' } });
   } });
@@ -36,7 +44,7 @@ export async function testLivePreview(dir: string) {
     ].join('\n'));
     const run = Bun.spawn(['xcrun', 'swift', '-swift-version', '6', file, bridge.origin, other.origin],
       { stdout: 'inherit', stderr: 'inherit' });
-    if (await run.exited !== 0 || escaped || !redirected) throw Error('Live navigation check failed');
+    if (await run.exited !== 0 || escaped || !redirected || !downloaded) throw Error('Live navigation check failed');
     if (!bridge.frames.has('native-test')) throw Error('No inspector frame reported to the bridge');
     console.log('PASS inspector registration on the project bridge');
   } finally {
