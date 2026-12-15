@@ -138,7 +138,9 @@ Keep canvas frame coordinates on `left` and `top` so the scale origin stays inde
 
 ## Icons
 
-[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates both [Studio](../studio/icons.contract) and [Exact3 Studio](../exact3/studio/icons.contract) from those SVGs. Exact3’s `Icon` takes only `name` and `size`. Choose `chevron-right` or `chevron-down` directly for collapsing rows. The generator combines each icon into one path so tree rows do not create a branch for every icon in the set.
+[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates both [Studio](../studio/icons.contract) and [Exact3 Studio](../exact3/studio/icons.contract) from those SVGs. Exact3’s `Icon` takes only `name` and `size`. Choose `chevron-right` or `chevron-down` directly for collapsing rows. On the web, the generator combines each icon into one path and looks it up by name.
+
+The pinned Mac builder requires literal SVG geometry. [Mac staging](../exact3/mac-icons.ts) uses the [same Lucide paths](../tools/lucide.mjs) and selects the whole SVG by name. An unknown name reserves the requested space without drawing a glyph. Run `bun run build:exact3:macos` after changing the catalog to verify vector packaging.
 
 Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use 14px. Controls center the box with flex layout. Inline paths use `currentColor`, including selected and disabled states. Do not render monochrome UI icons through an external SVG image: the image document cannot inherit the enclosing button's color.
 

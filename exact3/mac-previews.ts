@@ -1,3 +1,4 @@
+import { macIcons } from './mac-icons';
 import { macKeyframes } from './mac-keyframes';
 import { macControlStyles } from './mac-controls';
 import { stageMacReplies } from './mac-replies';
@@ -25,6 +26,7 @@ export async function installMacPreviews(app: string, projects: Map<string, stri
 
 export async function stageMacStudio(source: string, app: string, projects: Map<string, string>) {
   await cp(source, app, { recursive: true });
+  await writeFile(resolve(app, 'icons.contract'), await macIcons());
   await installMacPreviews(app, projects);
   await stageMacMarks(app);
   await stageMacReplies(app);
