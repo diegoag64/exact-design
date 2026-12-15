@@ -102,6 +102,10 @@ component App:
       { file: 'app.contract', before: root('Heading'), after: part('App') },
       { file: 'part.contract', before: part('Heading'), after: null },
     ];
+    // The entry no longer imports part, but the launcher still parses it.
+    await assert.rejects(writeChanges(dir, [remove[0], { ...remove[1], after: 'invalid syntax\n' }]),
+      /part\.contract/);
+    await verify('after');
     await assert.rejects(writeChanges(dir, remove.slice(1)));
     await verify('after');
     await writeChanges(dir, remove);
@@ -174,10 +178,26 @@ export async function checkEditing(build: Build) {
       /literal sandbox policy/,
     );
     assert.equal(await read(), before);
+    // Web admission accepts this call. The generated TypeScript signature
+    // requires a third argument, so the write must fail before publication.
+    const missing = before.replace('loadDay(journal, localDay, pickedDay)', 'loadDay(journal, localDay)');
+    assert.notEqual(missing, before);
+    await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: missing }]), /TS2322/);
+    assert.equal(await read(), before);
     const module = resolve(dir, 'app.ts');
     const original = await readFile(module, 'utf8');
     await writeFile(module, original.replace('export function proposeEdit', 'function proposeEdit'));
     await assert.rejects(checkLayout(dir, 'app.contract', before), /proposeEdit/);
+    // A runtime .ts helper can depend on both .mts and .d.ts through type
+    // imports. A Forma edit must bring them into the staged project too.
+    await writeFile(resolve(dir, 'ambient.d.ts'), 'export type Search = string;\n');
+    await writeFile(resolve(dir, 'types.mts'), 'export type { Search } from "./ambient.js";\n');
+    await writeFile(resolve(dir, 'normalize.ts'), 'import type { Search } from "./types.mjs";\n' +
+      'export function queryText(query: Search) { return query.trim().toLowerCase() }\n');
+    const search = original.replace('query.trim().toLowerCase()', 'queryText(query)');
+    assert.notEqual(search, original);
+    await writeFile(module, 'import { queryText } from "./normalize";\n' + search);
+    await checkLayout(dir, 'app.forma', await readFile(resolve(dir, 'app.forma'), 'utf8'));
     await writeFile(module, original);
     assert.equal(await read(), before);
     const cards = resolve(dir, 'cards.contract');

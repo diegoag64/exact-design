@@ -95,7 +95,7 @@ export class DesignSession {
   ended=false;
   picked:{frame:string;node:ElementNode}|null=null;
   pendingSelection:{frame:string;path:string;until:number}|null=null;
-  restoring:{frame:string;path:string;file:string;line:number;col:number;sha:string;before:string;plan:string;sent:string;since:number;awaitingPublication?:boolean;allowSamePlan?:boolean}|null=null;
+  restoring:{frame:string;path:string;file:string;line:number;col:number;sha:string;before:string;plan:string;sent:string;since:number;dependencies?:{file:string;before:string|undefined;after:string|undefined}[];awaitingPublication?:boolean;allowSamePlan?:boolean}|null=null;
   builds=new Set<string>();
   inspectedPages=new Map<string,string>();
   deferredSelections:{event:any;until:number;plan:string}[]=[];
@@ -150,7 +150,7 @@ export class DesignSession {
         }
         if(this.pendingSelection&&(!frame||frame.frame!==this.pendingSelection.frame||node?.path!==this.pendingSelection.path))continue;
         if(this.restoring && (!frame || frame.frame!==this.restoring.frame || !node || node.path!==this.restoring.path))continue;
-        if(this.restoring && ((!this.restoring.allowSamePlan&&frame!.plan===this.restoring.plan) || event.readOnly || this.files[this.restoring.file]!==this.restoring.sha))continue;
+        if(this.restoring && ((!this.restoring.allowSamePlan&&frame!.plan===this.restoring.plan) || event.readOnly || this.files[this.restoring.file]!==this.restoring.sha || this.restoring.dependencies?.some(d=>this.files[d.file]!==d.after)))continue;
         if(this.restoring&&(event.source?.file!==this.restoring.file||event.source?.line!==this.restoring.line||event.source?.col!==this.restoring.col)){this.restoring=null;this.selection=null;this.version++;continue;}
         if(!this.pendingSelection&&!this.restoring)this.selectionRevision++;
         if(frame&&node){this.picked={frame:frame.frame,node};this.bridge?.linkedOutline?.(frame.frame);}
@@ -168,11 +168,13 @@ export class DesignSession {
       // the frame its own restore window once the expected build is served.
       const sha=this.files[pending.file],now=Date.now();
       const timeout=pending.awaitingPublication?120000:15000;
-      if(now-pending.since>timeout || (sha!==pending.sha&&sha!==pending.before)){
+      const dependencies=pending.dependencies??[];
+      if(now-pending.since>timeout || (sha!==pending.sha&&sha!==pending.before) ||
+          dependencies.some(d=>this.files[d.file]!==d.before&&this.files[d.file]!==d.after)){
         this.restoring=null;
         return this.view();
       }
-      if(pending.awaitingPublication&&sha===pending.sha){
+      if(pending.awaitingPublication&&sha===pending.sha&&dependencies.every(d=>this.files[d.file]===d.after)){
         pending.awaitingPublication=false;
         pending.since=now;
       }
@@ -412,15 +414,25 @@ export class DesignSession {
   }
   armRestore(files:any){
     const frame=this.picked&&this.bridge?.frames.get(this.picked.frame),previous=this.restoring,source=this.selection?.source??previous;
-    const allowSamePlan=!this.selection&&!!previous&&frame?.plan===previous.plan&&files?.[previous.file]===previous.before;
+    const allowSamePlan=!this.selection&&!!previous&&frame?.plan===previous.plan&&files?.[previous.file]===previous.before&&
+      !previous.dependencies?.some(d=>files[d.file]!==d.before);
     if(frame&&this.picked&&source?.file&&files?.[source.file]){
       const sha=files[source.file],before=this.files[source.file];
+      // The selected node can live in an unchanged caller while the edit
+      // updates an imported style. Wait for every file in that publication.
+      const dependencies=this.local?Object.keys({...this.files,...files})
+        .filter(file=>file!==source.file&&this.files[file]!==files[file])
+        .map(file=>({file,before:this.files[file],after:files[file]})):[];
       this.restoring={frame:frame.frame,path:this.picked.node.path,file:source.file,line:source.line,col:source.col,
-        sha,before,plan:frame.plan,sent:'',since:Date.now(),awaitingPublication:!!this.local&&sha!==before,allowSamePlan};
+        sha,before,plan:frame.plan,sent:'',since:Date.now(),dependencies,awaitingPublication:!!this.local&&(sha!==before||dependencies.length>0),allowSamePlan};
     }
   }
   follow(changes:{file:string;before:string|null;after:string|null}[]){
-    const files={...this.files};for(const c of changes)if(c.after!==null)files[c.file]=digest(c.after);
+    const files={...this.files};
+    for(const c of changes){
+      if(c.after!==null)files[c.file]=digest(c.after);
+      else if(this.local)delete files[c.file];
+    }
     this.armRestore(files);
     const target=this.restoring,change=changes.find(c=>c.file===target?.file);
     if(target&&change?.before&&change.after)target.line=movedLine(change.before,change.after,target.line);

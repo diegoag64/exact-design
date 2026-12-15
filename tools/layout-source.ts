@@ -67,12 +67,7 @@ export async function sourceLiteral(app:string,site:LayoutSite) {
 /** `replacements` maps files to their new text; `null` checks the app without that file. */
 export async function checkLayout(app:string,file:string,source:string,replacements?:Record<string,string|null>) {
   const build=[...exact3Builds.values()].find(b=>b.dir===app);
-  // Only existing Contract files support in-memory replacement. Preserve
-  // the complete staged tree for creations, deletions and theme changes.
-  const buffers={[file]:source,...replacements};
-  if(build && Object.entries(buffers).every(([path,text])=>
-    typeof text==='string' && path.endsWith('.contract') && Object.hasOwn(build.files,path)))
-    return build.validate(app,buffers as Record<string,string>);
+  if(build)return build.validate(app,{[file]:source,...replacements});
   const cache=resolve(app,'.exact');await mkdir(cache,{recursive:true});
   const stage=await mkdtemp(resolve(cache,'layout-check-'));
   try {
@@ -81,8 +76,7 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
       const rel=relative(app,path),parts=rel.split(sep);
       if(parts.some(p=>['.exact','target','dist','.git','node_modules','assets'].includes(p)))return false;
       if(++count>3000)throw new Error('This project is too large for local layout validation.');
-      if(build && parts[0]==='modules' && parts[1]==='web' && /\.(js|css)$/.test(path))return true;
-      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path) || (!!build && path.endsWith('.ts'));
+      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path);
     };
     for(const name of await readdir(app)) {
       const from=resolve(app,name);
@@ -91,9 +85,9 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
     for(const name of ['assets','node_modules']) {try {await symlink(await realpath(resolve(app,name)),resolve(stage,name),'dir');}catch{/* optional */}}
     const staged=resolve(stage,file);await mkdir(dirname(staged),{recursive:true});await Bun.write(staged,source);
     for(const [name,text]of Object.entries(replacements??{})){const path=resolve(stage,name);if(text===null){await rm(path,{force:true});continue;}await mkdir(dirname(path),{recursive:true});await Bun.write(path,text);}
-    const compiler=build?.compiler??resolve(import.meta.dir,'../.exact-sdk/target/debug/contract');
-    const process=Bun.spawn([compiler,'build',resolve(stage,'app.contract'),'--json','--errors-only',...(build?['--target','web']:[])],{env:build?{...Bun.env,EXACT_ROOT:build.sdk}:undefined,cwd:stage,stdout:'pipe',stderr:'pipe'});
-    const timer=setTimeout(()=>process.kill(),build?60000:15000);
+    const compiler=resolve(import.meta.dir,'../.exact-sdk/target/debug/contract');
+    const process=Bun.spawn([compiler,'build',resolve(stage,'app.contract'),'--json','--errors-only'],{cwd:stage,stdout:'pipe',stderr:'pipe'});
+    const timer=setTimeout(()=>process.kill(),15000);
     try {
       const [out,err,code]=await Promise.all([new Response(process.stdout).text(),new Response(process.stderr).text(),process.exited]);
       if(code!==0) {
@@ -101,7 +95,6 @@ export async function checkLayout(app:string,file:string,source:string,replaceme
         throw new Error(message||err.trim().slice(0,300)||'Exact refused this layout change.');
       }
     } finally {clearTimeout(timer);}
-    await build?.validate(stage);
   } finally {await rm(stage,{recursive:true,force:true});}
 }
 export type SourceInverse={file:string;before:string;after:string};

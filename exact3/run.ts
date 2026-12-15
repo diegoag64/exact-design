@@ -5,10 +5,10 @@ import { mkdtemp, realpath, cp, copyFile, rm, writeFile, unlink, mkdir } from 'n
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
-import { resolve, basename, dirname } from 'node:path';
+import { resolve, basename } from 'node:path';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
-import { inputs, watchInputs } from './inputs';
-import { validate } from './validate';
+import { copyInputs, inputs, watchInputs } from './inputs';
+import { metadata, validate } from './validate';
 import { builds, projectMap } from '../tools/exact3-inspection';
 import { rmSync, existsSync } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
@@ -96,15 +96,6 @@ if (process.argv.includes('--check-web')) {
 }
 const snapshots = new Map<string, Site>();
 const publishStudio = process.argv.includes('--publish-studio') || buildOnly;
-function metadata(dir: string, files: string[]) {
-  const result = Bun.spawnSync([bin + '/design-metadata', ...files], {
-    cwd: dir,
-    env: { ...process.env, EXACT_ROOT: sdk },
-    stderr: 'inherit',
-  });
-  if (!result.success) throw Error('Cannot read Contract service parameters and routes.');
-  return JSON.parse(result.stdout.toString());
-}
 async function compile(name: string, dir: string, stage = false) {
   const before = await inputs(dir);
   const sources = Object.keys(before.files).filter(path =>
@@ -226,13 +217,7 @@ async function publish(name: string, dir: string) {
     } else {
       const temp = await mkdtemp(resolve(tmpdir(), 'exact3-compare-'));
       try {
-        const snapshot = await inputs(dir);
-        for (const file of Object.keys(snapshot.files)) {
-          await mkdir(dirname(resolve(temp, file)), { recursive: true });
-          await copyFile(resolve(dir, file), resolve(temp, file));
-        }
-        if ((await inputs(temp)).version !== snapshot.version)
-          throw Error('Source changed while preparing the comparison.');
+        await copyInputs(dir, temp);
         for (const change of changes) {
           if (basename(change.file) !== change.file || !change.file.match(/\.(contract|forma)$/))
             throw Error('Only Contract and Forma comparisons are supported.');

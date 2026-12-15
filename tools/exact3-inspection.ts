@@ -64,7 +64,7 @@ export type Build = {
   files: Record<string, string>;
   ir: unknown;
   compiler: string;
-  validate: (stage: string, buffers?: Record<string, string>) => void | Promise<void>;
+  validate: (dir: string, changes: Record<string, string | null>) => void | Promise<void>;
   sdk: string;
   hold: (changes?: SourceChange[]) => Promise<HeldBuild>;
 };

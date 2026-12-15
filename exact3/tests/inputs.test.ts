@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { inputs } from '../inputs';
+import { copyInputs, inputs } from '../inputs';
 import { projectMap } from '../../tools/exact3-inspection';
 
 test('version tracks additions, replacements and deletions across app dependencies', async () => {
@@ -13,15 +13,21 @@ test('version tracks additions, replacements and deletions across app dependenci
       await mkdir(resolve(root, dir), { recursive: true });
     await symlink(resolve(root, 'art'), resolve(app, 'assets'));
     const first = await inputs(app);
-    for (const path of ['.exact/plan.contract', 'app.test.contract', 'app.plan.map.json'])
+    for (const path of ['.exact/plan.contract', 'app.test.contract', 'app.plan.map.json', 'app.plan.admission.json',
+      'app.bundle.json', 'app.bundle.mjs', 'app.contract.d.ts'])
       await writeFile(resolve(app, path), 'generated');
     expect(await inputs(app)).toEqual(first);
     for (const path of ['app.contract', 'cards.contract', 'app.forma', 'app.json',
-      'data/helpers.ts', 'modules/web/index.js', 'modules/web/ember.css', 'assets/icon.svg']) {
+      'data/helpers.ts', 'data/types.d.ts', 'data/types.d.mts', 'data/types.d.cts', 'data/component.tsx',
+      'data/math.mts', 'data/value.cts', 'data/load.mjs', 'data/help.cjs', 'data/export.js', 'data/a.jsx',
+      'data/table.json', 'modules/web/index.js', 'modules/web/ember.css', 'assets/icon.svg']) {
       const file = resolve(app, path);
       await writeFile(file, 'one');
       const next = await inputs(app);
       expect(next.version).not.toBe(first.version);
+      const stage = resolve(root, 'copy-' + path.replaceAll('/', '-'));
+      await copyInputs(app, stage);
+      expect(await inputs(stage)).toEqual(next);
       await writeFile(file, 'two');
       expect((await inputs(app)).version).not.toBe(next.version);
       await rm(file);
