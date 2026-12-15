@@ -102,6 +102,22 @@ Exact applies `:hover` and `:focus-visible` without asking the runner, so their 
 
 Segments are the exception: the wash would turn a raised white option grey. Their hover draws a `line.hover` edge and full ink, and leaves the fill and `shadow.raised` alone. Menu rows highlight with `surface.selected` on hover and `surface.selected-pressed` while pressed, without the wash; their shortcuts use `ink.secondary`, which keeps 4.5:1 on both fills. The menu moves focus only by keyboard, so a focused row also carries the accent ring. A checked `MenuCheck` row shows its check mark, not a fill. A hidden item's `VisibilityButton` shows `eye-off` and stays visible; it has no selected fill.
 
+### Exact3 control states
+
+In Exact3 Studio, keep press and disabled styles in Contract. Pair each class with its `data-look` value so the [web module](../exact3/studio-preview.js) can apply hover and keyboard focus. Use the same value for both branches of a selected class. Shared components in [ui.contract](../exact3/studio/ui.contract) already provide it.
+
+| Control | `data-look` |
+| --- | --- |
+| Tool and SmallTool, including selected and action variants | `tool` |
+| TreeRow and Chip, including selected variants | `wash` |
+| VisibilityButton and RowAction | `reveal` |
+| RowButton, PrimaryButton, SecondaryButton | `row`, `primary`, `secondary` respectively |
+| Segment and SegmentOn | `segment` |
+| MenuRow and Crumb | `menu` and `crumb` respectively |
+| Nested tree label and onboarding preview button | `label` and `onboard` respectively |
+
+The web focus ring replaces the hover wash. A pressed fill wins over the hover fill. Keep the selected press overrides on `data-press-tone`. Mac tree actions remain visible and buttons use AppKit focus rings.
+
 ## Tooltips
 
 Every icon-only control has a tooltip. Write it as `data-tip`, not `title`: the tooltips hatch shows it in the top layer after a short hover, or right away when moving between controls, and on keyboard focus. Native `title` tooltips are slow and unstyled, so the studio uses `title` only on the preview iframe, as its accessible name.
