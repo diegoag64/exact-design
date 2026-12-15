@@ -1,0 +1,19 @@
+use guide-layer, preview-pane from "local/studio-probe"
+
+// Contract owns the camera. The overlay must never consume a preview click.
+component App:
+  state moved = false
+  state visible = true
+  action move:
+    moved = !moved
+  action toggle:
+    visible = !visible
+  view:
+    column padding=24 gap=16:
+      row gap=12:
+        button "Move guide" press=move
+        button "Toggle preview" press=toggle
+      if visible:
+        column position="relative" width=320 height=240:
+          preview-pane(title="Today", width=320, height=240)
+          guide-layer(guide=96, magnification=(moved ? 2 : 1), panX=8, position="absolute", inset=0, pointer-events="none")

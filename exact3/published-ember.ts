@@ -15,7 +15,7 @@ export async function publishEmber(dir: string, { app }: {
   const site = resolve(temp, 'site');
   try {
     const proc = Bun.spawn([cli, '--static-web', 'build', dir, '--dev', '--out', site], {
-      stdout: 'inherit', stderr: 'inherit',
+      env: process.env, stdout: 'inherit', stderr: 'inherit',
     });
     if (await proc.exited) throw Error('Ember publication failed');
     if ((await inputs(dir)).version !== app.version)

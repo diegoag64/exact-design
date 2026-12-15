@@ -143,13 +143,13 @@ export async function studioData(browser, studio, helper) {
     const checkReply = async (text) => {
       const spans = (root) => root.locator('span').filter({ hasText: text }).last();
       await spans(answer).waitFor();
-      await spans(reference).waitFor();
+      await spans(reference.getByTestId('answer')).waitFor();
       const weight = (span) => span.evaluate((el) => Number(getComputedStyle(el).fontWeight));
       assert.ok(await weight(spans(answer)) >= 600);
       assert.equal(await weight(spans(answer)), await weight(spans(reference)));
     };
     await checkReply('Hello');
-    await mixed.getByText('**literal**', { exact: true }).waitFor();
+    for (const area of [mixed, reference]) await area.getByText('**literal**', { exact: true }).waitFor();
     const code = page.getByTestId('chat-text-stable').getByText('this', { exact: true });
     await code.waitFor();
     const original = await code.elementHandle();
@@ -161,8 +161,10 @@ export async function studioData(browser, studio, helper) {
     await checkPaint(page, false);
     assert.equal(await original.evaluate((el) => el.isConnected && el.style.fontFamily === 'monospace'), true);
     assert.equal(await mixed.getByText('**literal**').count(), 0);
-    await mixed.getByText(entries[2].text, { exact: true }).waitFor();
-    assert.equal(await mixed.locator('a, img').count(), 0);
+    for (const area of [mixed, reference]) {
+      await area.getByText(entries[2].text, { exact: true }).waitFor();
+      assert.equal(await area.locator('a, img').count(), 0);
+    }
     await checkTranscript(page, async (count) => {
       entries = [reply('stream', '**Streaming**\n\n' + 'A long answer.\n\n'.repeat(count) + 'Part ' + count)];
       await press('Refresh replies');
