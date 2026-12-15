@@ -95,7 +95,7 @@ export class DesignSession {
   ended=false;
   picked:{frame:string;node:ElementNode}|null=null;
   pendingSelection:{frame:string;path:string;until:number}|null=null;
-  restoring:{frame:string;path:string;file:string;line:number;col:number;sha:string;before:string;plan:string;sent:string;since:number;allowSamePlan?:boolean}|null=null;
+  restoring:{frame:string;path:string;file:string;line:number;col:number;sha:string;before:string;plan:string;sent:string;since:number;awaitingPublication?:boolean;allowSamePlan?:boolean}|null=null;
   builds=new Set<string>();
   inspectedPages=new Map<string,string>();
   deferredSelections:{event:any;until:number;plan:string}[]=[];
@@ -164,8 +164,19 @@ export class DesignSession {
     }
     if(this.restoring&&this.bridge){
       const pending=this.restoring,frame=this.bridge.frames.get(pending.frame);
-      if(Date.now()-pending.since>15000 || (this.files[pending.file]!==pending.sha&&this.files[pending.file]!==pending.before)){this.restoring=null;}
-      else if(frame?.inspecting&&(pending.allowSamePlan||frame.plan!==pending.plan)&&pending.sent!==(frame.page||frame.build)+':'+frame.plan){
+      // Exact3 still advertises the previous digests while publishing. Give
+      // the frame its own restore window once the expected build is served.
+      const sha=this.files[pending.file],now=Date.now();
+      const timeout=pending.awaitingPublication?120000:15000;
+      if(now-pending.since>timeout || (sha!==pending.sha&&sha!==pending.before)){
+        this.restoring=null;
+        return this.view();
+      }
+      if(pending.awaitingPublication&&sha===pending.sha){
+        pending.awaitingPublication=false;
+        pending.since=now;
+      }
+      if(!pending.awaitingPublication&&frame?.inspecting&&(pending.allowSamePlan||frame.plan!==pending.plan)&&pending.sent!==(frame.page||frame.build)+':'+frame.plan){
         const matches=frame.nodes.filter(n=>n.path===pending.path);
         if(matches.length===1){this.local?.pick(matches[0],frame.plan,frame.build);this.bridge.select(frame.frame,matches[0].id);pending.sent=(frame.page||frame.build)+':'+frame.plan;}
       }
@@ -402,7 +413,11 @@ export class DesignSession {
   armRestore(files:any){
     const frame=this.picked&&this.bridge?.frames.get(this.picked.frame),previous=this.restoring,source=this.selection?.source??previous;
     const allowSamePlan=!this.selection&&!!previous&&frame?.plan===previous.plan&&files?.[previous.file]===previous.before;
-    if(frame&&this.picked&&source?.file&&files?.[source.file])this.restoring={frame:frame.frame,path:this.picked.node.path,file:source.file,line:source.line,col:source.col,sha:files[source.file],before:this.files[source.file],plan:frame.plan,sent:'',since:Date.now(),allowSamePlan};
+    if(frame&&this.picked&&source?.file&&files?.[source.file]){
+      const sha=files[source.file],before=this.files[source.file];
+      this.restoring={frame:frame.frame,path:this.picked.node.path,file:source.file,line:source.line,col:source.col,
+        sha,before,plan:frame.plan,sent:'',since:Date.now(),awaitingPublication:!!this.local&&sha!==before,allowSamePlan};
+    }
   }
   follow(changes:{file:string;before:string|null;after:string|null}[]){
     const files={...this.files};for(const c of changes)if(c.after!==null)files[c.file]=digest(c.after);

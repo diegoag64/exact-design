@@ -1,14 +1,14 @@
 import { previewMode, previewRegistry, previewProjects, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
-import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
+import { mkdtemp, realpath, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { builds, digests } from '../tools/exact3-inspection';
-import { readdirSync, existsSync, watch } from 'node:fs';
+import { rmSync, readdirSync, existsSync, watch } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
 const root = resolve(import.meta.dir, '..');
 const bin = resolve(target, 'debug');
@@ -44,6 +44,15 @@ if (fixture && !discover) extras.push('http://127.0.0.1:' + fixture.port);
 const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
 const registry = discover ? previewRegistry(projects, port) : null;
 const buildOnly = process.argv.includes('--build');
+// Browser tests use the real Apply path and file watcher. Only the private
+// copy is ever registered with the test helper, including on rebuilds.
+const testEmber = testing ? await realpath(await mkdtemp(resolve(tmpdir(), 'design-test-ember-'))) : undefined;
+if (testEmber) {
+  process.on('exit', () => rmSync(testEmber, { recursive: true, force: true }));
+  await cp(resolve(import.meta.dir, 'ember'), testEmber, {
+    recursive: true, dereference: true, filter: path => basename(path) !== '.exact',
+  });
+}
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
   const site = buildOnly ? resolve(outputRoot, 'ember') :
@@ -124,7 +133,7 @@ async function compile(name: string, dir: string, stage = false) {
   return { app, map, ir, after };
 }
 async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>): Promise<T> {
-  const dir = resolve(import.meta.dir, name);
+  const dir = name === 'ember' && testEmber ? testEmber : resolve(import.meta.dir, name);
   if (name !== 'studio') return run(dir);
   const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
   try {
@@ -298,8 +307,8 @@ if (!buildOnly) {
       queue = Promise.resolve(),
       timer;
     servers.push(Bun.serve({ hostname: '127.0.0.1', port: port + index, fetch: req => current(req) }));
-    if (testing) continue;
-    watch(resolve(import.meta.dir, name), (_, file) => {
+    if (testing && name === 'studio') continue;
+    watch(testEmber ?? resolve(import.meta.dir, name), (_, file) => {
       if (!file || !(file === 'app.ts' || file.match(/\.(contract|forma|json)$/))) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -326,7 +335,7 @@ if (!buildOnly) {
         resolve(import.meta.dir, 'test.mjs'),
         ...[port, port + 1, helper, fixture.port, manual.port].map((p) => 'http://127.0.0.1:' + p),
       ],
-      { env: { ...process.env, EXACT_ROOT: sdk, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0',
+      { env: { ...process.env, EXACT_ROOT: sdk, TEST_EMBER_DIR: testEmber, SHARED_CHART_BUILD: charts.id, BUILTIN_PREVIEWS: paired ? '1' : '0',
         DISCOVERY_APP: extra?.url.origin ?? '', DECLARED_APP: declared?.url.origin ?? '' }, stdout: 'inherit', stderr: 'inherit' },
     );
     const code = await child.exited;
