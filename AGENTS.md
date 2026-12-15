@@ -17,6 +17,14 @@ Keep drafts separate from source writes. Preserve digest checks and compiler val
 
 Keep workspace and camera state in the existing Contract and model. Browser modules handle browser input and focus without creating a second state model.
 
+## Reviewing Studio changes
+
+- Give independent reviewers the same neutral brief. Prepare clean base and head inputs once when practical. Share read-only inputs and let each reviewer choose what to investigate. Keep probes, writable caches and ports private to each run.
+- Check the SDK pin for each revision. Reuse artifacts and test logs only when the source revision, SDK and build options match. Keep user drafts and running sessions out of comparisons. Exercise Apply only in disposable copies.
+- For the SDK configured by `tools/setup.mjs`, check `git -C .exact-sdk rev-parse HEAD` against the pin. The isolated UI checks reuse that SDK and copy current sources, including untracked files. Run them from a clean revision.
+- On branches with `exact3/sdk.mjs`, use its SDK selection and revision-specific target. Never switch a sibling checkout to satisfy a pin. A clean archive omits `.exact/exact3-target-<revision>`. On macOS, use `cp -cR` to clone a matching target into the same relative location in each fresh scratch export before running `bun run setup:exact3`. Check the revision marker and rebuild after SDK or adapter changes. Never share a writable Cargo target between reviewers.
+- If cloning is unavailable, use an equivalent verified publication or a smaller check where sufficient. Build from source when necessary. Follow the checks below and report any limits on the comparison.
+
 ## Temporary Exact3 review builds
 
 Reuse read-only publications and logs when the commit, SDK pin, toolchain and flags match and the evidence answers the question. For private builds on Macs with `exact-review-cache`, each reviewer runs `run=$(exact-review-cache start exact-design "$label" --owner "$owner" --base "$base" --head "$head")` with the review label, reviewer and pinned commits. Export only the needed revisions into `$run/base` and `$run/head`. Follow [development setup](docs/development.md) separately for each pin. Keep writable targets private and evidence in `$run/evidence`.
