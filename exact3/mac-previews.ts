@@ -1,3 +1,4 @@
+import { macControlStyles } from './mac-controls';
 import { stageMacReplies } from './mac-replies';
 import { stageMacMarks } from './mac-marks';
 import { cp, readFile, writeFile } from 'node:fs/promises';
@@ -27,7 +28,9 @@ export async function stageMacStudio(source: string, app: string, projects: Map<
   await stageMacMarks(app);
   await stageMacReplies(app);
   const file = resolve(app, 'app.contract');
-  const contract = await readFile(file, 'utf8');
+  const ui = resolve(app, 'ui.contract');
+  await writeFile(ui, macControlStyles(await readFile(ui, 'utf8')));
+  const contract = macControlStyles(await readFile(file, 'utf8'));
   // Like --module-previews, adapt only the host elements. Keep the enclosing
   // keyed loops, visibility, frame identity and camera state in Studio.
   const bindings = [

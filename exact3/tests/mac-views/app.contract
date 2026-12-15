@@ -1,3 +1,4 @@
+use Segmented, Segment, SegmentOn from "./ui.contract"
 use project-preview from "local/project-preview"
 use { canvas-input, CanvasWheel } from "local/canvas-input"
 use SnapGuides, SnapTarget from "./mac-guides.contract"
@@ -13,8 +14,8 @@ component App:
   state aligned = true
   action offset:
     aligned = !aligned
-  action toggleGaps:
-    gaps = !gaps
+  action showGaps(value: bool):
+    gaps = value
   derive x = moved ? 192 : 96
   derive y = moved ? 120 : 80
   state visible = true
@@ -42,7 +43,9 @@ component App:
     column padding=24 gap=16:
       row gap=12:
         button "Move guide" testId="move" press=move
-        button "Gaps" testId="gaps" press=toggleGaps
+        row class=Segmented width=128:
+          button "Align" class=(gaps ? Segment : SegmentOn) aria-pressed=(!gaps) disabled=(!visible) testId="align" press=showGaps(false)
+          button "Gaps" class=(gaps ? SegmentOn : Segment) aria-pressed=gaps disabled=(!visible) testId="gaps" press=showGaps(true)
         button "Offset" testId="offset" press=offset
         button "Toggle preview" testId="toggle" press=toggle
       text `Pan ${pan}, ${panY}, zoom ${zoom}`

@@ -1,3 +1,4 @@
+import { macControlStyles } from '../mac-controls';
 import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -126,6 +127,21 @@ test('discovery admits only Studio requests for local projects with readable rou
   }
 });
 
+test('Mac staging preserves press actions, resting fills and disabled styles', () => {
+  const control = [
+    '  button press=choose disabled=busy background-color="surface.selected":',
+    '    :active:',
+    '      background-color="surface.pressed"',
+    '    :disabled:',
+    '      opacity=0.35',
+    '    text "Choose"',
+  ];
+  expect(macControlStyles(control.join('\n'))).toBe([control[0], '', '', ...control.slice(3)].join('\n'));
+  for (const extra of ['      opacity=0.5', '\n      // additional state\n      scale=0.95']) {
+    expect(() => macControlStyles([...control.slice(0, 3), extra].join('\n'))).toThrow('Unexpected Studio :active');
+  }
+});
+
 test('the Mac copy binds all three previews and trusts only the selected bridge ports', async () => {
   const { stageMacStudio } = await import('../mac-previews');
   const dir = await mkdtemp(join(tmpdir(), 'mac-preview-policy-'));
@@ -136,6 +152,14 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     await stageMacStudio(source, app, projects);
     const read = (path: string) => readFile(join(app, path), 'utf8');
     const contract = await read('app.contract');
+    const ui = await read('ui.contract');
+    for (const [file, staged] of [['app.contract', contract], ['ui.contract', ui]]) {
+      const original = await readFile(join(source, file), 'utf8');
+      expect(original).toContain(':active:');
+      expect(staged).not.toContain(':active:');
+      const controls = (text: string) => text.split('\n').filter(line => /\bpress=|:disabled:|aria-pressed=/.test(line));
+      expect(controls(staged)).toEqual(controls(original));
+    }
     expect(contract.match(/project-preview\(/g)).toHaveLength(3);
     expect(contract).toContain('shown=onboardFrameShown');
     expect(contract).toContain('magnification=zoom');
