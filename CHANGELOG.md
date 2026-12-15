@@ -59,7 +59,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
-- Updated Exact3 to `fa6a2bcc0`. Studio checks the complete edit batch and TypeScript signatures in one web check. If the signature tools are missing, Studio blocks the write and explains how to restore them. Rerun `bun run setup:exact3` and restart Studio.
+- Updated Exact3 to `fa6a2bcc0`. Studio runs both the web check and compiler before saving edits, including when a removed resource leaves an extra TypeScript export. If the signature tools are missing, Studio blocks the write and explains how to restore them. Rerun `bun run setup:exact3` and restart Studio.
+
+- At this pin, [type-only imports from a local file](https://github.com/expo/exact/issues/4611) can block web publication and Studio edits with TS2307. Keep the type in the importing file or a module already used at runtime.
 
 - Updated Exact3 to `c1ab411d2`. Exact3 now publishes the full list of declared preview origins directly. Rerun `bun run setup:exact3` and restart the launcher. [Studio previews](docs/development.md#published-studio-previews) now use SDK iframes and discover local Exact apps by default. For direct web URLs, restart with `--module-previews`.
 

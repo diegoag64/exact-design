@@ -184,6 +184,15 @@ export async function checkEditing(build: Build) {
     assert.notEqual(missing, before);
     await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: missing }]), /TS2322/);
     assert.equal(await read(), before);
+    // Removing a resource leaves an undeclared app.ts export. The web
+    // checker accepts this edit, but the launcher's bundle would fail.
+    const removed = before
+      .replace('resource foods = searchFoods(query) as shape Food[] else empty()', 'state foods: Food[] = []')
+      .replace('pending(foods)', 'false');
+    assert.doesNotMatch(removed, /searchFoods\(|pending\(foods\)/);
+    await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: removed }]),
+      /exports undeclared export\(s\): searchFoods/);
+    assert.equal(await read(), before);
     const tools = process.env.EXACT_TS_TOOLS_DIR!;
     try {
       process.env.EXACT_TS_TOOLS_DIR = resolve(dir, 'absent-tools');
@@ -200,6 +209,13 @@ export async function checkEditing(build: Build) {
     // copyInputs tracks these declarations, but the web linker omits
     // type-only dependencies from its signature check. Refuse the same
     // graph as publication, then verify recovery with a self-contained helper.
+    const typed = original.replace('searchFoods(query: string)', 'searchFoods(query: Query)');
+    assert.notEqual(typed, original);
+    await writeFile(resolve(dir, 'types.ts'), 'export type Query = string;\n');
+    await writeFile(module, 'import type { Query } from "./types";\n' + typed);
+    await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: before + '\n' }]),
+      /TS2307.*['"]\.\/types['"]/);
+    assert.equal(await read(), before);
     await writeFile(resolve(dir, 'ambient.d.ts'), 'export type Search = string;\n');
     await writeFile(resolve(dir, 'types.mts'), 'export type { Search } from "./ambient.js";\n');
     await writeFile(resolve(dir, 'normalize.ts'), 'import type { Search } from "./types.mjs";\n' +

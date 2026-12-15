@@ -21,8 +21,8 @@ export function blocksPublication(item: { severity: string, id: string }) {
   return item.severity === 'error' || item.id === 'web.ts-check-skipped';
 }
 
-async function check(dir: string) {
-  const proc = Bun.spawn([cli, 'check', 'web', 'app.contract', '--json'], {
+async function check(dir: string, command: string[]) {
+  const proc = Bun.spawn(command, {
     cwd: dir, env: { ...process.env, EXACT_ROOT: sdk }, stdout: 'pipe', stderr: 'pipe',
   });
   const timer = setTimeout(() => proc.kill(), 60000);
@@ -31,11 +31,12 @@ async function check(dir: string) {
       new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
     ]);
     if (!out.trim()) throw Error(err.trim().slice(0, 500) || 'Exact3 validation did not finish.');
-    const { findings } = JSON.parse(out);
+    const report = JSON.parse(out);
+    const findings = Array.isArray(report) ? report : report.findings;
     const error = findings.find(blocksPublication);
     if (error?.id === 'web.ts-check-skipped')
       throw Error('TypeScript signatures were not checked. Run bun run setup:exact3 and restart Studio.');
-    if (code !== 0 || error) throw Error(error?.message ?? findings[0]?.message ?? 'Web publication refused');
+    if (code !== 0 || error) throw Error(error?.message ?? findings[0]?.message ?? 'Exact3 validation failed');
   } finally {
     clearTimeout(timer);
   }
@@ -50,9 +51,11 @@ export async function validate(dir: string, changes: Record<string, string | nul
       if (source === null) await rm(resolve(stage, file));
       else await writeFile(resolve(stage, file), source);
     }
-    // Check the whole staged tree once, including creates, removals and
-    // Forma edits. The launcher also parses files outside the import graph.
-    await check(stage);
+    // Web checks required exports. The launcher’s compiler also rejects
+    // extra exports, for example after removing the last use of a resource.
+    await check(stage, [cli, 'check', 'web', 'app.contract', '--json']);
+    await check(stage, [bin + '/contract', 'build', 'app.contract', '--target', 'web', '--json', '--errors-only']);
+    // The launcher also parses files outside the import graph.
     metadata(stage, Object.keys((await inputs(stage)).files)
       .filter(file => !file.includes('/') && file.endsWith('.contract')));
     if ((await inputs(dir)).version !== before.version)
