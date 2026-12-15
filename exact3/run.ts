@@ -24,18 +24,24 @@ if (
 // runtime overrides, including the signature tools for web publication.
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
-if (process.argv.includes('--check-macos')) {
+const buildMac = process.argv[2] === '--build-macos';
+if (buildMac || process.argv[2] === '--check-macos') {
   const { stageMacData } = await import('./mac-data');
   const { stageMacStudio } = await import('./mac-previews');
   const dir = await mkdtemp(resolve(tmpdir(), 'studio-mac-check-'));
   const cwd = resolve(dir, 'studio');
   try {
     await stageMacStudio(resolve(import.meta.dir, 'studio'), cwd, previewProjects(['http://127.0.0.1:5274'], 5273));
-    // Check-only builds never connect to a running workspace.
+    // Verification builds never connect to a running workspace.
     await stageMacData(cwd, { origin: 'http://127.0.0.1:1', token: randomUUID() });
-    const result = Bun.spawnSync([cli, 'check', 'macos', 'app.contract', ...process.argv.slice(3)], {
-      cwd, env: process.env, stdout: 'inherit', stderr: 'inherit',
+    const args = buildMac
+      ? ['build', 'macos', '--out', await mkdtemp(resolve(tmpdir(), 'studio-mac-build-'))]
+      : ['check', 'macos', 'app.contract', ...process.argv.slice(3)];
+    const result = Bun.spawnSync([cli, ...args], {
+      cwd, env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_DEV_DEBUG: '0' },
+      stdout: 'inherit', stderr: 'inherit',
     });
+    if (result.error) throw result.error;
     process.exitCode = result.exitCode;
   } finally {
     await rm(dir, { recursive: true });

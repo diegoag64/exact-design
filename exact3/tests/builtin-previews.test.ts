@@ -1,3 +1,4 @@
+import { macIcons } from '../mac-icons';
 import { macKeyframes } from '../mac-keyframes';
 import { macControlStyles } from '../mac-controls';
 import { expect, test } from 'bun:test';
@@ -152,6 +153,18 @@ test('Mac motion keeps existing fades and rejects changes to transform-only trac
     .toThrow('Unexpected Studio keyframes');
 });
 
+test('Mac icons select literal Lucide paths with the same names and geometry as web', async () => {
+  const icons = await macIcons();
+  const webIcons = await readFile(join(import.meta.dir, '../studio/icons.contract'), 'utf8');
+  const glyphs = [...webIcons.matchAll(/name == "([^"]+)" \? "([^"]+)"/g)];
+  expect(glyphs.length).toBeGreaterThan(0);
+  const branches = [...icons.matchAll(/(?:if|elif) glyph == "([^"]+)":\n        svg [^\n]+\n          path d="([^"]+)"/g)];
+  expect(branches.map(([, name, d]) => [name, d])).toEqual(glyphs.map(([, name, d]) => [name, d]));
+  expect(icons.match(/stroke="currentColor"/g)).toHaveLength(glyphs.length);
+  expect(icons.match(/path d=/g)).toHaveLength(glyphs.length);
+  expect(icons).toContain('column width=size height=size flex-shrink=0 aria-hidden=true pointer-events="none"');
+});
+
 test('the Mac copy binds all three previews and trusts only the selected bridge ports', async () => {
   const { stageMacStudio } = await import('../mac-previews');
   const dir = await mkdtemp(join(tmpdir(), 'mac-preview-policy-'));
@@ -163,6 +176,7 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     const read = (path: string) => readFile(join(app, path), 'utf8');
     const contract = await read('app.contract');
     const ui = await read('ui.contract');
+    expect(await read('icons.contract')).toBe(await macIcons());
     for (const [file, staged] of [['app.contract', contract], ['ui.contract', ui]]) {
       const original = await readFile(join(source, file), 'utf8');
       expect(original).toContain(':active:');

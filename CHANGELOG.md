@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- `bun run build:exact3:macos` builds a signed Studio shell with Lucide icons. It uses an inert data endpoint for local verification.
+
 - The Exact3 Mac data probe now shows bold, italic, inline code and strikethrough in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.
 
 - The Exact3 Mac view probe now shows Studio’s alignment lines and gap measurements. Toggle **Gaps** and **Move guide** to check both sides of a frame.
@@ -114,7 +116,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Full Exact3 Studio now passes `bun run check:exact3:macos` after a fix to the spacing labels’ borders. Building the Mac app still stops at dynamic SVG icons.
+- Full Exact3 Studio now passes `bun run check:exact3:macos` after a fix to the spacing labels’ borders.
 
 - In Exact3 Ember, tabbing to Search foods now highlights the entire field, including its icon, in the app and in Studio Preview.
 
