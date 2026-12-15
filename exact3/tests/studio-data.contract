@@ -11,7 +11,6 @@ source transcript() -> Transcript:
   method "GET"
 
 component App:
-  resource replies = transcript() as shape Transcript else empty()
   action reloadReplies:
     refresh replies
   action copyCode:
@@ -21,6 +20,7 @@ component App:
     preventDefault()
     pans = pans + 1
   state ready = false
+  resource replies = transcript() when ready as shape Transcript else empty()
   state watching = false
   action started:
     ready = true
@@ -120,7 +120,12 @@ component App:
                   text e.text
       column testId="reference":
         for e in replies.entries key=e.id:
-          text e.text markup="markdown"
+          column gap=4:
+            text e.kind
+            if e.kind == "text":
+              text e.text markup="markdown" testId=e.id
+            else:
+              text e.text
       text `scene ${sceneData.groups.length} ${linked.key}`
       text `sources ${native.state} ${expo.state} ${chat.state} ${routes.routes.length} ${signal.revision}`
       text serviceResult

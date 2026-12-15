@@ -8,7 +8,7 @@ import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { copyInputs, inputs, watchInputs } from './inputs';
-import { metadata, validate } from './validate';
+import { blocksPublication, metadata, validate } from './validate';
 import { builds, projectMap } from '../tools/exact3-inspection';
 import { rmSync, existsSync } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
@@ -20,6 +20,8 @@ if (
   !['design-metadata', 'contract', 'exact'].every((name) => existsSync(resolve(bin, name)))
 )
   throw Error('Run bun run setup:exact3 before starting Exact3.');
+// Pass process.env explicitly to Bun subprocesses so they receive these
+// runtime overrides, including the signature tools for web publication.
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 const testing = process.argv.includes('--test');
@@ -66,7 +68,7 @@ if (buildOnly || process.argv.includes('--publish-ember')) {
     resolve(process.env.EMBER_SITE || '.exact/exact3-published/ember-' + randomUUID());
   const result = Bun.spawnSync(
     [cli, '--static-web', 'build', resolve(import.meta.dir, 'ember'), '--out', site],
-    { stdout: 'inherit', stderr: 'inherit' },
+    { env: process.env, stdout: 'inherit', stderr: 'inherit' },
   );
   if (result.success) console.log('Published Ember at ' + site);
   if (!buildOnly || !result.success) process.exit(result.exitCode);
@@ -76,13 +78,13 @@ if (process.argv.includes('--check-web')) {
   let failed = false;
   for (const name of ['studio', 'ember']) {
     const check = await withSource(name, cwd =>
-      Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], { cwd, stderr: 'inherit' }));
-    failed ||= !check.success;
-    console.log(`${name} web publication: ${check.success ? 'ok' : 'failed'}`);
-    const report = JSON.parse(check.stdout.toString());
+      Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], { cwd, env: process.env, stderr: 'inherit' }));
+    const problems = JSON.parse(check.stdout.toString()).findings.filter(blocksPublication);
+    const ok = check.success && !problems.length;
+    failed ||= !ok;
+    console.log(`${name} web publication: ${ok ? 'ok' : 'failed'}`);
     const groups = new Map<string, Set<string>>();
-    for (const { severity, range, id, message } of report.findings) {
-      if (severity !== 'error') continue;
+    for (const { range, id, message } of problems) {
       const key = `[${id}] ${message}`;
       if (!groups.has(key)) groups.set(key, new Set());
       if (range) groups.get(key)!.add(`${range.file}:${range.line}:${range.column}`);
@@ -173,7 +175,7 @@ async function publish(name: string, dir: string) {
     try {
       const source = testing && temp ? await (await import('./tests/studio-probes.mjs')).probeStudio(dir, temp) : dir;
       const proc = Bun.spawn([cli, '--static-web', 'build', source, '--out', site], {
-        stdout: 'inherit', stderr: 'inherit',
+        env: process.env, stdout: 'inherit', stderr: 'inherit',
       });
       if (await proc.exited) throw Error('Studio publication failed');
       // The local data service and Markdown reader live at the worker's root.

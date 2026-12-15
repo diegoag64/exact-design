@@ -24,21 +24,26 @@
     const channel = new BroadcastChannel('ember-controls:' + plan);
     const id = crypto.randomUUID();
     let current, joined = false, receiving = false;
-    channel.onmessage = ({ data }) => {
+    channel.onmessage = async ({ data }) => {
       if (data.request) {
         channel.postMessage({ to: data.request, values: current });
         return;
       }
       if (data.to && (data.to !== id || joined)) return;
       joined = true;
-      // Exact3 dispatches each module event in a microtask. Keep updating
-      // our baseline, but never broadcast a partially applied peer edit.
+      // A module event queued against an old props revision is discarded.
+      // Let each dispatch microtask commit before sending the next field.
+      // Suppress echoes until the whole packet has reached the view.
       receiving = true;
-      for (const [name, value] of Object.entries(data.values)) {
-        if (!Object.hasOwn(current, name) || current[name] === value) continue;
-        send('message', name + ':' + value);
+      try {
+        for (const [name, value] of Object.entries(data.values)) {
+          if (!Object.hasOwn(current, name) || current[name] === value) continue;
+          send('message', name + ':' + value);
+          await Promise.resolve();
+        }
+      } finally {
+        receiving = false;
       }
-      queueMicrotask(() => { receiving = false; });
     };
     channel.postMessage({ request: id });
     return {

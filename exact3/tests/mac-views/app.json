@@ -1,0 +1,6 @@
+{
+  "name": "Studio View Probe",
+  "app": { "id": "dev.exactdesign.viewprobe", "name": "Studio View Probe" },
+  "host": { "macos": { "minimumOS": "14.0" } },
+  "packages": ["local/studio-probe"]
+}
