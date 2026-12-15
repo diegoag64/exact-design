@@ -1,6 +1,52 @@
 import assert from 'node:assert/strict';
 import { mountPublication } from './publication.mjs';
 
+export async function studioShortcuts(browser, studio) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  const id = name => page.getByTestId(name);
+  const pressed = name => id(name).and(page.locator('[aria-pressed="true"]')).waitFor();
+  const title = value => page.waitForFunction(expected =>
+    document.querySelector('[data-testid="text-content"]')?.value === expected, value);
+  try {
+    await page.goto(studio);
+    await id('layer-title').click();
+    await id('text-content').waitFor();
+    await page.keyboard.press('h');
+    await pressed('hand-tool');
+    await page.keyboard.press('v');
+    await pressed('select-tool');
+    await page.keyboard.press('Shift+p');
+    await pressed('toggle-plan');
+    await page.keyboard.press('Shift+p');
+    await id('toggle-plan').and(page.locator('[aria-pressed="false"]')).waitFor();
+
+    const field = id('text-content');
+    const original = await field.inputValue();
+    await field.fill('A new ');
+    await field.press('h');
+    assert.equal(await field.inputValue(), 'A new h');
+    assert.equal(await id('hand-tool').getAttribute('aria-pressed'), 'false');
+    await field.fill('A new heading');
+    await field.press('Tab');
+    await id('undo').filter({ visible: true }).and(page.locator(':enabled')).waitFor();
+    await id('select-tool').focus();
+    for (const modifier of ['Control', 'Meta']) {
+      await page.keyboard.press(modifier + '+z');
+      await title(original);
+      await page.keyboard.press(modifier + '+Shift+z');
+      await title('A new heading');
+    }
+    await page.keyboard.press('Control+s');
+    await id('save-status').filter({ hasText: /^Saved$/ }).waitFor();
+    await page.reload();
+    await id('layer-title').click();
+    await title('A new heading');
+  } finally {
+    await page.context().close();
+  }
+}
+
 export async function emberInput(browser, origin, site) {
   const page = await browser.newPage({
     hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 },

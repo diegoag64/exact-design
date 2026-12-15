@@ -11,7 +11,7 @@ import { checkGraphics, mountPublication, publishedOrigin } from './tests/public
 import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
-import { setupFocus, setupPreview, emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
+import { setupFocus, setupPreview, emberInput, studioPreviewFocus, studioShortcuts, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
 
 const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -729,8 +729,13 @@ async function publication() {
   return site;
 }
 try {
-  if (matches('web input') || matches('startup input') || matches('preview focus')) {
+  if (matches('web input') || matches('startup input') || matches('preview focus') || matches('studio shortcuts')) {
     async function checkInput(engine) {
+      if (matches('studio shortcuts')) {
+        await studioShortcuts(engine, studio);
+        console.log('PASS', engine.browserType().name(), 'Studio tool shortcuts, workspace undo, redo and save');
+        passed++;
+      }
       if (matches('startup input')) {
         await startup(engine, studio, ember);
         await journalStartup(engine, ember);

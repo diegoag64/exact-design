@@ -36,6 +36,8 @@ The preview associates each rendered element with its compiler site. Keyed ances
 
 Run `CASE='interactions|studio data publication' bun run test:exact3` to check sheet isolation, browser history, the reset dialog, menu positioning and recovery after a forced reload.
 
+Studio enables the SDK’s `web_shortcuts` policy in [app.json](../exact3/studio/app.json). Keep shortcuts on the Contract buttons so disabled controls, modal dialogs and text fields retain their normal behavior. Run `EXACT3_WEBKIT=1 CASE='^studio shortcuts$|^studio chat rendering$' bun run test:exact3` to check tools, workspace undo and redo, and saving across reload in Chromium and WebKit. The connected chat check runs in Chromium.
+
 Studio's `Menu` style hides popovers in the prerender. The [editor stylesheet](../exact3/studio-preview.js) restores flex layout for open popovers. An unconditional flex layout overrides the browser's default hiding rule and puts closed menu items in the Tab sequence. A native host needs its own presentation rule.
 
 Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen.
