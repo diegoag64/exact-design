@@ -25,10 +25,19 @@ if (
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
 if (process.argv.includes('--check-macos')) {
-  const result = Bun.spawnSync([cli, 'check', 'macos', 'app.contract', ...process.argv.slice(3)], {
-    cwd: resolve(import.meta.dir, 'studio'), env: process.env, stdout: 'inherit', stderr: 'inherit',
-  });
-  process.exit(result.exitCode);
+  const { stageMacStudio } = await import('./mac-previews');
+  const dir = await mkdtemp(resolve(tmpdir(), 'studio-mac-check-'));
+  const cwd = resolve(dir, 'studio');
+  try {
+    await stageMacStudio(resolve(import.meta.dir, 'studio'), cwd, previewProjects(['http://127.0.0.1:5274'], 5273));
+    const result = Bun.spawnSync([cli, 'check', 'macos', 'app.contract', ...process.argv.slice(3)], {
+      cwd, env: process.env, stdout: 'inherit', stderr: 'inherit',
+    });
+    process.exitCode = result.exitCode;
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+  process.exit(process.exitCode);
 }
 const testing = process.argv.includes('--test');
 const chatCheck = process.argv.includes('--chat-check');

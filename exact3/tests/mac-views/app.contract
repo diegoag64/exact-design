@@ -1,3 +1,4 @@
+use project-preview from "local/project-preview"
 use { canvas-input, CanvasWheel } from "local/canvas-input"
 use guide-layer, preview-pane from "local/studio-probe"
 
@@ -8,6 +9,13 @@ component App:
   state zoom = 1
   state moved = false
   state visible = true
+  state live = false
+  state status = "Loading"
+  action toggleLive:
+    live = !live
+    status = "Loading"
+  action ready(route: string):
+    status = route
   action wheel(e: CanvasWheel):
     if e.zooming:
       let next = min(3, max(0.01, zoom * (1 - e.deltaY * 0.005)))
@@ -32,3 +40,7 @@ component App:
           canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
           preview-pane(testId="canvas-preview", title="Today", width=320, height=240)
           guide-layer(guide=96, magnification=(moved ? 2 : 1) * zoom, panX=pan, position="absolute", inset=0, pointer-events="none")
+      button "Toggle live Ember" press=toggleLive
+      if live:
+        text status
+        project-preview(previewUrl="http://127.0.0.1:43962/?__ed_frame=probe", frameTitle="Live project", route="Loaded", shown=ready, magnification=1, width=390, height=300)

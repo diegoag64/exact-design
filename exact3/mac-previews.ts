@@ -1,0 +1,43 @@
+import { cp, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+// Compile the launcher's fixed bridge policy into the native module. A frame
+// can choose a route, but cannot grant itself access to a new local service.
+export async function installMacPreviews(app: string, projects: Map<string, string>) {
+  const module = resolve(app, 'modules/project-preview');
+  await cp(resolve(import.meta.dir, 'project-preview'), module, { recursive: true });
+  const ports = [...projects.values()].map(origin => {
+    const url = new URL(origin);
+    if (origin !== 'http://127.0.0.1:' + url.port || !url.port) throw Error('Invalid preview bridge');
+    return Number(url.port);
+  });
+  await writeFile(resolve(module, 'macos/BridgePorts.swift'),
+    `let previewBridgePorts: Set<Int> = [${ports.join(', ')}]\n`);
+  const manifest = resolve(app, 'app.json');
+  const config = JSON.parse(await readFile(manifest, 'utf8'));
+  config.packages.push('local/project-preview');
+  await writeFile(manifest, JSON.stringify(config));
+}
+
+export async function stageMacStudio(source: string, app: string, projects: Map<string, string>) {
+  await cp(source, app, { recursive: true });
+  await installMacPreviews(app, projects);
+  const file = resolve(app, 'app.contract');
+  const contract = await readFile(file, 'utf8');
+  // Like --module-previews, adapt only the host elements. Keep the enclosing
+  // keyed loops, visibility, frame identity and camera state in Studio.
+  const bindings = [
+    'project-preview(previewUrl=frame.previewSource, frameTitle=frame.name, magnification=1, route=frame.route, shown=onboardFrameShown, position="absolute", inset=0, z-index=(frame.route == onboardShownRoute ? 2 : 1), testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous"))',
+    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", magnification=1, width="100%", height="100%", flex-shrink=0, testId=`${prefix}-app`)',
+    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", magnification=zoom, width="100%", height="100%", flex-shrink=0, testId="canvas-preview")',
+  ];
+  let count = 0;
+  const native = contract.replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,
+    (block, indent) => {
+      const index = block.includes('src=frame.previewSource') ? 0 : block.includes('scale=zoom') ? 2 : 1;
+      if (index !== count++ || (index && !block.includes('src=url'))) throw Error('Unexpected Studio iframe');
+      return indent + bindings[index];
+    });
+  if (count !== bindings.length || /^ +iframe /m.test(native)) throw Error('Cannot adapt Studio iframes');
+  await writeFile(file, 'use project-preview from "local/project-preview"\n' + native);
+}

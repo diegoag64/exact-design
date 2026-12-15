@@ -1,3 +1,6 @@
+import { testLivePreview } from './live-preview';
+import { installMacPreviews } from '../mac-previews';
+import { previewProjects } from '../builtin-previews';
 // Keep native build artifacts separate from the web apps and their watchers.
 import { cp, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +15,7 @@ const dir = await mkdtemp(resolve(tmpdir(), 'studio-mac-views-'));
 const cwd = resolve(dir, 'app');
 await cp(resolve(import.meta.dir, 'mac-views'), cwd, { recursive: true });
 await cp(resolve(import.meta.dir, '../studio/modules/canvas-input'), resolve(cwd, 'modules/canvas-input'), { recursive: true });
+await installMacPreviews(cwd, previewProjects(['http://127.0.0.1:5274'], 5273));
 console.log('Native view probe:', dir);
 const wheel = resolve(dir, 'wheel.swift');
 await Bun.write(wheel, [
@@ -22,6 +26,7 @@ const test = Bun.spawnSync(['xcrun', 'swift', '-swift-version', '6', wheel], {
   stdout: 'inherit', stderr: 'inherit',
 });
 if (!test.success) process.exit(test.exitCode || 1);
+await testLivePreview(dir);
 
 for (const args of [
   ['module', 'inspect', 'macos'],

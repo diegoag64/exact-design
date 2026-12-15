@@ -1479,7 +1479,10 @@ component Studio:
     if live && !onboardShowing.includes(route):
       onboardShowing = onboardShowing.concat([route])
   action onboardFrameMessage(route: string, data: string):
-    if data == "exact-design:preview-shown" && !onboardShowing.includes(route):
+    if data == "exact-design:preview-shown":
+      onboardFrameShown(route)
+  action onboardFrameShown(route: string):
+    if !onboardShowing.includes(route):
       onboardShowing = onboardShowing.concat([route])
   derive onboardPicked = onboardDevices.filter(d => d.chosen)
   // The dialog fits the window; the preview shows the whole device frame, scaled to fit its pane in both directions,
