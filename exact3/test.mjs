@@ -834,7 +834,10 @@ try {
     }
   }
   if (matches('studio chat rendering')) {
-    await studioChat(browser, studio, fixture);
+    // Force a first visit even when earlier tests registered the shared
+    // fixture. Route restoration after discovery must not rewind chat.
+    if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(browser, studio, origin));
+    else await studioChat(browser, studio, fixture);
     console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
     passed++;
   }

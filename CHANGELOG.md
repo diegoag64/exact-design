@@ -86,6 +86,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 - Exact3 Studio focuses the setup heading, keeps the editor visible but inactive behind it, and restores monospaced text for routes, paths and diffs.
 - Studio now explains how to open remote and LAN previews when running with Exact3 discovery.
+- The Exact3 chat drawer keeps the latest reply in view after Studio reloads to connect a new local project.
 
 - Full-screen Preview in Exact3 Studio now keeps keyboard focus out of the editor. Escape from Close Preview dismisses the dialog and returns focus to Preview.
 

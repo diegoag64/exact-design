@@ -239,6 +239,10 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    /* followTranscript owns this scroll position. A Contract overflow
+       binding also registers the transcript for route restoration, which
+       resets newly arrived replies to the top after a discovery reload. */
+    main [data-testid="chat-transcript"] { overflow-y: auto; }
     /* The covered editor stays inert. Show its canvas behind setup even
        when the launch link is still waiting for the screen choices. */
     main:has([data-testid="onboarding"]) [inert] [data-testid="canvas-loading"] { display: none !important; }
