@@ -199,6 +199,14 @@ async function connection() {
     const backdrop = get('canvas-stage');
     await backdrop.waitFor();
     assert.ok(await backdrop.evaluate(el => !!el.closest('[inert]')), 'Onboarding must keep the visible canvas inert');
+    assert.equal(await get('canvas-loading').isVisible(), false, 'Setup must reveal the canvas under the scrim');
+    assert.ok(await get('onboarding').evaluate(panel => {
+      const dialog = panel.closest('[role="dialog"]');
+      return dialog?.contains(document.activeElement) && getComputedStyle(dialog).outlineStyle === 'none';
+    }), 'Focus stays in setup without outlining the window');
+    assert.equal(await get('onboarding-screen-0').locator('[data-onboarding-path]').evaluate(
+      path => getComputedStyle(path).fontFamily,
+    ), 'ui-monospace, monospace');
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
     if (builtin) {
       const guest = await (await sample.elementHandle()).contentFrame();

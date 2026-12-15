@@ -227,6 +227,13 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    /* The SDK focuses the fullscreen dialog, not a control. Keep keyboard
+       focus on it without drawing a ring around the entire window. */
+    main [data-route-modal]:has(> [data-testid="onboarding"]):focus { outline: none; }
+    /* The covered editor stays inert. Show its canvas behind setup even
+       when the launch link is still waiting for the screen choices. */
+    main:has([data-testid="onboarding"]) [inert] [data-testid="canvas-loading"] { display: none !important; }
+    main [data-onboarding-path] { font-family: ui-monospace, monospace !important; }
     /* Contract hides closed menus even before the module starts. Only
        the browser's open popover belongs in the tab sequence. */
     main [popover="auto"]:popover-open { display: flex !important; }

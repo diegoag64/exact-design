@@ -84,7 +84,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Exact3 Studio keeps the editor visible behind the setup panel while blocking input to the canvas.
+- Exact3 Studio keeps the editor visible but inactive behind setup, restores monospaced route labels and removes the focus outline around the window.
 
 - Full-screen Preview in Exact3 Studio now keeps keyboard focus out of the editor. Escape from Close Preview dismisses the dialog and returns focus to Preview.
 

@@ -4866,6 +4866,7 @@ component Studio:
                                       white-space="nowrap"
                                       text-overflow="ellipsis"
                                     text screen.path font="type.mono"
+                                      data-onboarding-path="true"
                                       color="ink.secondary"
                                       width="100%"
                                       text-align="left"
