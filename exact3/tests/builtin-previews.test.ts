@@ -181,9 +181,11 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
       const original = await readFile(join(source, file), 'utf8');
       expect(original).toContain(':active:');
       expect(staged).not.toContain(':active:');
-      const controls = (text: string) => text.split('\n').filter(line => /\bpress=|:disabled:|aria-pressed=/.test(line));
+      const controls = (text: string) => text.split('\n').filter(line => /\bpress=|:disabled:|aria-pressed=/.test(line)).map(line => line.trimStart());
       expect(controls(staged)).toEqual(controls(original));
     }
+    expect(contract).toContain('width="100%" justify-content="center" pointer-events="none" z-index=2:\n                  row class=FloatingBar pointer-events="auto":');
+    expect(contract).toContain('right=16 bottom=(canvasWidth >= 800 ? 16 : 72)');
     expect(contract.match(/project-preview\(/g)).toHaveLength(3);
     expect(contract).toContain('shown=onboardFrameShown');
     expect(contract).toContain('magnification=zoom');
