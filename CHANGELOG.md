@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [remaining native requirements](docs/development.md#studio-data-on-exact3) cover wheel input, control states and live previews.
+
 - Exact3 Studio shows an accent ring around the focused conversation or code diff. Press Page Up to read earlier replies and End to follow new ones. While comparing an earlier answer, only its After button advertises the B shortcut.
 
 - Exact3 Studio can edit Ember’s imported chart and shared styles at their declarations. Apply, chat, Undo and Redo check related Contract edits and TypeScript signatures together. The inspector keeps the caller selected while imported styles rebuild. Live previews reload after web module, CSS and artwork changes and keep the last working build through compiler errors. Run `bun run setup:exact3` to update the SDK.

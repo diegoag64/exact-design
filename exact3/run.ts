@@ -24,6 +24,12 @@ if (
 // runtime overrides, including the signature tools for web publication.
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
+if (process.argv.includes('--check-macos')) {
+  const result = Bun.spawnSync([cli, 'check', 'macos', 'app.contract', ...process.argv.slice(3)], {
+    cwd: resolve(import.meta.dir, 'studio'), env: process.env, stdout: 'inherit', stderr: 'inherit',
+  });
+  process.exit(result.exitCode);
+}
 const testing = process.argv.includes('--test');
 const chatCheck = process.argv.includes('--chat-check');
 const provider = process.argv[3];

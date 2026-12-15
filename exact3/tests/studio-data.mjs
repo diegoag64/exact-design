@@ -111,6 +111,9 @@ export async function studioData(browser, studio, helper) {
       assert.equal(await style('art-text', 'color'), 'rgb(18, 52, 86)');
       assert.equal(await style('art-box', 'borderRadius'), layers[2].radius + 'px');
       assert.equal(await style('art-button', 'borderRadius'), '7px');
+      assert.equal(await style('code', 'resize'), 'vertical');
+      assert.equal(await style('key', 'userSelect'), 'all');
+      assert.equal(await style('parked', 'visibility'), selected ? 'hidden' : 'visible');
       assert.equal(await style('mark', 'translate'), '-50% -50%');
       const chevron = await tab.getByTestId('mark').locator('svg path').getAttribute('d');
       assert.equal(chevron, selected ? 'M0 0 m9 18 6-6-6-6' : 'M0 0 m6 9 6 6 6-6');

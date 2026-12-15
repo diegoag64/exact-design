@@ -104,7 +104,7 @@ component App:
       button press=toggleSelection class=(selected ? ChipSelected : Chip) aria-pressed=selected data-press-tone="chip":
         text "Point"
       button "Copy Contract" press=copyCode testId="copy-code"
-      textarea value=doc.code readonly=true aria-label="Contract source" height=32 testId="code"
+      textarea value=doc.code readonly=true data-resize="vertical" aria-label="Contract source" height=32 testId="code"
       column wheel=pan testId="stage":
         text `pans ${pans}`
         column id="native-drawer" testId="native-drawer":
@@ -136,7 +136,7 @@ component App:
         text "can undo"
       else:
         text "no undo"
-      text doc.projectKey testId="key"
+      text doc.projectKey testId="key" data-select-all="true"
       text `screens ${doc.groups.length}`
       text `history ${history.entries.length}`
       text `drafts ${saved.count}`
@@ -156,5 +156,7 @@ component App:
           ScreenLayer(n=n, room=200, prefix="art", selected=selected, dx=10, dy=0, resizing=true, activate=toggleSelection)
         column position="absolute" left="50%" top="50%" data-center="xy" testId="mark":
           Icon(name=(selected ? "chevron-right" : "chevron-down"), size=12)
+      column data-parked=(selected ? "on" : "off") testId="parked" inert=selected:
+        text "Preview" class=CaptionText
       column width=100 height=4 data-progress-offset=(selected ? "-25" : "-75") data-slide=(selected ? "" : "240") testId="meter"
       column width=24 height=24 data-swatch=(selected ? "#abcdef80" : "rgb(1, 2, 3)") data-swatch-dark=(selected ? "" : "#123456") testId="swatch"

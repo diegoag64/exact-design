@@ -6,6 +6,31 @@ fn inspectorWidth() -> number = 260
 // Shared primitives. Keep feature actions and data in their owning component.
 // Rhythm: 4px grid · 48px panel headers · 28px fields and rows · 24px section actions.
 
+style BodyText:
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
+
+style CaptionText:
+  font-size="size.caption"
+  line-height=1.4
+  font-family="family.body"
+
+style HeadingText:
+  font-size="size.heading"
+  line-height=1.4
+  font-family="family.body"
+
+style MonoText:
+  font-size="size.caption"
+  line-height=1.5
+  font-family="family.mono"
+
+style FrameSizeText:
+  font-size="size.frame-size"
+  line-height=1.4
+  font-family="family.body"
+
 // 32px tool button: toolbar and panel headers.
 style Tool:
   box-sizing="border-box"
@@ -144,7 +169,9 @@ style Field:
   color="ink.primary"
   padding-left=8
   padding-right=8
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
   font-variant-numeric="tabular-nums"
 
 // Box shared by a field's prefix (letter, icon or swatch) and its transparent control.
@@ -172,7 +199,9 @@ style RowButton:
   border-radius="radius.control"
   background-color="transparent"
   color="ink.primary"
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
   text-align="left"
   cursor="default"
   :hover:
@@ -197,7 +226,9 @@ style PrimaryButton:
   border-radius="radius.control"
   background-color="surface.action"
   color="ink.on-action"
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
   font-weight=500
   white-space="nowrap"
   cursor="default"
@@ -221,7 +252,9 @@ style SecondaryButton:
   border-radius="radius.control"
   background-color="surface.field"
   color="ink.primary"
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
   font-weight=500
   white-space="nowrap"
   cursor="default"
@@ -259,7 +292,9 @@ style Segment:
   background-color="transparent"
   color="ink.secondary"
   box-shadow="none"
-  font="type.caption"
+  font-size="size.caption"
+  line-height=1.4
+  font-family="family.body"
   cursor="default"
   :hover:
     border-color="line.hover"
@@ -288,7 +323,9 @@ style SegmentOn:
   background-color="surface.raised"
   color="ink.primary"
   box-shadow="shadow.raised"
-  font="type.caption"
+  font-size="size.caption"
+  line-height=1.4
+  font-family="family.body"
   cursor="default"
   :hover:
     border-color="line.hover"
@@ -315,7 +352,9 @@ style Chip:
   border-radius=15
   background-color="surface.field"
   color="ink.secondary"
-  font="type.caption"
+  font-size="size.caption"
+  line-height=1.4
+  font-family="family.body"
   cursor="default"
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
@@ -338,7 +377,9 @@ style ChipSelected:
   border-radius=15
   background-color="surface.selected"
   color="ink.selected"
-  font="type.caption"
+  font-size="size.caption"
+  line-height=1.4
+  font-family="family.body"
   cursor="default"
   :hover:
     box-shadow="inset 0 0 0 100px surface.hover-wash"
@@ -406,7 +447,9 @@ style Menu:
   background-color="surface.panel"
   color="ink.primary"
   box-shadow="shadow.menu"
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
 
 style MenuRow:
   box-sizing="border-box"
@@ -558,7 +601,9 @@ style Crumb:
   border-radius="radius.control"
   background-color="transparent"
   color="ink.secondary"
-  font="type.body"
+  font-size="size.body"
+  line-height=1.4
+  font-family="family.body"
   white-space="nowrap"
   cursor="default"
   :hover:
@@ -591,7 +636,7 @@ component SectionHeading:
   view:
     text label flex=1
       min-width=0
-      font="type.body"
+      class=BodyText
       font-weight=600
       color="ink.primary"
       overflow="hidden"
@@ -603,7 +648,7 @@ component FieldLabel:
   props:
     label: string
   view:
-    text label font="type.caption" color="ink.secondary" padding-left=1
+    text label class=CaptionText color="ink.secondary" padding-left=1
 
 // Figma-style field: a prefix letter or icon shares one box with its input.
 component InlineField:
@@ -624,7 +669,7 @@ component InlineField:
           if icon != "":
             Icon(name=icon, size=14)
           else:
-            text prefix font="type.caption"
+            text prefix class=CaptionText
       input value=value
         change=change
         class=Field
@@ -675,9 +720,9 @@ component MenuItem:
         Icon(name=icon, size=16)
       else:
         column width=16 flex-shrink=0
-      text label flex=1 font="type.body"
+      text label flex=1 class=BodyText
       if shortcut != "":
-        text shortcut color="ink.secondary" font="type.caption" aria-hidden=true
+        text shortcut color="ink.secondary" class=CaptionText aria-hidden=true
 
 component MenuDivider:
   view:
@@ -697,9 +742,9 @@ component MenuCheck:
         Icon(name="check", size=16)
       else:
         column width=16 flex-shrink=0
-      text label flex=1 font="type.body"
+      text label flex=1 class=BodyText
       if shortcut != "":
-        text shortcut color="ink.secondary" font="type.caption" aria-hidden=true
+        text shortcut color="ink.secondary" class=CaptionText aria-hidden=true
 
 // One of several choices in a menu, such as a project or a layout: a check mark on the current one, its label in bold,
 // an optional muted second line, and an optional trailing icon. `role="menuitemradio"`; choosing closes the menu.
@@ -719,7 +764,7 @@ component MenuChoice:
       else:
         column width=16 flex-shrink=0
       column flex=1 min-width=0 gap=1 align-items="flex-start":
-        text label font="type.body"
+        text label class=BodyText
           font-weight=(checked ? 600 : 400)
           width="100%"
           overflow="hidden"
@@ -727,7 +772,7 @@ component MenuChoice:
           text-overflow="ellipsis"
           text-align="left"
         if detail != "":
-          text detail font="type.caption"
+          text detail class=CaptionText
             color="ink.muted"
             width="100%"
             overflow="hidden"
@@ -752,7 +797,7 @@ component Kbd:
   props:
     label: string
   view:
-    text label font="type.caption"
+    text label class=CaptionText
       color="ink.secondary"
       padding="1px 5px"
       border="1px solid line.strong"
