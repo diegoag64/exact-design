@@ -87,6 +87,13 @@ export async function studioChat(browser, studio, fixture) {
     assert.deepEqual(await camera(), nativeCamera);
     await page.getByTestId('canvas-stage').dispatchEvent('wheel', wheel);
     assert.notEqual((await camera())[2], nativeCamera[2]);
+    await page.getByTestId('toggle-chat').press('c');
+    await drawer.waitFor({ state: 'hidden' });
+    const composer = page.getByTestId('chat-composer');
+    await composer.press('c');
+    assert.equal(await composer.inputValue(), 'c');
+    await page.getByTestId('toggle-chat').press('c');
+    await composer.waitFor({ state: 'hidden' });
   } finally {
     await page.context().close();
   }
