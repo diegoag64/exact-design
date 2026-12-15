@@ -60,6 +60,22 @@ export async function studioChat(browser, studio, fixture) {
       });
       assert.deepEqual(await camera(), before);
     };
+    // The transcript must be independently reachable even when it contains
+    // focusable change cards. PageUp reads history and End resumes following.
+    await end();
+    const conversation = page.getByRole('region', { name: 'Conversation', exact: true });
+    assert.equal(await conversation.evaluate(el => el.tabIndex), 0);
+    await conversation.press('PageUp');
+    assert.deepEqual(await conversation.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineColor];
+    }), ['solid', '2px', 'rgb(13, 153, 255)']);
+    await page.waitForFunction(() => {
+      const el = document.activeElement;
+      return el.dataset.testid === 'chat-transcript' && el.scrollHeight - el.clientHeight - el.scrollTop > 100;
+    });
+    await conversation.press('End');
+    await end();
     // Sending from higher in the conversation explicitly rejoins the end.
     await scrollUp();
     await send('One more question');

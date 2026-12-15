@@ -112,6 +112,23 @@ function followTranscript(port, content) {
 // controls inside the drawer intact, including when there is no overflow.
 function mountPanels(root, signal) {
   const stop = (event) => event.stopPropagation();
+  // Keep paging inside the focused scroll area, even at its boundaries.
+  // Keys on nested controls and modified shortcuts retain their defaults.
+  root.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey) return;
+    const port = event.target;
+    if (!port.matches('[data-testid="chat-transcript"], [data-testid^="chat-code-"]')) return;
+    const page = Math.max(1, port.clientHeight - 32);
+    switch (event.key) {
+      case 'Home': port.scrollTop = 0; break;
+      case 'End': port.scrollTop = port.scrollHeight; break;
+      case 'PageUp': port.scrollTop -= page; break;
+      case 'PageDown': port.scrollTop += page; break;
+      default: return;
+    }
+    event.preventDefault();
+  }, { signal });
   let chat, native, content, release;
   let preview, setupTitle;
   function bind(previous, next) {
@@ -271,6 +288,15 @@ export function mountEditor(node, signal) {
        binding also registers the transcript for route restoration, which
        resets newly arrived replies to the top after a discovery reload. */
     main [data-testid="chat-transcript"] { overflow-y: auto; }
+    main [data-testid="chat-transcript"]:focus-visible,
+    main [data-testid^="chat-code-"]:focus-visible {
+      outline: 2px solid ${STUDIO_COLORS.accent};
+      outline-offset: -2px;
+    }
+    @media (forced-colors: active) {
+      main [data-testid="chat-transcript"]:focus-visible,
+      main [data-testid^="chat-code-"]:focus-visible { outline-color: Highlight; }
+    }
     /* The covered editor stays inert. Show its canvas behind setup even
        when the launch link is still waiting for the screen choices. */
     main:has([data-testid="onboarding"]) [inert] [data-testid="canvas-loading"] { display: none !important; }
@@ -301,13 +327,13 @@ export function mountEditor(node, signal) {
     main [data-press-tone="selected"] > [data-press-tone="label"]${active},
     main [data-press-tone="tool"][aria-pressed=true]${active},
     main [data-press-tone="chip"][aria-pressed=true]${active} {
-      background-color: ${STUDIO_PRESS.selected} !important;
+      background-color: ${STUDIO_COLORS.selected} !important;
     }
     main [data-press-tone="action"][aria-pressed=true]${active} {
-      background-color: ${STUDIO_PRESS.action} !important;
+      background-color: ${STUDIO_COLORS.action} !important;
     }
     main [data-press-tone="chip"][aria-pressed=false]${active} {
-      color: ${STUDIO_PRESS.ink} !important;
+      color: ${STUDIO_COLORS.ink} !important;
     }`;
   document.head.append(style);
   signal.addEventListener('abort', () => {

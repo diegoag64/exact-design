@@ -9,9 +9,19 @@ const fixture: AgentProvider = {
     return { ready: true, problem: '', command: '', models: [{ id: 'local', label: 'Scripted edit' }] };
   },
   async open(start) {
+    let turns = 0;
     return {
       async send() {
-        const edit = await start.call('edit_source', {
+        const later = turns++ > 0;
+        if (!later) {
+          start.emit({ type: 'text', delta: '**Updating** the dashboard.\n\n' });
+          await Bun.sleep(100);
+          start.emit({ type: 'text', delta: '- Rename Water\n- Rename `Hourly`' });
+        }
+        const edit = await start.call('edit_source', later ? {
+          summary: 'Rename energy',
+          edits: [{ file: 'app.contract', old: 'text "Energy"', new: 'text "Daily energy"' }],
+        } : {
           summary: 'Rename heading and chart',
           edits: [
             { file: 'app.contract', old: 'text "Water"', new: 'text "Water intake"' },
@@ -19,6 +29,8 @@ const fixture: AgentProvider = {
             { file: 'cards.contract', old: 'component Hourly:', new: 'component HourlyChart:' },
           ],
         });
+        if (!edit.error && !later)
+          start.emit({ type: 'text', delta: 'See [details](https://example.com/) for the **changes**.' });
         start.emit({ type: 'done', error: edit.error ? edit.text : undefined });
       },
       interrupt() {}, stop() {},

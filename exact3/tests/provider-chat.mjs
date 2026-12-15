@@ -58,12 +58,74 @@ try {
   const swap = id(/^chat-undo-/);
   await expectChange(swap.filter({ hasText: 'Undo' }));
   await verify(after, 'provider edit');
+  const earlier = today.locator('iframe[data-ed-before][data-ready="true"]');
+  const compare = id(/^chat-before-/).first();
+  const current = id(/^chat-after-/).first();
+  if (provider === 'fixture') {
+    const replies = id(/^chat-text-/);
+    const formatted = replies.filter({ hasText: 'Updating' });
+    assert.match(await formatted.innerText(), /Updating the dashboard\.\n+• Rename Water\n• Rename Hourly/);
+    assert.ok(await formatted.getByText('Updating', { exact: true }).evaluate(el => +getComputedStyle(el).fontWeight >= 600));
+    const literal = replies.filter({ hasText: 'See [details]' });
+    assert.equal(await literal.innerText(), 'See [details](https://example.com/) for the **changes**.');
+    assert.equal(await literal.locator('a').count(), 0);
+    const diff = id(/^chat-diff-/);
+    await diff.click();
+    const card = page.getByRole('group', { name: 'Rename heading and chart', exact: true });
+    const changes = card.getByRole('region', { name: 'Code changes · Rename heading and chart' });
+    await current.press('Tab');
+    assert.deepEqual(await changes.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [el === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineColor];
+    }), [true, 'solid', '2px', 'rgb(13, 153, 255)']);
+    const transcript = id('chat-transcript');
+    const outerTop = await transcript.evaluate(el => el.scrollTop);
+    const { top, max } = await changes.evaluate(el => ({
+      top: el.scrollTop, max: el.scrollHeight - el.clientHeight,
+    }));
+    assert.ok(max > top, 'Code diff must have room to page down');
+    await page.keyboard.press('PageDown');
+    assert.ok(await changes.evaluate(el => el.scrollTop) > top, 'Page Down scrolls the focused diff');
+    assert.equal(await transcript.evaluate(el => el.scrollTop), outerTop, 'Conversation stays in place');
+    const code = await changes.innerText();
+    for (const term of ['app.contract', 'cards.contract', 'HourlyChart', 'Water intake']) assert.ok(code.includes(term), term);
+    await diff.click();
+    await compare.press('b');
+    await earlier.waitFor();
+    await earlier.contentFrame().getByText('Water', { exact: true }).first().waitFor();
+    assert.equal(await compare.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await sources(), after);
+    await current.press('b');
+    await earlier.waitFor({ state: 'hidden' });
+    await verify(after, 'keyboard comparison and formatted chat diff');
+  }
   await swap.click();
   await expectChange(swap.filter({ hasText: 'Redo' }));
   await verify(before, 'chat undo');
   await swap.click();
   await expectChange(swap.filter({ hasText: 'Undo' }));
   await verify(after, 'chat redo');
+  if (provider === 'fixture') {
+    const second = { ...after, [file]: after[file].replace('text "Energy"', 'text "Daily energy"') };
+    await id('chat-composer').fill('Rename Energy to Daily energy.');
+    await id('chat-send').click();
+    await expectChange(swap.nth(1).filter({ hasText: 'Undo' }));
+    await today.getByText('Daily energy', { exact: true }).first().waitFor({ timeout: 180000 });
+    await compare.click();
+    await earlier.waitFor({ timeout: 180000 });
+    const prior = earlier.contentFrame();
+    await prior.getByText('Water', { exact: true }).first().waitFor();
+    await prior.getByText('Daily energy', { exact: true }).first().waitFor();
+    assert.deepEqual(await sources(), second);
+    assert.equal(await id(/^chat-before-/).nth(1).getAttribute('aria-keyshortcuts') || '', '');
+    await current.press('b');
+    await earlier.waitFor({ state: 'hidden' });
+    await verify(second, 'earlier answer comparison preserves later edits');
+    await swap.nth(1).click();
+    await expectChange(swap.nth(1).filter({ hasText: 'Redo' }));
+    await today.getByText('Energy', { exact: true }).first().waitFor({ timeout: 180000 });
+    await verify(after, 'undo only the second answer');
+  }
   await id('chat-clear').click();
   await id('chat-empty').waitFor();
   await page.reload();

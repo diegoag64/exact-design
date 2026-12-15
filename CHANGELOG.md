@@ -6,6 +6,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Exact3 Studio shows an accent ring around the focused conversation or code diff. Press Page Up to read earlier replies and End to follow new ones. While comparing an earlier answer, only its After button advertises the B shortcut.
+
 - Exact3 Studio can edit Ember’s imported chart and shared styles at their declarations. Apply, chat, Undo and Redo check related Contract edits and TypeScript signatures together. The inspector keeps the caller selected while imported styles rebuild. Live previews reload after web module, CSS and artwork changes and keep the last working build through compiler errors. Run `bun run setup:exact3` to update the SDK.
 
 - Run `bun run test:exact3:chat fixture` to check chat edits, Undo, Redo and Timeline recovery on a disposable Ember copy. [Opt in to a real Codex or Claude turn](docs/development.md#exact3-chat-editing-and-undo) to exercise a signed-in provider.

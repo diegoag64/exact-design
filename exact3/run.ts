@@ -154,7 +154,8 @@ async function publish(name: string, dir: string) {
         STUDIO_DISCOVER: JSON.stringify(discover),
         STUDIO_HELPER: JSON.stringify('http://127.0.0.1:' + helper),
         STUDIO_SOURCES: JSON.stringify(app.sources),
-        STUDIO_PRESS: JSON.stringify({
+        STUDIO_COLORS: JSON.stringify({
+          accent: app.tokens.accent,
           selected: app.tokens['surface.selected-pressed'],
           action: app.tokens['surface.action-pressed'],
           ink: app.tokens['ink.primary'],

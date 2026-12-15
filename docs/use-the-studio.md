@@ -187,7 +187,7 @@ A request can cover the whole app, such as "Give every screen a calmer, darker t
 Each save compiles before it is written, then the previews update. When an answer is finished, a card lists what it changed:
 
 - **Undo** takes the whole answer back and **Redo** applies it again. Edits you made since to other lines stay. If the same lines changed, nothing is written and the chat says so.
-- **Show code** lists the changed lines.
+- **Show code** lists the changed lines. In Exact3 Studio, Tab into the conversation or an open code comparison to scroll it with the keyboard. Press End in the conversation to follow new replies again.
 - **Before** and **After** switch every screen between the app without that answer and the app now, without changing your code. On an earlier answer, **Before** takes out only that answer and keeps the ones after it; the studio builds that version first, which takes a few seconds. Press B to flip the latest one when you aren't typing. The first switch takes a moment to load; after that it is immediate. Sending a message, undoing or closing the chat returns to the current app.
 
 Chat follows the latest reply as it arrives. Scroll up to read earlier messages without moving the canvas. Scroll to the bottom or send another message to resume following.
@@ -198,7 +198,7 @@ Every answer that changed the app is also one entry in the [timeline](#inspect-t
 
 The number beside the send button is the tokens this conversation has used. Point at it for the breakdown. Text the model rereads from its cache costs much less and is listed apart. With Claude, the breakdown also estimates what the chat would cost at API prices. Codex doesn't report a price.
 
-Apply or discard your own design changes before asking, so both edits don't touch the same code. The chat can edit the app's `.contract` and `.forma` files and `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops; its changes stay in the timeline.
+Apply or discard your own design changes before asking, so both edits don't touch the same code. For the paired Exact3 app, chat can edit top-level `.contract` and `.forma` files and read `app.ts`. The original SDK also allows edits to `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops; its changes stay in the timeline.
 
 ## Review and apply edits
 
