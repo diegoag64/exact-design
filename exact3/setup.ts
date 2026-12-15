@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fetchSdk } from '../tools/fetch-sdk.mjs';
 import { cache, matchesRevision, revision, sdk, target } from './sdk.mjs';
 
 const root = resolve(import.meta.dir, '..');
@@ -15,14 +16,7 @@ function run(cmd: string[], cwd = root, capture = false) {
   if (!result.success) process.exit(result.exitCode || 1);
   return result.stdout?.toString() ?? '';
 }
-if (sdk === cache && !existsSync(sdk)) {
-  // Only expose a complete checkout, so a failed fetch can be retried.
-  const staging = mkdtempSync(cache + '-');
-  run(['git', 'init', staging]);
-  run(['git', 'fetch', '--depth=1', 'https://github.com/expo/exact3.git', revision], staging);
-  run(['git', 'checkout', '--detach', revision], staging);
-  renameSync(staging, sdk);
-}
+if (sdk === cache && !existsSync(sdk)) fetchSdk(sdk, revision);
 if (!matchesRevision(sdk))
   throw Error('Set EXACT3 to an Exact3 checkout at ' + revision);
 if (!existsSync(resolve(sdk, 'node_modules/playwright-core/index.mjs')))

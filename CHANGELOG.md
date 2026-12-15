@@ -59,6 +59,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Both Studio setup commands now fetch pinned SDKs from `expo/exact`. Exact3 uses a project-local checkout by default. Set `EXACT3` to opt into a matching checkout elsewhere.
+
 - Updated Exact3 to `fa6a2bcc0`. Studio runs both the web check and compiler before saving edits, including when a removed resource leaves an extra TypeScript export. If the signature tools are missing, Studio blocks the write and explains how to restore them. Rerun `bun run setup:exact3` and restart Studio.
 
 - At this pin, [type-only imports from a local file](https://github.com/expo/exact/issues/4611) can block web publication and Studio edits with TS2307. Keep the type in the importing file or a module already used at runtime.
