@@ -1,3 +1,4 @@
+import { macKeyframes } from '../mac-keyframes';
 import { macControlStyles } from '../mac-controls';
 import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -142,6 +143,15 @@ test('Mac staging preserves press actions, resting fills and disabled styles', (
   }
 });
 
+test('Mac motion keeps existing fades and rejects changes to transform-only tracks', () => {
+  const fade = 'keyframes veilOut:\n  to opacity=0 animation-timing-function="ease-in"';
+  expect(macKeyframes(fade)).toBe(fade);
+  expect(() => macKeyframes('keyframes chatSpin:\n  from rotate="0deg" opacity=0.2\n  to rotate="360deg"'))
+    .toThrow('Unexpected Studio keyframes');
+  expect(() => macKeyframes('keyframes chatIn:\n  from opacity=0 translate="0px 6px" scale=2'))
+    .toThrow('Unexpected Studio keyframes');
+});
+
 test('the Mac copy binds all three previews and trusts only the selected bridge ports', async () => {
   const { stageMacStudio } = await import('../mac-previews');
   const dir = await mkdtemp(join(tmpdir(), 'mac-preview-policy-'));
@@ -169,6 +179,18 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     expect(contract).toContain('if snapping:');
     expect(contract).toContain('SnapGuides(targetsX=scene.snapX, targetsY=scene.snapY');
     const chat = await read('chat.contract');
+    for (const [file, staged] of [['app.contract', contract], ['chat.contract', chat]]) {
+      const original = await readFile(join(source, file), 'utf8');
+      const animations = (text: string) => text.match(/^.*animation=.*$/gm);
+      expect(animations(staged)).toEqual(animations(original));
+      const tracks = (text: string) => text.match(/^keyframes .+:(?:\n  .+)*/gm)!;
+      const expected = tracks(original).map(track => {
+        if (/^keyframes (nativeSlide|nativeSpin|chatSpin):/.test(track))
+          return track.split('\n')[0] + '\n  0% opacity=1\n  50% opacity=0.35\n  100% opacity=1';
+        return track.replace(/ translate="[^"]+"/g, '');
+      });
+      expect(tracks(staged)).toEqual(expected);
+    }
     expect(chat).not.toContain('studio-reply');
     expect(chat).toContain('reply-text(runs=e.replyRuns, source=e.text');
     expect(chat).toContain('replyRuns: string');

@@ -69,6 +69,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- The Exact3 Mac view probe shows Studio’s progress pulse beside **Toggle live Ember**. The bar stays still with Reduce Motion enabled.
+
 - The Exact3 Mac view probe uses Studio’s **Align** and **Gaps** segments to switch guide modes. Both are disabled while the preview is hidden.
 
 - Exact3 Studio keeps tree actions visible on macOS and uses the system focus ring. On the web, keyboard focus reveals row actions and uses a system outline in forced colors.

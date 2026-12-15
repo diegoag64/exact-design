@@ -1,3 +1,4 @@
+import { macKeyframes } from './mac-keyframes';
 import { macControlStyles } from './mac-controls';
 import { stageMacReplies } from './mac-replies';
 import { stageMacMarks } from './mac-marks';
@@ -30,7 +31,9 @@ export async function stageMacStudio(source: string, app: string, projects: Map<
   const file = resolve(app, 'app.contract');
   const ui = resolve(app, 'ui.contract');
   await writeFile(ui, macControlStyles(await readFile(ui, 'utf8')));
-  const contract = macControlStyles(await readFile(file, 'utf8'));
+  const chat = resolve(app, 'chat.contract');
+  await writeFile(chat, macKeyframes(await readFile(chat, 'utf8')));
+  const contract = macKeyframes(macControlStyles(await readFile(file, 'utf8')));
   // Like --module-previews, adapt only the host elements. Keep the enclosing
   // keyed loops, visibility, frame identity and camera state in Studio.
   const bindings = [
