@@ -266,6 +266,53 @@ function fallbackShortcut(root, event) {
   }
 }
 
+// Contract keeps press and disabled paint on both hosts. The Mac compiler
+// rejects hover and focus rows. Match their web cascade here: focus beats
+// hover, and the publisher's more specific :active rules beat both.
+function controlStyles(colors) {
+  const enabled = ':where(:not(:disabled,[aria-disabled=true]))';
+  return `
+    main :is([data-look="tool"],[data-look="wash"],[data-look="reveal"])${enabled}:hover {
+      box-shadow: inset 0 0 0 100px ${colors.wash} !important;
+    }
+    main [data-look="primary"]${enabled}:hover {
+      box-shadow: inset 0 0 0 100px #ffffff1f !important;
+    }
+    main :is([data-look="row"],[data-look="crumb"])${enabled}:hover {
+      background-color: ${colors.hover} !important;
+    }
+    main [data-look="secondary"]${enabled}:hover {
+      background-color: ${colors.pressed} !important;
+    }
+    main [data-look="segment"]${enabled}:hover {
+      border-color: ${colors.edge} !important;
+    }
+    main :is([data-look="segment"],[data-look="crumb"])${enabled}:hover {
+      color: ${colors.ink} !important;
+    }
+    main :is([data-look="label"],[data-look="onboard"])${enabled}:hover {
+      background-color: transparent !important;
+    }
+    main [data-look="menu"]${enabled}:is(:hover,:focus-visible) {
+      background-color: ${colors.menu} !important;
+    }
+    main [data-look="reveal"]${enabled}:is(:hover,:focus-visible) {
+      opacity: 1 !important;
+    }
+    main [data-look]:where(:not([data-look="label"]))${enabled}:focus-visible {
+      box-shadow: inset 0 0 0 2px ${colors.accent} !important;
+    }
+    main [data-look="tool"]${enabled}:focus-visible {
+      box-shadow: inset 0 0 0 2px ${colors.accent}, inset 0 0 0 3px ${colors.panel} !important;
+    }
+    main [data-look="primary"]${enabled}:focus-visible {
+      box-shadow: 0 0 0 2px ${colors.accent} !important;
+    }
+    @media (forced-colors: active) {
+      main [data-look]:focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px; }
+    }`;
+}
+
 // The root module owns the browser controls on both web hosts. The native
 // hatch stays on main for macOS. Contract remains the source of selection.
 export function mountEditor(node, signal) {
@@ -284,6 +331,7 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    ${controlStyles(STUDIO_COLORS)}
     main [data-testid="editor-workspace"] { visibility: visible !important; }
     main [data-parked="on"] { visibility: hidden; }
     main [data-resize="vertical"] { resize: vertical; }

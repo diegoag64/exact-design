@@ -168,7 +168,7 @@ component ChatDrawer:
               color="ink.secondary"
           column gap=6:
             for idea in ["Give the whole app a fresh colour theme", "Make spacing more generous on every screen", `Improve the hierarchy of ${screen == "" ? "this screen" : screen}`] key=idea:
-              button press=suggest(idea) class=RowButton height="auto" min-height=32 padding="6px 10px" border="1px solid line.subtle" disabled=(!canAsk) testId="chat-idea":
+              button press=suggest(idea) class=RowButton data-look="row" height="auto" min-height=32 padding="6px 10px" border="1px solid line.subtle" disabled=(!canAsk) testId="chat-idea":
                 text idea class=BodyText flex=1 min-width=0
       else:
         column id="chat-scroll" role="region" aria-label="Conversation" tabindex=0 flex=1 min-height=0 align-content="end" testId="chat-transcript":
@@ -235,20 +235,20 @@ component ChatDrawer:
                             hatch="control"
                             data-tip=s.name
                   row padding="4px 6px" gap=2 border-top="1px solid line.subtle":
-                    button press=act((e.state == "undone" ? "redo" : "undo"), e.id) disabled=(working || acting || drafts > 0) class=Crumb gap=4 padding="0 6px" testId=`chat-undo-${e.id}`:
+                    button press=act((e.state == "undone" ? "redo" : "undo"), e.id) disabled=(working || acting || drafts > 0) class=Crumb data-look="crumb" gap=4 padding="0 6px" testId=`chat-undo-${e.id}`:
                       Icon(name=(e.state == "undone" ? "redo-2" : "undo-2"), size=12)
                       text (e.state == "undone" ? "Redo" : "Undo") class=CaptionText
                         font-weight=500
-                    button press=toggleDiff(e.id) class=Crumb gap=4 padding="0 6px" aria-expanded=(shownDiff == e.id) testId=`chat-diff-${e.id}`:
+                    button press=toggleDiff(e.id) class=Crumb data-look="crumb" gap=4 padding="0 6px" aria-expanded=(shownDiff == e.id) testId=`chat-diff-${e.id}`:
                       Icon(name="code-2", size=12)
                       text (shownDiff == e.id ? "Hide code" : "Show code") class=CaptionText
                         font-weight=500
                     column flex=1
                     if e.compare && e.state == "applied":
                       row class=Segmented height=24 flex-shrink=0 role="group" aria-label="Compare" testId=`chat-compare-${e.id}`:
-                        button press=compare("before", e.id) class=(chat.before == e.id ? SegmentOn : Segment) height=20 disabled=(working || chat.preparing != "") aria-pressed=(chat.before == e.id) aria-busy=(chat.preparing == e.id) aria-keyshortcuts=(e.id == chat.latest && chat.before == "" ? "b" : "") hatch="control" data-tip=`Before${e.id == chat.latest && chat.before == "" ? " (B)" : ""} · Show every screen without this answer${e.id == chat.latest ? "" : ", keeping later ones"}` testId=`chat-before-${e.id}`:
+                        button press=compare("before", e.id) class=(chat.before == e.id ? SegmentOn : Segment) data-look="segment" height=20 disabled=(working || chat.preparing != "") aria-pressed=(chat.before == e.id) aria-busy=(chat.preparing == e.id) aria-keyshortcuts=(e.id == chat.latest && chat.before == "" ? "b" : "") hatch="control" data-tip=`Before${e.id == chat.latest && chat.before == "" ? " (B)" : ""} · Show every screen without this answer${e.id == chat.latest ? "" : ", keeping later ones"}` testId=`chat-before-${e.id}`:
                           text (chat.preparing == e.id ? "Building…" : "Before")
-                        button press=compare("after", e.id) class=(chat.before == e.id ? Segment : SegmentOn) height=20 disabled=working aria-pressed=(chat.before != e.id) aria-keyshortcuts=(chat.before == e.id ? "b" : "") hatch="control" data-tip=`After${chat.before == e.id ? " (B)" : ""} · Show the app as it is now` testId=`chat-after-${e.id}`:
+                        button press=compare("after", e.id) class=(chat.before == e.id ? Segment : SegmentOn) data-look="segment" height=20 disabled=working aria-pressed=(chat.before != e.id) aria-keyshortcuts=(chat.before == e.id ? "b" : "") hatch="control" data-tip=`After${chat.before == e.id ? " (B)" : ""} · Show the app as it is now` testId=`chat-after-${e.id}`:
                           text "After"
                   if shownDiff == e.id:
                     column role="region" aria-label=`Code changes · ${e.text}` tabindex=0 max-height=260 overflow="auto" border-top="1px solid line.subtle" testId=`chat-code-${e.id}`:
@@ -318,7 +318,7 @@ component ChatDrawer:
             text `Apply or discard your ${counted(drafts, "design change")} first, so the chat edits the same code.` class=CaptionText
               flex=1
               min-width=0
-            button press=review class=SecondaryButton height=24 padding="0 8px" testId="chat-review":
+            button press=review class=SecondaryButton data-look="secondary" height=24 padding="0 8px" testId="chat-review":
               text "Review" class=CaptionText
         elif blocked || chat.state == "unavailable":
           row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.secondary" testId="chat-unavailable":
@@ -338,7 +338,7 @@ component ChatDrawer:
                   padding="3px 6px"
                   border-radius="radius.control"
                   background-color="surface.panel"
-            button press=act("check", "") disabled=acting class=SecondaryButton height=26 testId="chat-check":
+            button press=act("check", "") disabled=acting class=SecondaryButton data-look="secondary" height=26 testId="chat-check":
               text "Check again"
         if actError != "" && !acting:
           text actError role="alert" class=CaptionText color="ink.danger" testId="chat-act-error"
@@ -371,7 +371,7 @@ component ChatDrawer:
             color="ink.primary"
             testId="chat-composer"
           row align-items="center" gap=4 padding="2px 6px 6px":
-            button popovertarget="chat-model-menu" class=Crumb gap=4 padding="0 6px" disabled=(chat.models.length == 0) aria-label="Model" hatch="control" data-tip="Model · Choose who answers" testId="chat-model":
+            button popovertarget="chat-model-menu" class=Crumb data-look="crumb" gap=4 padding="0 6px" disabled=(chat.models.length == 0) aria-label="Model" hatch="control" data-tip="Model · Choose who answers" testId="chat-model":
               text (chat.checked ? current.label : "Checking sign-in…") class=CaptionText
                 min-width=0
                 overflow="hidden"
@@ -389,10 +389,10 @@ component ChatDrawer:
                 data-tip=chat.tokenDetail
                 testId="chat-tokens"
             if working && draft.trim() == "":
-              button press=act("stop", "") disabled=(chat.state == "stopping") class=PrimaryButton width=28 padding=0 border-radius="50%" aria-label="Stop" hatch="control" data-tip="Stop · Keeps what is already saved" testId="chat-stop":
+              button press=act("stop", "") disabled=(chat.state == "stopping") class=PrimaryButton data-look="primary" width=28 padding=0 border-radius="50%" aria-label="Stop" hatch="control" data-tip="Stop · Keeps what is already saved" testId="chat-stop":
                 column width=10 height=10 border-radius=2 background-color="ink.on-action"
             else:
-              button press=submit disabled=(draft.trim() == "" || !canAsk) class=PrimaryButton width=28 padding=0 border-radius="50%" aria-label=(working ? "Send next" : "Send") hatch="control" data-tip=(working ? "Send next (↩) · Goes when this answer finishes" : "Send (↩) · Shift-Return adds a line") testId="chat-send":
+              button press=submit disabled=(draft.trim() == "" || !canAsk) class=PrimaryButton data-look="primary" width=28 padding=0 border-radius="50%" aria-label=(working ? "Send next" : "Send") hatch="control" data-tip=(working ? "Send next (↩) · Goes when this answer finishes" : "Send (↩) · Shift-Return adds a line") testId="chat-send":
                 Icon(name="arrow-up", size=14)
       column id="chat-model-menu" popover="auto" role="menu" aria-label="Model" class=Menu testId="chat-model-menu":
         for p, i in chat.providers key=p.id:
@@ -419,5 +419,5 @@ component ChatDrawer:
     if chat.before != "" && open:
       row class=FloatingBar position="absolute" top=12 left="50%" data-center="x" height=32 padding="0 4px 0 12px" gap=8 align-items="center" z-index=2 role="status" testId="chat-comparing":
         text "Showing the app before this change" class=CaptionText white-space="nowrap"
-        button press=showAfter class=SecondaryButton height=24 padding="0 8px" testId="chat-show-after":
+        button press=showAfter class=SecondaryButton data-look="secondary" height=24 padding="0 8px" testId="chat-show-after":
           text "Show after" class=CaptionText

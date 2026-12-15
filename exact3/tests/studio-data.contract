@@ -89,20 +89,22 @@ component App:
       column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
         button "Unavailable" role="menuitem" disabled=true
         button "Clear selection" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide" press=toggleSelection
-        button "Cancel" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide"
+        button "Cancel" class=MenuRow data-look="menu" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide"
       row contextmenu=selectRow data-context-menu="studio-menu":
         button "Menu source" testId="menu-source" aria-pressed=selected press=toggleSelection
-      row class=(selected ? TreeRowSelected : TreeRow) data-press-tone=(selected ? "selected" : ""):
-        button press=toggleSelection data-press-tone="label" aria-pressed=selected display="flex" background-color="transparent" height=28:
+      row class=(selected ? TreeRowSelected : TreeRow) data-look="wash" data-press-tone=(selected ? "selected" : ""):
+        button data-look="label" press=toggleSelection data-press-tone="label" aria-pressed=selected display="flex" background-color="transparent" height=28:
           :active:
             background-color="surface.field"
-          :hover:
-            background-color="transparent"
           text "Layer"
-      button press=toggleSelection class=(selected ? ToolAction : Tool) aria-pressed=selected data-press-tone="action":
+      button press=toggleSelection class=(selected ? ToolAction : Tool) data-look="tool" aria-pressed=selected data-press-tone="action":
         text "Pan"
-      button press=toggleSelection class=(selected ? ChipSelected : Chip) aria-pressed=selected data-press-tone="chip":
+      button press=toggleSelection class=(selected ? ChipSelected : Chip) data-look="wash" aria-pressed=selected data-press-tone="chip":
         text "Point"
+      row gap=8:
+        RowAction(icon="eye", label="Reveal", hint="", revealed=false, testId="reveal", press=toggleSelection)
+        button "Option" class=Segment data-look="segment" testId="option" press=toggleSelection
+        button "Disabled" class=PrimaryButton data-look="primary" disabled=true testId="disabled" press=toggleSelection
       button "Copy Contract" press=copyCode testId="copy-code"
       textarea value=doc.code readonly=true data-resize="vertical" aria-label="Contract source" height=32 testId="code"
       column wheel=pan testId="stage":

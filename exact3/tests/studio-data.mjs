@@ -75,6 +75,8 @@ export async function studioData(browser, studio, helper) {
     assert.deepEqual(await pixel(196, 208), [255, 255, 255, 255]);
     await page.keyboard.press('ArrowDown');
     assert.equal(await focusText(), 'Cancel');
+    const shadow = locator => locator.evaluate(el => getComputedStyle(el).boxShadow);
+    assert.match(await shadow(menu.getByRole('menuitem', { name: 'Cancel' })), /rgb\(13, 153, 255\).*2px/);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     assert.equal(await focusText(), 'Menu source');
@@ -127,9 +129,43 @@ export async function studioData(browser, studio, helper) {
     };
     await scheme('light');
     await checkPaint(page, false);
+    // Tab while hovering a tool. The focus ring must replace the wash and
+    // keep its inner panel band. Hidden actions must appear for Tab alone.
+    const pan = page.getByRole('button', { name: 'Pan', exact: true });
+    const reveal = page.getByTestId('reveal');
+    const opacity = locator => locator.evaluate(el => getComputedStyle(el).opacity);
+    await pan.hover();
+    assert.match(await shadow(pan), /100px/);
+    await page.getByRole('button', { name: 'Layer', exact: true }).press('Tab');
+    assert.equal(await pan.evaluate(el => el.matches(':focus-visible')), true);
+    assert.match(await shadow(pan), /rgb\(13, 153, 255\).*2px.*rgb\(255, 255, 255\).*3px/);
+    await page.emulateMedia({ forcedColors: 'active' });
+    assert.deepEqual(await pan.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+    }), ['solid', '2px', '-2px']);
+    await page.emulateMedia({ forcedColors: 'none' });
+    assert.equal(await opacity(reveal), '0');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await opacity(reveal), '1');
+    assert.match(await shadow(reveal), /2px/);
+    await page.keyboard.press('Tab');
+    assert.equal(await opacity(reveal), '0');
+    await reveal.hover();
+    assert.equal(await opacity(reveal), '1');
+    const disabled = page.getByTestId('disabled');
+    await disabled.hover();
+    assert.equal(await opacity(disabled), '0.4');
+    assert.equal(await shadow(disabled), 'none');
+    const option = page.getByTestId('option');
+    await option.hover();
+    assert.equal(await option.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(184, 184, 184)');
     await pressed('Layer', 'rgb(245, 245, 245)');
     await scheme('dark');
     await checkPaint(page, true);
+    await option.hover();
+    assert.equal(await option.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(122, 122, 122)');
     await pressed('Layer', 'rgb(15, 58, 89)');
     await scheme('light');
     await pressed('Pan', 'rgb(229, 229, 229)');

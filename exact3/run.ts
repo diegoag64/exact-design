@@ -164,6 +164,12 @@ async function publish(name: string, dir: string) {
         STUDIO_SOURCES: JSON.stringify(app.sources),
         STUDIO_COLORS: JSON.stringify({
           accent: app.tokens.accent,
+          panel: app.tokens['surface.panel'],
+          hover: app.tokens['surface.hover'],
+          wash: app.tokens['surface.hover-wash'],
+          edge: app.tokens['line.hover'],
+          pressed: app.tokens['surface.pressed'],
+          menu: app.tokens['surface.selected'],
           selected: app.tokens['surface.selected-pressed'],
           action: app.tokens['surface.action-pressed'],
           ink: app.tokens['ink.primary'],

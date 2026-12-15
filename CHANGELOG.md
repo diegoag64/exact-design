@@ -8,7 +8,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 - The Exact3 macOS view probe now supports two-axis wheel panning and pointer-centered zoom with a pinch or Control or Command plus the wheel. Studio uses the same camera action on web and macOS.
 
-- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [remaining native requirements](docs/development.md#studio-data-on-exact3) cover control states and live previews.
+- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [remaining compiler error](docs/development.md#studio-data-on-exact3) concerns live previews.
 
 - Exact3 Studio shows an accent ring around the focused conversation or code diff. Press Page Up to read earlier replies and End to follow new ones. While comparing an earlier answer, only its After button advertises the B shortcut.
 
@@ -62,6 +62,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - **Preview effects** beside the zoom controls. Its popup shows or hides backdrop blur and CSS animations in canvas previews, each on its own. Hiding blur lightens panning and zooming on a busy canvas; hiding animations keeps the GPU nearly idle while the canvas is still. Full-screen Preview is unchanged, and both settings are remembered.
 
 ### Changed
+
+- Exact3 Studio keeps tree actions visible on macOS and uses the system focus ring. On the web, keyboard focus reveals row actions and uses a system outline in forced colors.
 
 - Exact3 now uses `expo/exact` at `e5527fa52`. Rerun `bun run setup:exact3` and restart the launcher. For WebKit checks, install the browser from the new SDK as described in [development setup](docs/development.md#exact3-web-migration).
 
