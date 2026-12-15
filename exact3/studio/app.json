@@ -60,6 +60,7 @@
     }
   },
   "grants": ["clipboard.write"],
+  "packages": ["local/canvas-input"],
   "modules": ["studio-data", "studio-reply", "studio-marks"],
   "hatches": {
     "preview-engines": [

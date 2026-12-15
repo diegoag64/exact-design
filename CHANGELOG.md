@@ -6,7 +6,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [remaining native requirements](docs/development.md#studio-data-on-exact3) cover wheel input, control states and live previews.
+- The Exact3 macOS view probe now supports two-axis wheel panning and pointer-centered zoom with a pinch or Control or Command plus the wheel. Studio uses the same camera action on web and macOS.
+
+- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [remaining native requirements](docs/development.md#studio-data-on-exact3) cover control states and live previews.
 
 - Exact3 Studio shows an accent ring around the focused conversation or code diff. Press Page Up to read earlier replies and End to follow new ones. While comparing an earlier answer, only its After button advertises the B shortcut.
 

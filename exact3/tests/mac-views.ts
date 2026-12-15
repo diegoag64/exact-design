@@ -11,7 +11,18 @@ if (!matchesRevision(sdk) || await readFile(resolve(target, 'revision'), 'utf8')
 const dir = await mkdtemp(resolve(tmpdir(), 'studio-mac-views-'));
 const cwd = resolve(dir, 'app');
 await cp(resolve(import.meta.dir, 'mac-views'), cwd, { recursive: true });
+await cp(resolve(import.meta.dir, '../studio/modules/canvas-input'), resolve(cwd, 'modules/canvas-input'), { recursive: true });
 console.log('Native view probe:', dir);
+const wheel = resolve(dir, 'wheel.swift');
+await Bun.write(wheel, [
+  await readFile(resolve(cwd, 'modules/canvas-input/macos/StageWheel.swift'), 'utf8'),
+  await readFile(resolve(import.meta.dir, 'stage-wheel.swift'), 'utf8'),
+].join('\n'));
+const test = Bun.spawnSync(['xcrun', 'swift', '-swift-version', '6', wheel], {
+  stdout: 'inherit', stderr: 'inherit',
+});
+if (!test.success) process.exit(test.exitCode || 1);
+
 for (const args of [
   ['module', 'inspect', 'macos'],
   ['check', 'macos', 'app.contract'],

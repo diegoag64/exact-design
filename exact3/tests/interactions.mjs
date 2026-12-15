@@ -180,6 +180,24 @@ export async function studioInteractions(browser, studio) {
     assert.deepEqual(await firstInk(), [start[0] + 24, start[1] + 16]);
     await canvas.dispatchEvent('wheel', { deltaX: 24, deltaY: 16 });
     assert.deepEqual(await firstInk(), start);
+    // The stage starts after the sidebar. Zoom must keep the point under the
+    // pointer stationary even when a child forwards window coordinates.
+    const camera = () => page.getByTestId('editor').evaluate(el =>
+      ['px', 'py', 'zoom'].map(key => Number(el.getAttribute('data-probe-' + key))));
+    const [x, y, zoom] = await camera();
+    const wheelAt = (deltaY, modifier) => canvas.evaluate((el, { deltaY, modifier }) => {
+      const box = el.closest('[data-testid="canvas-stage"]').getBoundingClientRect();
+      return el.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, cancelable: true, clientX: box.left + 320, clientY: box.top + 240,
+        deltaY, [modifier]: true,
+      }));
+    }, { deltaY, modifier });
+    assert.equal(await wheelAt(100, 'ctrlKey'), false);
+    const [zx, zy, z] = await camera();
+    assert.ok(zoom > 0 && Math.abs(z - zoom / 2) < 1e-6);
+    assert.ok(Math.abs(zx - (320 + x) / 2) < 1e-6 && Math.abs(zy - (240 + y) / 2) < 1e-6);
+    assert.equal(await wheelAt(-200, 'metaKey'), false);
+    assert.deepEqual(await camera(), [x, y, zoom]);
     await page.mouse.click(1170, 890, { button: 'right' });
     await menu.waitFor();
     // Selection updates the available actions asynchronously. Allow the

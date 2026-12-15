@@ -1,0 +1,11 @@
+type CanvasWheel = {
+  deltaX: number,
+  deltaY: number,
+  offsetX: number,
+  offsetY: number,
+  zooming: bool,
+}
+
+module:
+  view canvas-input:
+    event moved(value: CanvasWheel)
