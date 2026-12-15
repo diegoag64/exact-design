@@ -113,7 +113,7 @@ function followTranscript(port, content) {
 function mountPanels(root, signal) {
   const stop = (event) => event.stopPropagation();
   let chat, native, content, release;
-  let preview;
+  let preview, setupTitle;
   function bind(previous, next) {
     if (previous !== next) {
       previous?.removeEventListener('wheel', stop);
@@ -122,6 +122,18 @@ function mountPanels(root, signal) {
     return next;
   }
   function sync() {
+    // Setup nests its header inside a centered card. The SDK only searches
+    // direct headers, so focus the visible heading once when the card opens.
+    const title = root.querySelector('[data-testid="onboarding-title"]');
+    if (title !== setupTitle) {
+      if (title) title.focus({ preventScroll: true });
+      else if (setupTitle && document.activeElement === document.body) {
+        // The menu item that opened Review is hidden when the panel closes.
+        const buttons = root.querySelectorAll('[data-testid="project-connection"]');
+        Array.from(buttons).find(button => button.getClientRects().length)?.focus({ preventScroll: true });
+      }
+      setupTitle = title;
+    }
     // The two toolbars live in separate component copies. Present the
     // single Contract dialog once, when its live contents are mounted.
     const dialog = root.querySelector('dialog[data-testid="studio-preview"]');
@@ -227,13 +239,9 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
-    /* The SDK focuses the fullscreen dialog, not a control. Keep keyboard
-       focus on it without drawing a ring around the entire window. */
-    main [data-route-modal]:has(> [data-testid="onboarding"]):focus { outline: none; }
     /* The covered editor stays inert. Show its canvas behind setup even
        when the launch link is still waiting for the screen choices. */
     main:has([data-testid="onboarding"]) [inert] [data-testid="canvas-loading"] { display: none !important; }
-    main [data-onboarding-path] { font-family: ui-monospace, monospace !important; }
     /* Contract hides closed menus even before the module starts. Only
        the browser's open popover belongs in the tab sequence. */
     main [popover="auto"]:popover-open { display: flex !important; }

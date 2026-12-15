@@ -108,7 +108,7 @@ Studio uses [Exact3’s sandboxed iframes](https://github.com/expo/exact3/issues
 
 - Ember is included. To predeclare other projects, repeat `--preview-project=http://127.0.0.1:5174` with each app’s exact origin. Use separate ports and match the hostname exactly, including `localhost` versus `127.0.0.1`.
 - To restrict development to a fixed list, run `bun run dev:exact3 --builtin-previews --preview-project=http://127.0.0.1:5174`. Builds, publications and web checks always use a fixed list by default. Discovery requires a running launcher.
-- For direct web URLs outside local discovery, restart with `bun run dev:exact3 --module-previews`. This explicitly selects the [compatibility module](../exact3/module-previews/frame.js) instead of the SDK allowlist. Use only trusted projects. The flag works for tests and publication too. All modes share workspaces at the same Studio origin.
+- For remote and LAN apps, discovery shows a restart command in setup, the canvas and full-screen Preview. Run `bun run dev:exact3 --module-previews` on the same Studio port to reopen the workspace with the [compatibility module](../exact3/module-previews/frame.js). Use only trusted projects. The flag works for tests and publication too.
 
 The development server keeps the approved bridges in memory until restart. Each tab reloads once when it first needs a bridge missing from its document policy. Studio resumes the prepared project and onboarding choices in that tab. Finish transient edits before switching projects. Reopening a saved local project after restart checks its connection again. Standalone builds still require an explicit list.
 

@@ -148,6 +148,7 @@ type NativeStatus = {
 }
 
 type CanvasView = {
+  needsModule: bool,
   route: string,
   listRows: string,
   canAutoHeight: bool,
@@ -215,6 +216,7 @@ type SizeFilter = {
 }
 
 type Document = {
+  needsModule: bool,
   projectKey: string,
   projectVerified: bool,
   connectionState: string,
@@ -371,6 +373,7 @@ type DiscoveredScreen = {
 
 // `missing` lists the screens' routes the app no longer serves.
 type Discovery = {
+  needsModule: bool,
   owner: string,
   routes: DiscoveredScreen[],
   missing: string[],
@@ -2823,6 +2826,8 @@ component Studio:
                           color="ink.primary"
                         text (linkState == "mismatch" ? "Another app answers at this address. This screen will load when its own app is back." : "Remove this screen from the Screens panel, or add the route back to your app.") font-size="0.9375rem"
                           max-width="26.25rem"
+                    elif v.needsModule:
+                      ModuleNotice()
                     else:
                       ScreenView(
                         zoom=((scalesIframe && v.previewSource != "" && !missingRoutes.includes(v.route)) ? cameraZoom : 0),
@@ -4544,6 +4549,8 @@ component Studio:
                           text (linkState == "mismatch" || appOffline ? `${doc.projectName} isn’t running at ${hostOf(doc.projectUrl)}` : `${doc.projectName} has no ${doc.route} route`) font-size="1.25rem"
                             font-weight=600
                             color="ink.primary"
+                      elif doc.needsModule:
+                        ModuleNotice()
                       else:
                         ScreenView(
                           zoom=0,
@@ -4777,12 +4784,17 @@ component Studio:
         if entry.name == "onboard":
           column navigationKey=`${entry.id}` inert=openingWorkspace navigationPresentation="fullscreen" position="absolute" inset=0 background-color="surface.scrim" align-items="center" justify-content="center" padding=20 box-sizing="border-box":
             column class=Dialog width=880 max-width="100%" height=onboardDialogHeight aria-label=(onboardReview ? `Review ${onboardName}` : `Set up ${onboardName}`) testId="onboarding":
-              row height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle":
+              header appearance="none" display="flex" flex-direction="row" height=56 flex-shrink=0 box-sizing="border-box" align-items="center" gap=10 padding="0 12px 0 16px" border-bottom="1px solid line.subtle":
                 row width=28 height=28 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.field" color="ink.secondary":
                   Icon(name="link-2", size=14, angle=0)
                 column flex=1 min-width=0:
                   text (onboardReview ? `Review ${onboardName}` : `Set up ${onboardName}`) font="type.heading"
                     font-weight=600
+                    role="heading"
+                    aria-level=1
+                    align-self="flex-start"
+                    max-width="100%"
+                    tabindex=-1
                     testId="onboarding-title"
                   text (onboardReview ? `Choose the screens and devices this project shows · ${onboardUrl}` : `Choose the screens and devices to start with · ${onboardUrl}`) font="type.caption"
                     color="ink.secondary"
@@ -4866,7 +4878,6 @@ component Studio:
                                       white-space="nowrap"
                                       text-overflow="ellipsis"
                                     text screen.path font="type.mono"
-                                      data-onboarding-path="true"
                                       color="ink.secondary"
                                       width="100%"
                                       text-align="left"
@@ -4904,27 +4915,30 @@ component Studio:
                               text-overflow="ellipsis"
                               testId="onboarding-preview-label"
                         column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0:
-                          column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box":
-                            column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview":
-                              for frame in onboardFrames key=frame.route:
-                                iframe sandbox="allow-scripts allow-same-origin allow-forms" src=frame.previewSource display="block"
-                                  load=onboardFrameLoaded(frame.route, frame.state == "")
-                                  message=onboardFrameMessage(frame.route)
-                                  position="absolute"
-                                  top=0
-                                  left=0
-                                  width="100%"
-                                  height="100%"
-                                  z-index=(frame.route == onboardShownRoute ? 2 : 1)
-                                  title=`Preview of ${frame.name}`
-                                  testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
-                            if onboardLoading:
-                              for shown in onboardShown key=shown.route:
-                                row position="absolute" left=0 right=0 bottom=10 z-index=3 justify-content="center" pointer-events="none" animation=(still ? "none" : "veilIn 160ms ease-out 150ms both") testId="onboarding-loading":
-                                  row class=FloatingBar gap=6 align-items="center" padding="4px 10px" color="ink.secondary" white-space="nowrap" role="status" aria-label=`Loading ${shown.name}`:
-                                    column display="flex" animation=(still ? "none" : "nativeSpin 1s linear infinite"):
-                                      Icon(name="refresh-cw", size=12, angle=0)
-                                    text "Loading…" font="type.caption"
+                          if onboarding.needsModule:
+                            ModuleNotice()
+                          else:
+                            column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box":
+                              column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview":
+                                for frame in onboardFrames key=frame.route:
+                                  iframe sandbox="allow-scripts allow-same-origin allow-forms" src=frame.previewSource display="block"
+                                    load=onboardFrameLoaded(frame.route, frame.state == "")
+                                    message=onboardFrameMessage(frame.route)
+                                    position="absolute"
+                                    top=0
+                                    left=0
+                                    width="100%"
+                                    height="100%"
+                                    z-index=(frame.route == onboardShownRoute ? 2 : 1)
+                                    title=`Preview of ${frame.name}`
+                                    testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
+                              if onboardLoading:
+                                for shown in onboardShown key=shown.route:
+                                  row position="absolute" left=0 right=0 bottom=10 z-index=3 justify-content="center" pointer-events="none" animation=(still ? "none" : "veilIn 160ms ease-out 150ms both") testId="onboarding-loading":
+                                    row class=FloatingBar gap=6 align-items="center" padding="4px 10px" color="ink.secondary" white-space="nowrap" role="status" aria-label=`Loading ${shown.name}`:
+                                      column display="flex" animation=(still ? "none" : "nativeSpin 1s linear infinite"):
+                                        Icon(name="refresh-cw", size=12, angle=0)
+                                      text "Loading…" font="type.caption"
                   if onboardTab == "data":
                     column flex=1 min-height=0 gap=12 padding=16:
                       if onboarding.notice != "":
@@ -5497,6 +5511,14 @@ component SelectionBox:
       box-sizing="border-box"
       border="1px solid accent"
       background-color="canvas.handle"
+
+component ModuleNotice:
+  view:
+    column width="100%" height="100%" box-sizing="border-box" padding=16 align-items="center" justify-content="center" background-color="surface.panel" color="ink.primary" gap=8 text-align="center" role="status" testId="module-preview-notice":
+      text "To preview a remote or LAN app, restart Studio with" font="type.body"
+        max-width=280
+      text "bun run dev:exact3 --module-previews" font="type.mono"
+        max-width="100%"
 
 component ScreenView:
   props:

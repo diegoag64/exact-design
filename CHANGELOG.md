@@ -84,7 +84,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Exact3 Studio keeps the editor visible but inactive behind setup, restores monospaced route labels and removes the focus outline around the window.
+- Exact3 Studio focuses the setup heading, keeps the editor visible but inactive behind it, and restores monospaced text for routes, paths and diffs.
+- Studio now explains how to open remote and LAN previews when running with Exact3 discovery.
 
 - Full-screen Preview in Exact3 Studio now keeps keyboard focus out of the editor. Escape from Close Preview dismisses the dialog and returns focus to Preview.
 

@@ -11,7 +11,7 @@ import { checkGraphics, mountPublication, publishedOrigin } from './tests/public
 import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
-import { emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
+import { setupFocus, setupPreview, emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
 
 const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -200,11 +200,8 @@ async function connection() {
     await backdrop.waitFor();
     assert.ok(await backdrop.evaluate(el => !!el.closest('[inert]')), 'Onboarding must keep the visible canvas inert');
     assert.equal(await get('canvas-loading').isVisible(), false, 'Setup must reveal the canvas under the scrim');
-    assert.ok(await get('onboarding').evaluate(panel => {
-      const dialog = panel.closest('[role="dialog"]');
-      return dialog?.contains(document.activeElement) && getComputedStyle(dialog).outlineStyle === 'none';
-    }), 'Focus stays in setup without outlining the window');
-    assert.equal(await get('onboarding-screen-0').locator('[data-onboarding-path]').evaluate(
+    assert.equal(await get('module-preview-notice').count(), 0);
+    assert.equal(await get('onboarding-screen-0').getByText('/', { exact: true }).evaluate(
       path => getComputedStyle(path).fontFamily,
     ), 'ui-monospace, monospace');
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
@@ -672,6 +669,8 @@ try {
         passed++;
       }
       if (matches('preview focus')) {
+        await setupFocus(engine, studio, ember);
+        if (engine === browser) await setupPreview(engine, studio, helper);
         await studioPreviewFocus(engine, studio, ember);
         console.log('PASS', engine.browserType().name(), 'Studio preview focus and embedded Ember keyboard input');
         passed++;

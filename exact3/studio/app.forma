@@ -56,4 +56,4 @@ theme
   type.caption = 11px/1.4 system-ui
   type.frame-size = 9.5px/1.4 system-ui
   type.heading = 13px/1.4 system-ui
-  type.mono = 11px/1.5 ui-monospace
+  type.mono = 11px/1.5 ui-monospace, monospace
