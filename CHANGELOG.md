@@ -98,6 +98,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- In Exact3 Ember, tabbing to Search foods now highlights the entire field, including its icon, in the app and in Studio Preview.
+
 - Exact3 Ember previews keep the selected meal, date and search field in sync when a single action changes them together on the new SDK.
 
 - Exact3 Ember lets you choose a readable journal when another saved copy is damaged. You can retry a failed open or refresh without reloading. Ember keeps the original copies intact.

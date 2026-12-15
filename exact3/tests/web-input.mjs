@@ -89,6 +89,14 @@ export async function studioShortcuts(browser, studio) {
   }
 }
 
+async function checkFocusRing(control) {
+  const ring = await control.evaluate(el => {
+    const style = getComputedStyle(el.matches('input') ? el.parentElement : el);
+    return [el.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.outlineOffset];
+  });
+  assert.deepEqual(ring, [true, 'solid', '2px', '2px']);
+}
+
 export async function emberInput(browser, origin, site) {
   const page = await browser.newPage({
     hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 },
@@ -103,6 +111,17 @@ export async function emberInput(browser, origin, site) {
     const stops = () => tabs.evaluateAll(nodes => nodes.filter(n => n.tabIndex === 0).map(n => n.dataset.testid));
     await page.locator('[role="tablist"]:not([inert])').waitFor();
     assert.deepEqual(await stops(), ['tab-today']);
+    // Compare the module's SVG ring and its Contract card after live preference changes.
+    const expectMotion = (ring, card) => page.waitForFunction(([ring, card]) => {
+      const energy = document.querySelector('[data-testid="energy"]');
+      const arc = energy?.querySelector('circle[stroke-dashoffset]');
+      return arc && getComputedStyle(arc).animationName === ring && getComputedStyle(energy).animationName === card;
+    }, [ring, card], { timeout: 5000 });
+    await expectMotion('none', 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+    await expectMotion('ringIn', 'rise');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expectMotion('none', 'none');
     await id('tab-today').focus();
     // Explore without activating. One Shift+Tab must leave the entire strip.
     await page.keyboard.press('End');
@@ -126,6 +145,9 @@ export async function emberInput(browser, origin, site) {
     const dialog = name => page.getByRole('dialog', { name, exact: true }).waitFor();
     await id('fab-diary').tap();
     await dialog('Add to Dinner');
+    await id('add-cancel').focus();
+    await page.keyboard.press('Tab');
+    await checkFocusRing(id('food-search'));
     await id('meal-pick-breakfast').tap();
     await dialog('Add to Breakfast');
     await id('add-cancel').tap();
@@ -226,13 +248,10 @@ export async function studioPreviewFocus(browser, studio, ember) {
     await sheet.locator('h1:focus').waitFor();
     await page.keyboard.press(tab);
     await sheet.locator('[data-testid="add-cancel"]:focus').waitFor();
-    const ring = await sheet.getByTestId('add-cancel').evaluate(el => {
-      const style = getComputedStyle(el);
-      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
-    });
-    assert.deepEqual(ring, ['solid', '2px', '2px']);
+    await checkFocusRing(sheet.getByTestId('add-cancel'));
     await page.keyboard.press(tab);
     await sheet.locator('[data-testid="food-search"]:focus').waitFor();
+    await checkFocusRing(sheet.getByTestId('food-search'));
     await page.keyboard.type('pizza');
     await sheet.getByTestId('food-pizza').waitFor();
     assert.equal(await sheet.getByTestId('food-search').inputValue(), 'pizza');
