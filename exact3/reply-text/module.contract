@@ -1,0 +1,4 @@
+module:
+  view reply-text:
+    prop runs: string
+    prop source: string

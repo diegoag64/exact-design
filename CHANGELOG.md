@@ -6,11 +6,13 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- The Exact3 Mac data probe now shows bold, italic, inline code and strikethrough in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.
+
 - The Exact3 Mac view probe now shows Studio’s alignment lines and gap measurements. Toggle **Gaps** and **Move guide** to check both sides of a frame.
 
 - The Exact3 macOS view probe now supports two-axis wheel panning and pointer-centered zoom with a pinch or Control or Command plus the wheel. Studio uses the same camera action on web and macOS.
 
-- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [native view probe](docs/development.md#studio-data-on-exact3) can now load live Ember through its local bridge. The full editor still needs a native reply view and further host support.
+- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [native view probe](docs/development.md#studio-data-on-exact3) can now load live Ember through its local bridge. The full editor still needs further host support.
 
 - Run `bun run test:exact3:mac-data` to try Studio’s workspace edits and live data updates in a signed Mac probe with temporary storage.
 
