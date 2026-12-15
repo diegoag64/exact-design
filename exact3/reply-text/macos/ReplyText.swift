@@ -8,7 +8,12 @@ final class ReplyTextModule: ExactModule {
 }
 
 private final class ReplyText: LocalReplyText_ReplyText {
-  private let label = ReplyLabel(wrappingLabelWithString: "")
+  private let label: ReplyLabel = {
+    let label = ReplyLabel(wrappingLabelWithString: "")
+    // Preserve runs when AppKit hands a read-only selection to its field editor.
+    label.allowsEditingTextAttributes = true
+    return label
+  }()
   override var view: NSView { label }
 
   override func update(_ props: Props) {
