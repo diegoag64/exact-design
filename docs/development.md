@@ -502,7 +502,20 @@ bun tools/agent-chat.ts http://127.0.0.1:5174 "Make the cards a little rounder" 
 
 **Revert** and **Reapply** in the timeline send the entry's `kept` back with `revert` or `reapply` on `/agent/action`, so the helper needs no memory of the conversation. `AgentChat.revert` unpacks and checks it, then takes the same path as Undo (`flip`): the project's identity, the folder the change was made in, unapplied design drafts, the `git merge-file` merge, and `writeChanges` for the whole batch. While the answer's card is still in the conversation, the card's own Undo runs instead, so the card and the entry show one state. A source that already matches is left alone and the entry takes the state it asked for.
 
-Tests use a scripted model (`tools/agent-fixture.ts`) and never contact a provider.
+The standard test suites use a scripted model and never contact a provider.
+
+### Exact3 chat editing and undo
+
+Run `bun run test:exact3:chat fixture` for a local Chromium check. It starts Studio and a disposable Ember copy on ports 5473–5475 (override with `DESIGN_PORT`). Only the model is scripted. The check asks Studio to rename the Water heading on Today, then uses Undo and Redo in Chat. It clears the conversation, reloads Studio and reverts the saved change from Timeline. Each step compares the source files and waits for the published canvas preview to match.
+
+For a real turn, explicitly choose **one** of the following commands. Use a clean demo checkout. The selected program uses your signed-in account and plan. Its provider receives the prompt, route and theme context, and any source excerpts requested through Studio’s tools. The temporary folder protects your working files from edits. It does not redact the demo source.
+
+```sh
+bun run test:exact3:chat codex
+bun run test:exact3:chat claude
+```
+
+The launcher offers only the requested provider, selects its first available model and limits the chat to the temporary Ember folder. It prints the model ID and each completed check. A missing sign-in or a reply without the requested edit cannot pass the check.
 
 ## Preview limits
 

@@ -1,15 +1,17 @@
 import {test,expect,afterAll} from 'bun:test';
-import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {appFile,diffLines,mergeChanges,packChange,swapChanges,unpackChange,writeChanges} from '../tools/change-set';
-import {runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
+import {instructions,runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
 import {CodexLine,serversOff} from '../tools/agent-codex';
 import {ClaudeLine,toolServer} from '../tools/agent-claude';
 import {agentEnvironment,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
 import {openApp,type AgentChat} from '../tools/agent-chat';
 import {fixtureService} from '../tools/agent-fixture';
+import {builds,type Build} from '../tools/exact3-inspection';
+import {chatService} from '../exact3/tests/chat-service';
 import {movedLine} from '../tools/design-session';
 
 const made:string[]=[],pass=async()=>{};
@@ -19,6 +21,23 @@ async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\
   for(const [f,t]of Object.entries(files))await writeFile(join(dir,f),t);
   return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
 }
+
+test('the provider check confines chat to its private Exact3 app and keeps TypeScript read-only',async()=>{
+  const origin='http://127.0.0.1:5988';
+  const copy=await app({'app.ts':'export function data() { return 1; }'});
+  const dir=await realpath(copy.dir);
+  const service=await chatService('fixture',origin,dir);
+  try{
+    builds.set(origin,{dir} as Build);
+    expect((await service.deps.open(origin)).dir).toBe(dir);
+    expect(await instructions(dir)).toContain('read app.ts');
+    expect((await appFile(dir,'app.ts')).path).toBe(join(dir,'app.ts'));
+    await expect(appFile(dir,'app.ts',true)).rejects.toThrow('read-only');
+    await expect(service.deps.open('http://127.0.0.1:5989')).rejects.toThrow('paired Ember');
+    builds.set(origin,{dir:dir+'-other'} as Build);
+    await expect(service.deps.open(origin)).rejects.toThrow('disposable Ember');
+  }finally{service.stop();builds.delete(origin);}
+});
 
 test('a batch is checked as a whole before any of it is written',async()=>{
   const a=await app(),changes=[{file:'app.contract',before:await a.read('app.contract'),after:'new\n'},{file:'new.contract',before:null,after:'made\n'}];

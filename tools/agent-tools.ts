@@ -143,7 +143,7 @@ export async function runTool(app:AgentApp,name:string,input:any):Promise<ToolRe
 /** How the model should work here. The Contract card teaches the language; the rest is what the studio needs of it. */
 export async function instructions(dir?:string){
   const local=[...exact3Builds.values()].some(b=>b.dir===dir);
-  const card=local?'Use Exact3 Slate syntax. Limit edits to top-level Contract and Forma files. The shared TypeScript data module lives outside this folder. Follow app.contract for indentation and block delimiters. Check the Contract vocabulary when unsure.':await readFile(resolve(sdk,'docs/card.md'),'utf8').catch(()=>'');
+  const card=local?'Use Exact3 Slate syntax. Limit edits to top-level Contract and Forma files. You may read app.ts for context. It is read-only in the Exact3 preview. Follow app.contract for indentation and block delimiters. Check the Contract vocabulary when unsure.':await readFile(resolve(sdk,'docs/card.md'),'utf8').catch(()=>'');
   return `You are the design partner inside Exact Design, a canvas that shows every screen of the person’s app live, at several sizes. They ask for changes in words and watch the canvas. You change the app’s source with your tools, and the canvas updates a moment after each save.
 
 # The app

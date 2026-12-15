@@ -27,6 +27,7 @@
     "publish:exact3:ember": "bun exact3/run.ts --publish-ember",
     "check:exact3": "bun exact3/run.ts --check-web",
     "test:exact3": "bun exact3/run.ts --test",
+    "test:exact3:chat": "bun exact3/run.ts --chat-check",
     "compare:exact3": "node exact3/compare.mjs"
   },
   "packageManager": "bun@1.4.2"
