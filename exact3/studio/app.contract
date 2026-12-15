@@ -715,6 +715,8 @@ component Studio:
     dataReady = true
   state preparedPreview = false
   action dataChanged(channel: string):
+    if channel == "ready":
+      dataStarted()
     if channel == "resume-preview":
       preparedPreview = true
     if channel == "unavailable":
@@ -2114,7 +2116,7 @@ component Studio:
       if openingWorkspace:
         if dataUnavailable || failed(doc):
           column position="absolute" inset=0 z-index=1000 background-color="surface.canvas" align-items="center" justify-content="center" padding=24:
-            text "Studio could not open local storage. Reload in a browser with service workers enabled." role="alert" text-align="center"
+            text (onMac ? "Studio could not open the workspace. Restart the local data service." : "Studio could not open local storage. Reload in a browser with service workers enabled.") role="alert" text-align="center"
         else:
           text "Opening workspace…" role="status" position="absolute" width=1 height=1 overflow="hidden"
       // Theme colours come first, so a pick follows the app's light and dark values; a custom value stays available.

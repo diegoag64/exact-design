@@ -30,6 +30,7 @@
     "test:exact3": "bun exact3/run.ts --test",
     "test:exact3:chat": "bun exact3/run.ts --chat-check",
     "test:exact3:mac-views": "bun exact3/tests/mac-views.ts",
+    "test:exact3:mac-data": "bun test exact3/tests/mac-data-service.test.ts && bun exact3/tests/mac-data.ts",
     "compare:exact3": "node exact3/compare.mjs"
   },
   "packageManager": "bun@1.4.2"

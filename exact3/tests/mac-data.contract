@@ -1,0 +1,48 @@
+// Uses Studio's real document and mutation schemas in a disposable workspace.
+component App:
+  state dataReady = false
+  state unavailable = false
+  state previewNotified = false
+  action dataChanged(channel: string):
+    if channel == "ready":
+      dataReady = true
+    if channel == "unavailable":
+      unavailable = true
+    if channel == "previews":
+      previewNotified = true
+      refresh sizes
+  resource doc = document("", 123456789) when dataReady as shape Document else empty()
+  resource sizes = previews("[{\"url\":\"http://127.0.0.1/\"}]") when doc.canUndo as shape PreviewSizes else empty()
+  mutation edited as shape Reply queue refreshes doc
+  mutation moved as shape Reply queue refreshes doc
+  action editScreen(op: string):
+    send edited = edit(doc.projectKey, op, "", "", 0, 0, 123456790)
+  state saving = false
+  action move:
+    saving = true
+    send moved = camera(doc.projectKey, 14, -9, 1.25, "")
+  state started = false
+  action start:
+    started = true
+    editScreen("screen")
+  task exercise when doc.projectKey != "" && !started && doc.cameraX != 14:
+    after(1, start)
+  // The helper's error fallback also counts every requested frame as loaded.
+  derive refreshed = previewNotified && sizes.signature == "[[\"preview\",600,true]]"
+  task saveCamera when started && doc.canUndo && refreshed && !saving:
+    after(1, move)
+  view:
+    column gap=12 padding=24:
+      studio-data load=dataStarted message=dataChanged position="absolute" width=0 height=0
+      if unavailable || failed(doc):
+        text "Workspace unavailable"
+      elif doc.projectKey == "":
+        text "Opening workspace…"
+      else:
+        text doc.name
+        text `Screens ${doc.groups.length}`
+        text `Camera ${doc.cameraX} ${doc.cameraY} × ${doc.cameraZoom}`
+        row gap=12:
+          button "Add screen" press=editScreen("screen")
+          button "Undo" press=editScreen("undo")
+          button "Redo" press=editScreen("redo")
