@@ -13,6 +13,10 @@ component App:
       refresh sizes
   resource doc = document("", 123456789) when dataReady as shape Document else empty()
   resource sizes = previews("[{\"url\":\"http://127.0.0.1/\"}]") when doc.canUndo as shape PreviewSizes else empty()
+  resource transcript = chat("fixture") when dataReady as shape ChatStatus else empty()
+  derive rows = transcript.entries.slice(0, 3)
+  derive formatted = rows.filter(e => e.markdown && e.id == "answer").length == 1
+  derive literal = rows.filter(e => !e.markdown && (e.id == "user" || e.id == "link")).length == 2
   mutation edited as shape Reply queue refreshes doc
   mutation moved as shape Reply queue refreshes doc
   action editScreen(op: string):
@@ -29,7 +33,7 @@ component App:
     after(1, start)
   // The helper's error fallback also counts every requested frame as loaded.
   derive refreshed = previewNotified && sizes.signature == "[[\"preview\",600,true]]"
-  task saveCamera when started && doc.canUndo && refreshed && !saving:
+  task saveCamera when started && doc.canUndo && refreshed && formatted && literal && !saving:
     after(1, move)
   view:
     column gap=12 padding=24:
@@ -46,3 +50,8 @@ component App:
           button "Add screen" press=editScreen("screen")
           button "Undo" press=editScreen("undo")
           button "Redo" press=editScreen("redo")
+        for e in transcript.entries key=e.id:
+          if e.kind == "user":
+            text e.text
+          if e.kind == "text":
+            studio-reply reply=e.text

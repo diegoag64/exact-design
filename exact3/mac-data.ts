@@ -1,3 +1,4 @@
+import { replyFormatter } from './mac-replies';
 import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -7,7 +8,7 @@ import { metadata } from './validate';
 type Endpoint = { origin: string; token: string };
 
 // Stage an app-private build. A native host has no serving origin and cannot
-// use the browser worker. Keep every source's schema and JSON body intact.
+// use the browser worker. Preserve source arguments and add reply formatting only on Mac.
 export async function stageMacData(app: string, endpoint: Endpoint) {
   const module = resolve(app, 'modules/studio-data');
   await cp(resolve(import.meta.dir, 'studio-data'), module, { recursive: true });
@@ -59,6 +60,7 @@ function diskStorage(root: string) {
 export async function startMacData(root: string, helper: string) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const storage = diskStorage(root);
+  const formatReplies = await replyFormatter();
   const token = randomUUID();
   const { sources } = metadata(resolve(import.meta.dir, 'studio'), ['app.contract']);
   let active: { dispatch: ReturnType<typeof dataSession>; close: () => void } | undefined;
@@ -96,7 +98,7 @@ export async function startMacData(root: string, helper: string) {
       if (!active) return new Response(null, { status: 409 });
       try {
         const value = await active.dispatch(name, await req.json());
-        return Response.json(value ?? null, { headers: { 'cache-control': 'no-store' } });
+        return Response.json(name === 'chat' ? formatReplies(value) : value ?? null, { headers: { 'cache-control': 'no-store' } });
       } catch (error) {
         return new Response(null, { status: error instanceof Error && error.name === 'AbortError' ? 409 : 500 });
       }

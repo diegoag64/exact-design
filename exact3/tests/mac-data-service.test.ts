@@ -82,3 +82,20 @@ test('Mac editor authenticates sources, reuses streams and persists each workspa
     helper.stop(true);
   }
 }, 12000);
+
+test('Mac chat accepts only assistant replies supported by the pinned reader', async () => {
+  const { replyFormatter } = await import('../mac-replies');
+  const format = await replyFormatter();
+  const missing = await replyFormatter(resolve(import.meta.dir, 'missing-reader.wasm'));
+  const entries = [
+    '**bold**\n\n- `code`', '[link](https://example.com)', '![photo](photo.jpg)',
+    'é'.repeat(8192), 'é'.repeat(8193), '**a** b '.repeat(300), '',
+  ].map(text => ({ kind: 'text', text }));
+  entries.push({ kind: 'user', text: '**bold**' }, { kind: 'step', text: '**bold**' });
+  const chat = { entries };
+  const result = format(chat);
+  expect(result.entries.map(e => e.markdown)).toEqual([true, false, false, true, false, false, false, false, false]);
+  expect(result.entries.map(e => e.text)).toEqual(entries.map(e => e.text));
+  expect(missing(chat).entries.every(e => !e.markdown)).toBe(true);
+  expect(entries[0]).not.toHaveProperty('markdown');
+});
