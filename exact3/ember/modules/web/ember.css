@@ -39,9 +39,14 @@ button {
 /* Keep the focus ring outside the control, including inside Studio frames. */
 @media (forced-colors: none) {
   button:focus-visible,
-  input:focus-visible {
+  input:focus-visible,
+  [data-sheet] header :has(> input:focus-visible) {
     outline: 2px solid var(--AccentColor);
     outline-offset: 2px;
+  }
+  /* The search icon and input share one rounded field. */
+  [data-sheet] header input:focus-visible {
+    outline: none;
   }
 }
 dialog[role='alertdialog'] {

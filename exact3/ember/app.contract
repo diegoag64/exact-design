@@ -637,7 +637,6 @@ component App:
                         aria-label="Search foods"
                         autocomplete="off"
                         enterkeyhint="search"
-                        outline="none"
                         flex=1
                         min-width=0
                         height=46
