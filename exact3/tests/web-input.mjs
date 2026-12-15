@@ -186,15 +186,83 @@ export async function studioPreviewFocus(browser, studio, ember) {
     await open();
     const frame = get('live-screen').locator('iframe[title="Live app preview"]').contentFrame();
     await frame.getByTestId('water-count').filter({ hasText: '5 of 8' }).first().waitFor();
-    await frame.getByTestId('water-more').first().focus();
+    // Exercise sequential navigation across the frame boundary. Focusing
+    // controls directly would also pass if the frame were skipped by Tab.
+    // macOS WebKit skips ordinary buttons with plain Tab by default.
+    const tab = process.platform === 'darwin' && browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab';
+    async function tabTo(target, key = tab) {
+      const path = [];
+      for (let i = 0; i < 32; i++) {
+        await page.keyboard.press(key);
+        if (await target.evaluate(el => el.matches(':focus'))) return;
+        path.push(await frame.locator(':focus').evaluateAll(els => els[0]?.dataset.testid || 'outside'));
+      }
+      assert.fail(key + ' missed ' + target + ' via ' + path.join(', '));
+    }
+    await tabTo(frame.getByTestId('water-more').first());
     await page.keyboard.press('Enter');
     await frame.getByTestId('water-count').filter({ hasText: '6 of 8' }).first().waitFor();
-    await frame.getByTestId('add-dinner').first().focus();
+    const chromium = browser.browserType().name() === 'chromium';
+    if (chromium) {
+      // Hold the real traversal past the old two-paint fallback. The browser
+      // still owns every history entry and both navigation promises.
+      await frame.locator('body').evaluate(() => {
+        const traverse = navigation.traverseTo;
+        navigation.traverseTo = function (...args) {
+          const call = (async () => {
+            for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+            return traverse.apply(this, args);
+          })();
+          return {
+            committed: call.then(result => result.committed),
+            finished: call.then(result => result.finished),
+          };
+        };
+      });
+    }
+    await tabTo(frame.getByTestId('add-dinner').first());
     await page.keyboard.press('Enter');
-    await frame.getByTestId('add-cancel').waitFor();
+    const sheet = frame.getByRole('dialog', { name: 'Add to Dinner' });
+    await sheet.locator('h1:focus').waitFor();
+    await page.keyboard.press(tab);
+    await sheet.locator('[data-testid="add-cancel"]:focus').waitFor();
+    const ring = await sheet.getByTestId('add-cancel').evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+    });
+    assert.deepEqual(ring, ['solid', '2px', '2px']);
+    await page.keyboard.press(tab);
+    await sheet.locator('[data-testid="food-search"]:focus').waitFor();
+    await page.keyboard.type('pizza');
+    await sheet.getByTestId('food-pizza').waitFor();
+    assert.equal(await sheet.getByTestId('food-search').inputValue(), 'pizza');
     await page.keyboard.press('Escape');
     await frame.getByTestId('add-cancel').waitFor({ state: 'detached' });
     assert.ok(await dialog.isVisible());
+    await frame.locator('[data-testid="add-dinner"]:focus').waitFor();
+    assert.equal(await frame.locator('body').evaluate(el => el.ownerDocument.location.pathname), '/');
+    if (chromium) {
+      await frame.locator('body').evaluate(() => navigation.forward().finished.then(() => {}));
+      await sheet.waitFor();
+      assert.equal(await frame.locator('body').evaluate(() => location.pathname), '/diary/add');
+      await frame.locator('body').evaluate(() => navigation.back().finished.then(() => {}));
+      await frame.locator('[data-testid="add-dinner"]:focus').waitFor();
+    }
+    await tabTo(get('close-preview'), 'Shift+' + tab);
+    await page.keyboard.press('Enter');
+    await closed();
+
+    // A different parent route must also survive dismissal. Keep checking
+    // focus return when Studio's Close button is clicked.
+    await open();
+    await frame.getByTestId('tab-activity').click();
+    const workout = frame.getByTestId('log-workout');
+    await workout.focus();
+    await page.keyboard.press('Enter');
+    await frame.getByRole('dialog', { name: 'Log workout' }).locator('h1:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await frame.locator('[data-testid="log-workout"]:focus').waitFor();
+    assert.equal(await frame.locator('body').evaluate(el => el.ownerDocument.location.pathname), '/activity');
     await get('close-preview').click();
     await closed();
   } finally {
