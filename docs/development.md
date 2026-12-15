@@ -24,7 +24,7 @@ Rerun `bun run setup:exact3` and restart the launcher after a pin change or an e
 - `bun run build:exact3` publishes release sites for Studio and Ember under a new directory in `.exact/exact3-web`. It prints both paths. Use the launcher for live inspection and the helper.
 - `bun run check:exact3` runs the SDK's `exact check web` in both apps and exits nonzero if either fails. Identical diagnostics are grouped by message with distinct source locations.
 - `bun run test:exact3` checks Apply and theme proposals on a scratch app, then runs the existing Studio and Ember scenario files in isolated browser contexts on ports 5373–5375 and temporary fixture ports. Use `CASE='ember|onboarding'` to filter by app or title. Native, Expo and chat scenarios use local fixtures. Run `CASE='^ember|^connection' bun run test:exact3` for the Ember and connection checks. These include [a small data-only screen](../exact3/tests/ember-data.contract) built by the official web publisher and two-tab tests on standalone and Studio-connected Ember.
-- With both versions already running, `bun run compare:exact3` takes eight Studio and sixteen Ember screenshot pairs in fresh browser contexts. Use `CASE='^studio'` for the editor in both themes, a narrow window, a selected layer, live Today previews in both themes, onboarding and full-screen Preview. The connected captures include the different server addresses. Review the PNG pairs under `.exact/exact3-visuals`. The reported percentage counts pixels where any RGB channel differs by more than eight levels. Use `CASE=diary` to compare one screen or `CASE='-desktop$'` for the Add Food and Log Workout sheets opened directly.
+- With both versions already running, `bun run compare:exact3` takes eight Studio and twenty Ember screenshot pairs in fresh browser contexts. Use `CASE='^studio'` for the editor in both themes, a narrow window, a selected layer, live Today previews in both themes, onboarding and full-screen Preview. The connected captures include the different server addresses. Review the PNG pairs under `.exact/exact3-visuals`. The reported percentage counts pixels where any RGB channel differs by more than eight levels. Use `CASE=diary` to compare one screen or `CASE='-desktop$'` for the Add Food and Log Workout sheets opened directly. Use `CASE='-keyboard$'` for the four phone and desktop pairs after Tab focuses Close. Keep both sets. On direct links the original app leaves focus on the page while Exact3 focuses the sheet heading, which draws a visible ring.
 
 For web controls, check the clickable area as well as the visible icon. The Studio tree and Plan options chevrons use 24px-wide buttons. Keep the neighboring labels and toolbar buttons clear of those hit areas. The interaction and connection tests check which control receives input near each edge.
 
@@ -44,7 +44,7 @@ Studio's `Menu` style hides popovers in the prerender. The [editor stylesheet](.
 
 Run `CASE='web input' bun run test:exact3` for keyboard navigation, sheet names and simulated touch in both Ember builds, plus touch selection in connected Studio. The keyboard check moves focus to another tab without activating it, leaves the strip and verifies that Tab returns to the selected screen.
 
-Run `CASE='preview focus' bun run test:exact3` to check the full-screen Studio dialog, focus return, keyboard input in Ember and Escape inside an embedded sheet. Add `--module-previews` to repeat it with the compatibility module. Contract owns whether Preview is mounted. The web module presents the shared dialog with `showModal()` so the browser keeps the editor inert. A native Studio host will need equivalent focus handling.
+Run `EXACT3_WEBKIT=1 CASE='^preview focus$' bun run test:exact3` to check the full-screen Studio dialog and keyboard navigation into and out of Ember. The test uses Option+Tab in macOS WebKit to include ordinary buttons. It checks both sheet openers and their routes after Escape. Add `--module-previews` to repeat it with the compatibility module. Contract owns whether Preview is mounted. The web module presents the shared dialog with `showModal()` so the browser keeps the editor inert. A native Studio host will need equivalent focus handling.
 
 To repeat these checks in Playwright WebKit as well as Chrome, run the following commands from the repository root.
 
@@ -147,6 +147,10 @@ An optional `entrySequence` in the journal header advances on each food addition
 The database is local to this browser. Clearing site data removes the journal. A different origin, device or profile cannot import it automatically. Wait for the updated totals or sheet dismissal before closing the page. Storage failures leave the last committed revision intact. Check browser storage access and available space before retrying.
 
 Run `CASE='shared journal|storage migration|ember data publication' bun run test:exact3` to check two different published plans on the same origin, v1 imports, simultaneous writes, stale tabs, a 5,000-entry diary, transaction rollback and unavailable storage.
+
+### Keyboard focus in embedded Ember
+
+In a sandboxed Playwright WebKit frame, the browser can reject the SDK’s history traversal after a sheet closes. Ember watches the sheet opened by a history push. If the same sheet entry remains after dismissal and no navigation is underway, Ember replaces its address and state with the previous entry’s and restores focus when it fell to the body. This can leave two adjacent entries with the same address. It avoids moving Studio’s history and leaves standalone Ember on the SDK’s normal path.
 
 ### Standalone Ember on Exact3
 

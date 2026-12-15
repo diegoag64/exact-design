@@ -36,6 +36,12 @@ const pairs = [
   ['food-desktop', '/diary/add', 'food-search', 1440, 900, 'light'],
   ['workout-desktop', '/activity/log', 'save-workout', 1280, 720, 'dark'],
 ];
+// Keep cold arrival captures too. The two hosts give initial focus to
+// different elements, but the first keyboard stop should be the same.
+for (const [name, route, id, width, height, theme] of pairs.slice()) {
+  if (route === '/diary/add' || route === '/activity/log')
+    pairs.push([name + '-keyboard', route, id, width, height, theme]);
+}
 async function compare(images) {
   const canvas = document.createElement('canvas');
   canvas.width = innerWidth;
@@ -108,6 +114,11 @@ try {
         }
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(600);
+        if (name.endsWith('-keyboard')) {
+          await page.keyboard.press('Tab');
+          const close = route === '/diary/add' ? 'add-cancel' : 'log-cancel';
+          await page.locator(`[data-testid="${close}"]:focus-visible`).waitFor({ timeout: 3000 });
+        }
         const path = resolve(out, name + '-' + label + '.png');
         images.push((await page.screenshot({ path, animations: 'disabled' })).toString('base64'));
       }

@@ -75,6 +75,38 @@ function mountTabs(root, signal) {
   }, { signal });
 }
 
+// In a sandboxed WebKit frame, traverseTo can reject with InvalidStateError
+// after Contract already dismissed the sheet. Remember only the entry that
+// opened it. Never step back through the enclosing Studio's joint history.
+function mountSheetReturn(root, signal) {
+  if (window === window.top || !window.navigation) return;
+  let watch;
+  signal.addEventListener('abort', () => watch?.disconnect(), { once: true });
+  navigation.addEventListener('currententrychange', event => {
+    if (event.navigationType !== 'push') return;
+    watch?.disconnect();
+    const sheet = root.querySelector('[data-sheet]');
+    if (!sheet) return;
+    const entry = navigation.currentEntry;
+    const parent = event.from;
+    const opener = document.activeElement;
+    watch = new MutationObserver(() => {
+      if (sheet.isConnected) return;
+      watch.disconnect();
+      // Leave successful traversal, other navigations and user focus alone.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (signal.aborted || navigation.currentEntry !== entry || navigation.transition ||
+            root.querySelector('[data-sheet]') || !parent.url) return;
+        history.replaceState(null, '', parent.url);
+        navigation.updateCurrentEntry({ state: parent.getState() });
+        if (document.hasFocus() && document.activeElement === document.body && root.contains(opener))
+          opener.focus({ preventScroll: true });
+      }));
+    });
+    watch.observe(sheet.parentElement, { childList: true });
+  }, { signal });
+}
+
 // Contract owns the selected value and tab stop. Route arrow keys through
 // the same button press as a pointer so shared previews update together.
 function moveRadio(event) {
@@ -110,6 +142,7 @@ export function create(tag, element, raw, send) {
       if (!root || lifetime.signal.aborted) return;
       root.addEventListener('keydown', moveRadio, { signal: lifetime.signal });
       mountTabs(root, lifetime.signal);
+      mountSheetReturn(root, lifetime.signal);
       mountIcons(root, lifetime.signal);
     });
     return {

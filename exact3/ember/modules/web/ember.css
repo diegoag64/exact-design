@@ -36,6 +36,14 @@ button {
   cursor: pointer;
   font-weight: 500;
 }
+/* Keep the focus ring outside the control, including inside Studio frames. */
+@media (forced-colors: none) {
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--AccentColor);
+    outline-offset: 2px;
+  }
+}
 dialog[role='alertdialog'] {
   box-sizing: border-box;
   width: min(22rem, calc(100% - 32px));
