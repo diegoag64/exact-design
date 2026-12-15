@@ -1,3 +1,4 @@
+import { installMacGuides } from '../mac-marks';
 import { testLivePreview } from './live-preview';
 import { installMacPreviews } from '../mac-previews';
 import { previewProjects } from '../builtin-previews';
@@ -15,6 +16,8 @@ const dir = await mkdtemp(resolve(tmpdir(), 'studio-mac-views-'));
 const cwd = resolve(dir, 'app');
 await cp(resolve(import.meta.dir, 'mac-views'), cwd, { recursive: true });
 await cp(resolve(import.meta.dir, '../studio/modules/canvas-input'), resolve(cwd, 'modules/canvas-input'), { recursive: true });
+await installMacGuides(cwd);
+await cp(resolve(import.meta.dir, '../studio/app.forma'), resolve(cwd, 'app.forma'));
 await installMacPreviews(cwd, previewProjects(['http://127.0.0.1:5274'], 5273));
 console.log('Native view probe:', dir);
 const wheel = resolve(dir, 'wheel.swift');
@@ -29,6 +32,7 @@ if (!test.success) process.exit(test.exitCode || 1);
 await testLivePreview(dir);
 
 for (const args of [
+  ['test', 'app.test.contract'],
   ['module', 'inspect', 'macos'],
   ['check', 'macos', 'app.contract'],
   ['build', 'macos', '--out', resolve(dir, 'build')],

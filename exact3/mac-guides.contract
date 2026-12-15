@@ -1,0 +1,51 @@
+// Match studio/render.ts drawGuide. Project workspace coordinates once so
+// the strokes, tick marks, overhang and labels stay fixed in screen points.
+component SnapGuides:
+  props:
+    targetsX: SnapTarget[]
+    targetsY: SnapTarget[]
+    x: number
+    y: number
+    width: number
+    height: number
+    zoom: number
+    panX: number
+    panY: number
+  derive leftEdge = panX + x * zoom
+  derive topEdge = panY + y * zoom
+  view:
+    column position="absolute" inset=0 pointer-events="none" aria-hidden=true:
+      for t in targetsX.filter(t => max(t.value - x, x - t.value) < 0.001).slice(0, 1) key="x":
+        if t.gap:
+          GapMark(horizontal=true, edge=(x > t.guide ? x : x + width), guide=t.guide, pan=panX, zoom=zoom, cross=(topEdge - 30))
+        else:
+          column testId="snap-x" position="absolute" left=(panX + t.guide * zoom) top=(panY + min(t.start, y) * zoom - 12) width=1 height=((max(t.end, y + height) - min(t.start, y)) * zoom + 24) background-color="canvas.guide"
+      for t in targetsY.filter(t => max(t.value - y, y - t.value) < 0.001).slice(0, 1) key="y":
+        if t.gap:
+          GapMark(horizontal=false, edge=(y > t.guide ? y : y + height), guide=t.guide, pan=panY, zoom=zoom, cross=(leftEdge - 14))
+        else:
+          column testId="snap-y" position="absolute" top=(panY + t.guide * zoom) left=(panX + min(t.start, x) * zoom - 12) height=1 width=((max(t.end, x + width) - min(t.start, x)) * zoom + 24) background-color="canvas.guide"
+
+component GapMark:
+  props:
+    horizontal: bool
+    edge: number
+    guide: number
+    pan: number
+    zoom: number
+    cross: number
+  derive distance = max(edge, guide) - min(edge, guide)
+  derive firstPoint = pan + min(edge, guide) * zoom
+  derive length = distance * zoom
+  derive middle = firstPoint + length / 2
+  view:
+    if horizontal:
+      column position="absolute" left=firstPoint top=cross width=length height=1 background-color="canvas.guide"
+      column position="absolute" left=firstPoint top=(cross - 3) width=1 height=6 background-color="canvas.guide"
+      column position="absolute" left=(firstPoint + length) top=(cross - 3) width=1 height=6 background-color="canvas.guide"
+    else:
+      column position="absolute" top=firstPoint left=cross height=length width=1 background-color="canvas.guide"
+      column position="absolute" top=firstPoint left=(cross - 3) height=1 width=6 background-color="canvas.guide"
+      column position="absolute" top=(firstPoint + length) left=(cross - 3) height=1 width=6 background-color="canvas.guide"
+    row position="absolute" left=((horizontal ? middle : cross) - 20) top=((horizontal ? cross - 4 : middle) - 12) width=40 height=12 justify-content="center":
+      text `${round(distance)}` testId=(horizontal ? "gap-x" : "gap-y") font-size=10 line-height="12px" color="canvas.guide"

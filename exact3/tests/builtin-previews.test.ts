@@ -141,7 +141,10 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     expect(contract).toContain('magnification=zoom');
     expect(contract).toContain('testId="canvas-preview"');
     expect(contract).not.toMatch(/^ +iframe /m);
-    expect(JSON.parse(await read('app.json')).modules).toEqual(['studio-data', 'studio-reply', 'studio-marks']);
+    expect(contract).not.toContain('studio-marks');
+    expect(contract).toContain('if snapping:');
+    expect(contract).toContain('SnapGuides(targetsX=scene.snapX, targetsY=scene.snapY');
+    expect(JSON.parse(await read('app.json')).modules).toEqual(['studio-data', 'studio-reply']);
     const ports = [...projects.values()].map(origin => new URL(origin).port);
     expect(await read('modules/project-preview/macos/BridgePorts.swift')).toBe(
       `let previewBridgePorts: Set<Int> = [${ports.join(', ')}]\n`);
