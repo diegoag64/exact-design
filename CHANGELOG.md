@@ -59,6 +59,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Exact3 now uses `expo/exact` at `e5527fa52`. Rerun `bun run setup:exact3` and restart the launcher. For WebKit checks, install the browser from the new SDK as described in [development setup](docs/development.md#exact3-web-migration).
+
 - Both Studio setup commands now fetch pinned SDKs from `expo/exact`. Exact3 uses a project-local checkout by default. Set `EXACT3` to opt into a matching checkout elsewhere.
 
 - Updated Exact3 to `fa6a2bcc0`. Studio runs both the web check and compiler before saving edits, including when a removed resource leaves an extra TypeScript export. If the signature tools are missing, Studio blocks the write and explains how to restore them. Rerun `bun run setup:exact3` and restart Studio.
