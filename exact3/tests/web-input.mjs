@@ -202,6 +202,24 @@ export async function studioPreviewFocus(browser, studio, ember) {
     await tabTo(frame.getByTestId('water-more').first());
     await page.keyboard.press('Enter');
     await frame.getByTestId('water-count').filter({ hasText: '6 of 8' }).first().waitFor();
+    const chromium = browser.browserType().name() === 'chromium';
+    if (chromium) {
+      // Hold the real traversal past the old two-paint fallback. The browser
+      // still owns every history entry and both navigation promises.
+      await frame.locator('body').evaluate(() => {
+        const traverse = navigation.traverseTo;
+        navigation.traverseTo = function (...args) {
+          const call = (async () => {
+            for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+            return traverse.apply(this, args);
+          })();
+          return {
+            committed: call.then(result => result.committed),
+            finished: call.then(result => result.finished),
+          };
+        };
+      });
+    }
     await tabTo(frame.getByTestId('add-dinner').first());
     await page.keyboard.press('Enter');
     const sheet = frame.getByRole('dialog', { name: 'Add to Dinner' });
@@ -223,6 +241,13 @@ export async function studioPreviewFocus(browser, studio, ember) {
     assert.ok(await dialog.isVisible());
     await frame.locator('[data-testid="add-dinner"]:focus').waitFor();
     assert.equal(await frame.locator('body').evaluate(el => el.ownerDocument.location.pathname), '/');
+    if (chromium) {
+      await frame.locator('body').evaluate(() => navigation.forward().finished.then(() => {}));
+      await sheet.waitFor();
+      assert.equal(await frame.locator('body').evaluate(() => location.pathname), '/diary/add');
+      await frame.locator('body').evaluate(() => navigation.back().finished.then(() => {}));
+      await frame.locator('[data-testid="add-dinner"]:focus').waitFor();
+    }
     await tabTo(get('close-preview'), 'Shift+' + tab);
     await page.keyboard.press('Enter');
     await closed();

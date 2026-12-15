@@ -75,35 +75,46 @@ function mountTabs(root, signal) {
   }, { signal });
 }
 
-// In a sandboxed WebKit frame, traverseTo can reject with InvalidStateError
-// after Contract already dismissed the sheet. Remember only the entry that
-// opened it. Never step back through the enclosing Studio's joint history.
+// Sandboxed WebKit can reject the SDK's sheet return without dispatching
+// navigate or navigateerror. Observe the actual commit promise only while
+// the sheet is open. A slow, successful traversal must keep its Forward entry.
 function mountSheetReturn(root, signal) {
-  if (window === window.top || !window.navigation) return;
-  let watch;
-  signal.addEventListener('abort', () => watch?.disconnect(), { once: true });
-  navigation.addEventListener('currententrychange', event => {
-    if (event.navigationType !== 'push') return;
-    watch?.disconnect();
-    const sheet = root.querySelector('[data-sheet]');
-    if (!sheet) return;
-    const entry = navigation.currentEntry;
+  const nav = window.navigation;
+  if (window === window.top || !nav?.traverseTo) return;
+  let release;
+  signal.addEventListener('abort', () => release?.(), { once: true });
+  nav.addEventListener('currententrychange', event => {
+    if (!event.navigationType) return; // SDK state update on the same entry
+    release?.();
+    if (event.navigationType !== 'push' || !root.querySelector('[data-sheet]')) return;
+    const entry = nav.currentEntry;
     const parent = event.from;
     const opener = document.activeElement;
-    watch = new MutationObserver(() => {
-      if (sheet.isConnected) return;
-      watch.disconnect();
-      // Leave successful traversal, other navigations and user focus alone.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (signal.aborted || navigation.currentEntry !== entry || navigation.transition ||
-            root.querySelector('[data-sheet]') || !parent.url) return;
-        history.replaceState(null, '', parent.url);
-        navigation.updateCurrentEntry({ state: parent.getState() });
-        if (document.hasFocus() && document.activeElement === document.body && root.contains(opener))
-          opener.focus({ preventScroll: true });
-      }));
-    });
-    watch.observe(sheet.parentElement, { childList: true });
+    const original = nav.traverseTo;
+    const own = Object.getOwnPropertyDescriptor(nav, 'traverseTo');
+    function observe(key, ...args) {
+      const result = original.call(this, key, ...args);
+      if (key === parent.key && nav.currentEntry === entry) {
+        release?.();
+        result.committed.catch(error => {
+          if (error.name !== 'SecurityError' || signal.aborted || nav.currentEntry !== entry ||
+              nav.transition || root.querySelector('[data-sheet]') || !parent.url) return;
+          // Repair this frame only. history.back() could navigate Studio.
+          history.replaceState(null, '', parent.url);
+          nav.updateCurrentEntry({ state: parent.getState() });
+          if (document.hasFocus() && document.activeElement === document.body && root.contains(opener))
+            opener.focus({ preventScroll: true });
+        });
+      }
+      return result;
+    }
+    nav.traverseTo = observe;
+    release = () => {
+      release = undefined;
+      if (nav.traverseTo !== observe) return;
+      if (own) Object.defineProperty(nav, 'traverseTo', own);
+      else delete nav.traverseTo;
+    };
   }, { signal });
 }
 

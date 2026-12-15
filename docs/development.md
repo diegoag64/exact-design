@@ -150,7 +150,9 @@ Run `CASE='shared journal|storage migration|ember data publication' bun run test
 
 ### Keyboard focus in embedded Ember
 
-In a sandboxed Playwright WebKit frame, the browser can reject the SDK’s history traversal after a sheet closes. Ember watches the sheet opened by a history push. If the same sheet entry remains after dismissal and no navigation is underway, Ember replaces its address and state with the previous entry’s and restores focus when it fell to the body. This can leave two adjacent entries with the same address. It avoids moving Studio’s history and leaves standalone Ember on the SDK’s normal path.
+In a sandboxed Playwright WebKit frame, the browser can reject the SDK’s history traversal after a sheet closes. While the sheet is open, Ember temporarily wraps the frame’s `navigation.traverseTo` to observe the SDK’s commit promise. Only a `SecurityError` on the return to that sheet’s parent can trigger recovery. If the dismissed sheet is still the current history entry, Ember replaces its address and state with the parent’s and restores focus if it fell to the body. This can leave adjacent entries with the same address in WebKit. Standalone Ember uses the SDK’s normal path.
+
+The Chromium preview test delays a successful traversal by three animation frames, then checks that Forward reopens Add Food and Back restores the original button. A timeout cannot distinguish a pending traversal from a failed one.
 
 ### Standalone Ember on Exact3
 
