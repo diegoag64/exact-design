@@ -1,3 +1,4 @@
+import { macControlStyles } from '../mac-controls';
 import { installMacGuides } from '../mac-marks';
 import { testLivePreview } from './live-preview';
 import { installMacPreviews } from '../mac-previews';
@@ -17,6 +18,12 @@ const cwd = resolve(dir, 'app');
 await cp(resolve(import.meta.dir, 'mac-views'), cwd, { recursive: true });
 await cp(resolve(import.meta.dir, '../studio/modules/canvas-input'), resolve(cwd, 'modules/canvas-input'), { recursive: true });
 await installMacGuides(cwd);
+const ui = await readFile(resolve(import.meta.dir, '../studio/ui.contract'), 'utf8');
+// Only bring over the control styles. Studio's other components require
+// editor-specific data attributes and hatches.
+const segments = ui.match(/^style (?:Segmented|Segment|SegmentOn):(?:\n  .+)*/gm);
+if (segments?.length !== 3) throw Error('Missing Studio segment styles');
+await Bun.write(resolve(cwd, 'ui.contract'), macControlStyles(segments.join('\n\n')));
 await cp(resolve(import.meta.dir, '../studio/app.forma'), resolve(cwd, 'app.forma'));
 await installMacPreviews(cwd, previewProjects(['http://127.0.0.1:5274'], 5273));
 console.log('Native view probe:', dir);
