@@ -1,3 +1,4 @@
+import { macKeyframes } from '../mac-keyframes';
 import { macControlStyles } from '../mac-controls';
 import { installMacGuides } from '../mac-marks';
 import { testLivePreview } from './live-preview';
@@ -18,6 +19,11 @@ const cwd = resolve(dir, 'app');
 await cp(resolve(import.meta.dir, 'mac-views'), cwd, { recursive: true });
 await cp(resolve(import.meta.dir, '../studio/modules/canvas-input'), resolve(cwd, 'modules/canvas-input'), { recursive: true });
 await installMacGuides(cwd);
+const studio = await readFile(resolve(import.meta.dir, '../studio/app.contract'), 'utf8');
+const pulse = studio.match(/^keyframes nativeSlide:(?:\n  .+)*/m);
+if (!pulse) throw Error('Missing Studio progress animation');
+const app = resolve(cwd, 'app.contract');
+await Bun.write(app, (await readFile(app, 'utf8')).replace('// Progress animation', macKeyframes(pulse[0])));
 const ui = await readFile(resolve(import.meta.dir, '../studio/ui.contract'), 'utf8');
 // Only bring over the control styles. Studio's other components require
 // editor-specific data attributes and hatches.

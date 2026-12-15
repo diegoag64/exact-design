@@ -4,8 +4,14 @@ use { canvas-input, CanvasWheel } from "local/canvas-input"
 use SnapGuides, SnapTarget from "./mac-guides.contract"
 use preview-pane from "local/studio-probe"
 
+type Viewport = { prefersReducedMotion: bool }
+
+// Progress animation
+
 // Contract owns the camera. The overlay must never consume a preview click.
 component App:
+  resource viewport = exactViewport() as shape Viewport
+  derive still = viewport.prefersReducedMotion
   state pan = 8
   state panY = 0
   state zoom = 1
@@ -58,7 +64,10 @@ component App:
             targetsY=[SnapTarget(value=y, guide=(gaps ? (moved ? y + 180 : y - 80) : y), start=0, end=420, gap=gaps)],
             x=(aligned ? x : x + 1), y=(aligned ? y : y - 1), width=100, height=100, zoom=zoom, panX=pan, panY=panY
           )
-      button "Toggle live Ember" press=toggleLive
+      row gap=12:
+        button "Toggle live Ember" press=toggleLive
+        if !live:
+          column width=64 height=4 background-color="accent" opacity=(still ? 0.5 : 1) animation=(still ? "none" : "nativeSlide 1.2s ease-in-out infinite")
       if live:
         text status
         project-preview(previewUrl="http://127.0.0.1:43962/?__ed_frame=probe", frameTitle="Live project", route="Loaded", shown=ready, magnification=1, width=390, height=300)
