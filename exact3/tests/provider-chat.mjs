@@ -79,6 +79,10 @@ try {
       return [el === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineColor];
     }), [true, 'solid', '2px', 'rgb(13, 153, 255)']);
     const transcript = id('chat-transcript');
+    // Let the resize observer follow the newly expanded card before measuring
+    // scrolling caused by Page Down.
+    await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const outerTop = await transcript.evaluate(el => el.scrollTop);
     const { top, max } = await changes.evaluate(el => ({
       top: el.scrollTop, max: el.scrollHeight - el.clientHeight,
