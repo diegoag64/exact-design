@@ -6,7 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- The Exact3 Mac data probe now shows native Markdown in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.
+- The Exact3 Mac data probe now shows bold, italic, inline code and strikethrough in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.
 
 - The Exact3 Mac view probe now shows Studio’s alignment lines and gap measurements. Toggle **Gaps** and **Move guide** to check both sides of a frame.
 

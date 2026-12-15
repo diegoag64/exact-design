@@ -94,8 +94,10 @@ test('Mac chat accepts only assistant replies supported by the pinned reader', a
   entries.push({ kind: 'user', text: '**bold**' }, { kind: 'step', text: '**bold**' });
   const chat = { entries };
   const result = format(chat);
-  expect(result.entries.map(e => e.markdown)).toEqual([true, false, false, true, false, false, false, false, false]);
+  expect(result.entries.map(e => !!e.replyRuns)).toEqual([true, false, false, true, false, false, false, false, false]);
+  expect(JSON.parse(result.entries[0].replyRuns)).toContainEqual(expect.objectContaining({ text: 'bold', weight: 700 }));
+  expect(JSON.parse(result.entries[0].replyRuns)).toContainEqual(expect.objectContaining({ text: 'code', mono: true }));
   expect(result.entries.map(e => e.text)).toEqual(entries.map(e => e.text));
-  expect(missing(chat).entries.every(e => !e.markdown)).toBe(true);
-  expect(entries[0]).not.toHaveProperty('markdown');
+  expect(missing(chat).entries.every(e => !e.replyRuns)).toBe(true);
+  expect(entries[0]).not.toHaveProperty('replyRuns');
 });

@@ -1,0 +1,3 @@
+module:
+  view reply-check:
+    event verified(value: string)

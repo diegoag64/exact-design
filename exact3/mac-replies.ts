@@ -1,37 +1,56 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { target } from './sdk.mjs';
 
-// Use the publisher's actual admission rules (including links, atoms and the
-// piece limit). Exact's native text renderer handles layout and formatting.
+// The pinned native publisher flattens Markdown (expo/exact#4854). Carry the
+// same 11-byte reader records as modules/web/reply.js to a native label.
 type Reader = {
   memory: WebAssembly.Memory;
   prepare(size: number): number;
   parse(): number;
+  size(): number;
 };
 
 export async function replyFormatter(path = resolve(target, 'reader.wasm')) {
   const reader = await readFile(path).then(bytes => WebAssembly.instantiate(bytes))
     .then(result => result.instance.exports as unknown as Reader).catch(() => null);
   const encoder = new TextEncoder();
-  function accepts(text: string) {
-    if (!reader || !text || text.length > 16384) return false;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  function runs(text: string) {
+    if (!reader || !text || text.length > 16384) return '';
     const bytes = encoder.encode(text);
-    if (bytes.length > 16384) return false;
+    if (bytes.length > 16384) return '';
     try {
       // The input buffer belongs to this instance. Never yield between calls.
       const address = reader.prepare(bytes.length);
-      if (!address) return false;
+      if (!address) return '';
       new Uint8Array(reader.memory.buffer, address, bytes.length).set(bytes);
-      return reader.parse() !== 0;
+      const start = reader.parse();
+      if (!start) return '';
+      const view = new DataView(reader.memory.buffer, start, reader.size());
+      const pieces = [];
+      for (let pos = 0; pos < view.byteLength;) {
+        const flags = view.getUint8(pos);
+        const weight = view.getUint16(pos + 1, true);
+        const scale = view.getFloat32(pos + 3, true);
+        const length = view.getUint32(pos + 7, true);
+        pos += 11;
+        if (length > view.byteLength - pos) return '';
+        pieces.push({
+          text: decoder.decode(new Uint8Array(view.buffer, start + pos, length)),
+          weight, scale, italic: !!(flags & 1), mono: !!(flags & 2), strike: !!(flags & 4),
+        });
+        pos += length;
+      }
+      return pieces.length ? JSON.stringify(pieces) : '';
     } catch {
-      return false;
+      return '';
     }
   }
   return (chat: { entries: { kind: string; text: string }[] }) => ({
     ...chat,
     entries: chat.entries.map(entry => ({
-      ...entry, markdown: entry.kind === 'text' && accepts(entry.text),
+      ...entry, replyRuns: entry.kind === 'text' ? runs(entry.text) : '',
     })),
   });
 }
@@ -40,17 +59,20 @@ export async function replyFormatter(path = resolve(target, 'reader.wasm')) {
 export async function stageMacReplies(app: string, name = 'chat.contract') {
   const file = resolve(app, name);
   const source = await readFile(file, 'utf8');
-  const native = source.replace('type ChatEntry = {', 'type ChatEntry = {\n  markdown: bool,')
-    .replace(/^( +)studio-reply reply=e\.text$/m, `$1if e.markdown:
-$1  text e.text markup="markdown"
+  const native = source.replace('type ChatEntry = {', 'type ChatEntry = {\n  replyRuns: string,')
+    .replace(/^( +)studio-reply reply=e\.text$/m, `$1if e.replyRuns != "":
+$1  reply-text(runs=e.replyRuns, source=e.text, width="100%", min-height=20, flex-shrink=0)
 $1else:
 $1  text e.text`);
-  if (!native.includes('type ChatEntry = {\n  markdown: bool,') ||
-      !native.includes('if e.markdown:') || native.includes('studio-reply'))
+  if (!native.includes('type ChatEntry = {\n  replyRuns: string,') ||
+      !native.includes('if e.replyRuns != "":') || native.includes('studio-reply'))
     throw Error('Cannot adapt Studio replies');
-  await writeFile(file, native);
+  await cp(resolve(import.meta.dir, 'reply-text'), resolve(app, 'modules/reply-text'), { recursive: true });
+  await writeFile(file, 'use reply-text from "local/reply-text"\n' + native);
   const manifest = resolve(app, 'app.json');
   const config = JSON.parse(await readFile(manifest, 'utf8'));
+  config.packages ??= [];
+  config.packages.push('local/reply-text');
   config.modules = config.modules.filter((tag: string) => tag !== 'studio-reply');
   await writeFile(manifest, JSON.stringify(config));
 }
