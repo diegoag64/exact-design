@@ -125,3 +125,27 @@ test('discovery admits only Studio requests for local projects with readable rou
     stopElementBridges();
   }
 });
+
+test('the Mac copy binds all three previews and trusts only the selected bridge ports', async () => {
+  const { stageMacStudio } = await import('../mac-previews');
+  const dir = await mkdtemp(join(tmpdir(), 'mac-preview-policy-'));
+  try {
+    const source = join(import.meta.dir, '../studio');
+    const app = join(dir, 'studio');
+    const projects = previewProjects([ember, other], 5273);
+    await stageMacStudio(source, app, projects);
+    const read = (path: string) => readFile(join(app, path), 'utf8');
+    const contract = await read('app.contract');
+    expect(contract.match(/project-preview\(/g)).toHaveLength(3);
+    expect(contract).toContain('shown=onboardFrameShown');
+    expect(contract).toContain('magnification=zoom');
+    expect(contract).toContain('testId="canvas-preview"');
+    expect(contract).not.toMatch(/^ +iframe /m);
+    expect(JSON.parse(await read('app.json')).modules).toEqual(['studio-data', 'studio-reply', 'studio-marks']);
+    const ports = [...projects.values()].map(origin => new URL(origin).port);
+    expect(await read('modules/project-preview/macos/BridgePorts.swift')).toBe(
+      `let previewBridgePorts: Set<Int> = [${ports.join(', ')}]\n`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
