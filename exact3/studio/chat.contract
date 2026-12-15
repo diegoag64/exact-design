@@ -1,5 +1,5 @@
 use Icon from "./icons.contract"
-use SmallButton, FloatingBar, SecondaryButton, PrimaryButton, RowButton, Crumb, Menu, MenuChoice, MenuDivider, Segmented, Segment, SegmentOn from "./ui.contract"
+use SmallButton, FloatingBar, SecondaryButton, PrimaryButton, RowButton, Crumb, Menu, MenuChoice, MenuDivider, Segmented, Segment, SegmentOn, BodyText, CaptionText, HeadingText, MonoText from "./ui.contract"
 
 // One line of a change's diff: add, remove, or a gap between places.
 type ChatLine = {
@@ -139,8 +139,8 @@ component ChatDrawer:
     column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open && !covered ? "flex" : "none") id="chat-drawer" role="complementary" aria-label="Chat" testId="chat-drawer":
       row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle":
         column color="ink.secondary" flex-shrink=0:
-          Icon(name="message-circle", size=14, angle=0)
-        text "Chat" font="type.body" font-weight=600 flex=1
+          Icon(name="message-circle", size=14)
+        text "Chat" class=BodyText font-weight=600 flex=1
         if chat.entries.length > 0:
           SmallButton(
             icon="plus",
@@ -163,20 +163,20 @@ component ChatDrawer:
       if chat.entries.length == 0:
         column flex=1 min-height=0 overflow-y="auto" justify-content="flex-end" padding=16 gap=12 testId="chat-empty":
           column gap=4:
-            text "What should change?" font="type.heading" font-weight=600
-            text "Ask for anything from one element to the whole app. Changes save to your code as they’re made, and each answer can be undone." font="type.body"
+            text "What should change?" class=HeadingText font-weight=600
+            text "Ask for anything from one element to the whole app. Changes save to your code as they’re made, and each answer can be undone." class=BodyText
               color="ink.secondary"
           column gap=6:
             for idea in ["Give the whole app a fresh colour theme", "Make spacing more generous on every screen", `Improve the hierarchy of ${screen == "" ? "this screen" : screen}`] key=idea:
               button press=suggest(idea) class=RowButton height="auto" min-height=32 padding="6px 10px" border="1px solid line.subtle" disabled=(!canAsk) testId="chat-idea":
-                text idea font="type.body" flex=1 min-width=0
+                text idea class=BodyText flex=1 min-width=0
       else:
         column id="chat-scroll" role="region" aria-label="Conversation" tabindex=0 flex=1 min-height=0 align-content="end" testId="chat-transcript":
           column flex-shrink=0 gap=10 padding="14px 14px 0":
             for e in chat.entries key=e.id:
               if e.kind == "user":
                 column align-self="flex-end" max-width="88%" align-items="flex-end" gap=3 margin-top=6 animation=(still ? "none" : "chatIn 180ms ease-out both"):
-                  text e.text font="type.heading"
+                  text e.text class=HeadingText
                     padding="7px 11px"
                     border-radius="radius.menu"
                     background-color="surface.selected"
@@ -186,27 +186,26 @@ component ChatDrawer:
                     testId=`chat-user-${e.id}`
                   if e.detail != "":
                     row gap=4 align-items="center" color="ink.muted" max-width="100%":
-                      Icon(name="mouse-pointer-2", size=12, angle=0)
-                      text e.detail font="type.caption"
+                      Icon(name="mouse-pointer-2", size=12)
+                      text e.detail class=CaptionText
                         min-width=0
                         overflow="hidden"
                         white-space="nowrap"
                         text-overflow="ellipsis"
               if e.kind == "text":
-                column font="type.heading" white-space="pre-wrap" line-height=1.55 color="ink.primary" overflow-wrap="break-word" testId=`chat-text-${e.id}`:
+                column class=HeadingText white-space="pre-wrap" line-height=1.55 color="ink.primary" overflow-wrap="break-word" testId=`chat-text-${e.id}`:
                   studio-reply reply=e.text
               if e.kind == "step":
                 row gap=8 align-items="center" color="ink.muted" min-width=0 testId=`chat-step-${e.id}`:
                   if e.state == "active":
                     column display="flex" flex-shrink=0 color="accent" animation=(still ? "none" : "chatSpin 1s linear infinite"):
-                      Icon(name="refresh-cw", size=12, angle=0)
+                      Icon(name="refresh-cw", size=12)
                   else:
                     Icon(
                       name=(e.state == "stopped" ? "square" : e.detail == "read" ? "search" : "check"),
-                      size=12,
-                      angle=0
+                      size=12
                     )
-                  text e.text font="type.caption"
+                  text e.text class=CaptionText
                     color=(e.state == "active" ? "ink.primary" : "ink.secondary")
                     min-width=0
                     overflow="hidden"
@@ -216,11 +215,11 @@ component ChatDrawer:
                 column role="group" aria-label=e.text border="1px solid line.subtle" border-radius="radius.panel" overflow="hidden" flex-shrink=0 animation=(still ? "none" : "chatIn 180ms ease-out both") testId=`chat-changes-${e.id}`:
                   column padding="10px 12px" gap=8:
                     column gap=1:
-                      text e.text font="type.body"
+                      text e.text class=BodyText
                         font-weight=600
                         color=(e.state == "undone" ? "ink.muted" : "ink.primary")
                         testId=`chat-changes-title-${e.id}`
-                      text (e.state == "undone" ? "Undone" : `Saved to ${counted(e.files.length, "file")} · +${sum(e.files.map(f => f.added))} −${sum(e.files.map(f => f.removed))}`) font="type.caption"
+                      text (e.state == "undone" ? "Undone" : `Saved to ${counted(e.files.length, "file")} · +${sum(e.files.map(f => f.added))} −${sum(e.files.map(f => f.removed))}`) class=CaptionText
                         color="ink.secondary"
                         font-variant-numeric="tabular-nums"
                         testId=`chat-changes-state-${e.id}`
@@ -237,12 +236,12 @@ component ChatDrawer:
                             data-tip=s.name
                   row padding="4px 6px" gap=2 border-top="1px solid line.subtle":
                     button press=act((e.state == "undone" ? "redo" : "undo"), e.id) disabled=(working || acting || drafts > 0) class=Crumb gap=4 padding="0 6px" testId=`chat-undo-${e.id}`:
-                      Icon(name=(e.state == "undone" ? "redo-2" : "undo-2"), size=12, angle=0)
-                      text (e.state == "undone" ? "Redo" : "Undo") font="type.caption"
+                      Icon(name=(e.state == "undone" ? "redo-2" : "undo-2"), size=12)
+                      text (e.state == "undone" ? "Redo" : "Undo") class=CaptionText
                         font-weight=500
                     button press=toggleDiff(e.id) class=Crumb gap=4 padding="0 6px" aria-expanded=(shownDiff == e.id) testId=`chat-diff-${e.id}`:
-                      Icon(name="code-2", size=12, angle=0)
-                      text (shownDiff == e.id ? "Hide code" : "Show code") font="type.caption"
+                      Icon(name="code-2", size=12)
+                      text (shownDiff == e.id ? "Hide code" : "Show code") class=CaptionText
                         font-weight=500
                     column flex=1
                     if e.compare && e.state == "applied":
@@ -255,28 +254,28 @@ component ChatDrawer:
                     column role="region" aria-label=`Code changes · ${e.text}` tabindex=0 max-height=260 overflow="auto" border-top="1px solid line.subtle" testId=`chat-code-${e.id}`:
                       for f in e.files key=f.file:
                         column:
-                          text f.file font="type.mono" color="ink.secondary" padding="6px 12px 4px"
+                          text f.file class=MonoText color="ink.secondary" padding="6px 12px 4px"
                           for l in f.lines key=l.id:
                             if l.kind == "gap":
                               column height=6
                             else:
-                              text l.text font="type.mono"
+                              text l.text class=MonoText
                                 white-space="pre-wrap"
                                 overflow-wrap="break-word"
                                 padding="1px 12px"
                                 background-color=(l.kind == "add" ? "surface.diff-add" : "surface.diff-remove")
                                 color=(l.kind == "add" ? "ink.diff-add" : "ink.diff-remove")
                           if f.added + f.removed > f.lines.length:
-                            text "The rest of this file’s changes are too long to show" font="type.caption"
+                            text "The rest of this file’s changes are too long to show" class=CaptionText
                               color="ink.muted"
                               padding="4px 12px 8px"
               if e.kind == "error":
                 row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.danger":
-                  Icon(name="circle-alert", size=14, angle=0)
+                  Icon(name="circle-alert", size=14)
                   text e.text role="alert"
                     flex=1
                     min-width=0
-                    font="type.body"
+                    class=BodyText
                     color="ink.primary"
                     overflow-wrap="break-word"
                     testId=`chat-error-${e.id}`
@@ -290,7 +289,7 @@ component ChatDrawer:
                       background-color="accent"
                       opacity=(still ? 0.6 : 0.25)
                       animation=(still ? "none" : i == 0 ? "chatPulse 1.2s ease-in-out 0ms infinite" : i == 1 ? "chatPulse 1.2s ease-in-out 140ms infinite" : "chatPulse 1.2s ease-in-out 280ms infinite")
-                text (chat.elapsed >= 5 ? `${chat.activity} · ${chat.elapsed} s` : chat.activity) font="type.caption"
+                text (chat.elapsed >= 5 ? `${chat.activity} · ${chat.elapsed} s` : chat.activity) class=CaptionText
                   color="ink.secondary"
                   font-variant-numeric="tabular-nums"
             // Include the bottom inset in the send action’s scroll target.
@@ -298,7 +297,7 @@ component ChatDrawer:
       column flex-shrink=0 padding="6px 10px 10px" gap=8:
         if chat.queued != "":
           row gap=8 padding="6px 4px 6px 10px" align-items="center" border-radius="radius.control" background-color="surface.field" testId="chat-queued":
-            text `Next: ${chat.queued}` font="type.caption"
+            text `Next: ${chat.queued}` class=CaptionText
               color="ink.secondary"
               flex=1
               min-width=0
@@ -316,38 +315,38 @@ component ChatDrawer:
             )
         if drafts > 0:
           row gap=8 padding="6px 6px 6px 10px" align-items="center" border-radius="radius.control" background-color="surface.notice" testId="chat-drafts":
-            text `Apply or discard your ${counted(drafts, "design change")} first, so the chat edits the same code.` font="type.caption"
+            text `Apply or discard your ${counted(drafts, "design change")} first, so the chat edits the same code.` class=CaptionText
               flex=1
               min-width=0
             button press=review class=SecondaryButton height=24 padding="0 8px" testId="chat-review":
-              text "Review" font="type.caption"
+              text "Review" class=CaptionText
         elif blocked || chat.state == "unavailable":
           row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.secondary" testId="chat-unavailable":
-            Icon(name="info", size=14, angle=0)
-            text (chat.state == "unavailable" ? chat.error : "The chat is paused until this project’s app is running and confirmed.") font="type.caption"
+            Icon(name="info", size=14)
+            text (chat.state == "unavailable" ? chat.error : "The chat is paused until this project’s app is running and confirmed.") class=CaptionText
               color="ink.primary"
               flex=1
               min-width=0
         elif chat.checked && current.id == "":
           column gap=8 padding=10 border-radius="radius.control" background-color="surface.notice" testId="chat-signin":
-            text "Sign in to Codex or Claude on this computer. The chat uses your own plan." font="type.caption"
+            text "Sign in to Codex or Claude on this computer. The chat uses your own plan." class=CaptionText
             for p in unready key=p.id:
               column gap=2:
-                text p.problem font="type.caption" color="ink.secondary"
-                text p.command font="type.mono"
-                  user-select="all"
+                text p.problem class=CaptionText color="ink.secondary"
+                text p.command class=MonoText
+                  data-select-all="true"
                   padding="3px 6px"
                   border-radius="radius.control"
                   background-color="surface.panel"
             button press=act("check", "") disabled=acting class=SecondaryButton height=26 testId="chat-check":
               text "Check again"
         if actError != "" && !acting:
-          text actError role="alert" font="type.caption" color="ink.danger" testId="chat-act-error"
+          text actError role="alert" class=CaptionText color="ink.danger" testId="chat-act-error"
         column border="1px solid" border-color=(typing ? "accent" : "line.strong") box-shadow=(typing ? "0px 0px 0px 1px accent" : "none") border-radius="radius.menu" background-color="surface.panel" testId="chat-box":
           if selected != "":
             row margin="8px 8px 0" padding="2px 8px 2px 6px" gap=4 align-self="flex-start" align-items="center" max-width="calc(100% - 16px)" box-sizing="border-box" border-radius="radius.control" background-color="surface.selected" color="ink.selected" testId="chat-focus":
-              Icon(name="mouse-pointer-2", size=12, angle=0)
-              text selected font="type.caption"
+              Icon(name="mouse-pointer-2", size=12)
+              text selected class=CaptionText
                 min-width=0
                 overflow="hidden"
                 white-space="nowrap"
@@ -364,7 +363,7 @@ component ChatDrawer:
             max-height=160
             placeholder=(working ? "Add what comes next…" : "Ask for a change…")
             aria-label="Message"
-            font="type.heading"
+            class=HeadingText
             line-height=1.45
             padding="10px 12px 4px"
             border-width=0
@@ -373,15 +372,15 @@ component ChatDrawer:
             testId="chat-composer"
           row align-items="center" gap=4 padding="2px 6px 6px":
             button popovertarget="chat-model-menu" class=Crumb gap=4 padding="0 6px" disabled=(chat.models.length == 0) aria-label="Model" hatch="control" data-tip="Model · Choose who answers" testId="chat-model":
-              text (chat.checked ? current.label : "Checking sign-in…") font="type.caption"
+              text (chat.checked ? current.label : "Checking sign-in…") class=CaptionText
                 min-width=0
                 overflow="hidden"
                 white-space="nowrap"
                 text-overflow="ellipsis"
-              Icon(name="chevron-down", size=12, angle=0)
+              Icon(name="chevron-down", size=12)
             column flex=1
             if chat.tokens != "":
-              text chat.tokens font="type.caption"
+              text chat.tokens class=CaptionText
                 color="ink.muted"
                 white-space="nowrap"
                 margin="0 4px 0 0"
@@ -394,17 +393,17 @@ component ChatDrawer:
                 column width=10 height=10 border-radius=2 background-color="ink.on-action"
             else:
               button press=submit disabled=(draft.trim() == "" || !canAsk) class=PrimaryButton width=28 padding=0 border-radius="50%" aria-label=(working ? "Send next" : "Send") hatch="control" data-tip=(working ? "Send next (↩) · Goes when this answer finishes" : "Send (↩) · Shift-Return adds a line") testId="chat-send":
-                Icon(name="arrow-up", size=14, angle=0)
+                Icon(name="arrow-up", size=14)
       column id="chat-model-menu" popover="auto" role="menu" aria-label="Model" class=Menu testId="chat-model-menu":
         for p, i in chat.providers key=p.id:
           if i > 0:
             MenuDivider()
-          text p.name font="type.caption"
+          text p.name class=CaptionText
             font-weight=600
             color="ink.secondary"
             padding="4px 8px 6px"
           if !p.ready:
-            text `${p.problem} Run ${p.command} in a terminal.` font="type.caption"
+            text `${p.problem} Run ${p.command} in a terminal.` class=CaptionText
               color="ink.muted"
               padding="0 8px 6px"
           for m in p.models key=m.id:
@@ -419,6 +418,6 @@ component ChatDrawer:
             )
     if chat.before != "" && open:
       row class=FloatingBar position="absolute" top=12 left="50%" data-center="x" height=32 padding="0 4px 0 12px" gap=8 align-items="center" z-index=2 role="status" testId="chat-comparing":
-        text "Showing the app before this change" font="type.caption" white-space="nowrap"
+        text "Showing the app before this change" class=CaptionText white-space="nowrap"
         button press=showAfter class=SecondaryButton height=24 padding="0 8px" testId="chat-show-after":
-          text "Show after" font="type.caption"
+          text "Show after" class=CaptionText

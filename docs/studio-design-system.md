@@ -112,9 +112,15 @@ Write tooltip text as `Name (shortcut) · detail · detail`. The name repeats th
 
 Tooltips use a fixed dark surface in both themes, so they read against the panels and canvas. Pointer down, scrolling, the wheel, Escape and leaving the window hide them. Disable actions that are temporarily unavailable; omit operations the tool does not implement. Do not add decorative eyebrows, placeholder tabs, or buttons that cannot perform an action.
 
+## Exact3 Studio styles
+
+[Exact3 Studio](../exact3/studio/ui.contract) uses `BodyText`, `CaptionText`, `HeadingText`, `MonoText` and `FrameSizeText`. They combine [Forma size and family tokens](../exact3/studio/app.forma) with literal line heights so macOS can resolve them. When a control already has a class, put the same properties in its style. Give both segment states an explicit box shadow, including `none` for the unselected state.
+
+Keep canvas frame coordinates on `left` and `top` so the scale origin stays independent of translation. Parked frames remain mounted, transparent and inert. The web module also hides them with CSS.
+
 ## Icons
 
-[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates `icons.contract` from those SVGs. The generator combines each icon into one path so tree rows do not create a branch for every icon in the set.
+[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates both [Studio](../studio/icons.contract) and [Exact3 Studio](../exact3/studio/icons.contract) from those SVGs. Exact3’s `Icon` takes only `name` and `size`. Choose `chevron-right` or `chevron-down` directly for collapsing rows. The generator combines each icon into one path so tree rows do not create a branch for every icon in the set.
 
 Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use 14px. Controls center the box with flex layout. Inline paths use `currentColor`, including selected and disabled states. Do not render monochrome UI icons through an external SVG image: the image document cannot inherit the enclosing button's color.
 

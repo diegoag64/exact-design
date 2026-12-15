@@ -284,6 +284,10 @@ export function mountEditor(node, signal) {
   const active = ':not(:disabled,[aria-disabled=true]):active';
   style.textContent = `
     ${paintRules(root, signal)}
+    main [data-testid="editor-workspace"] { visibility: visible !important; }
+    main [data-parked="on"] { visibility: hidden; }
+    main [data-resize="vertical"] { resize: vertical; }
+    main [data-select-all="true"] { -webkit-user-select: all; user-select: all; }
     /* followTranscript owns this scroll position. A Contract overflow
        binding also registers the transcript for route restoration, which
        resets newly arrived replies to the top after a discovery reload. */
