@@ -171,7 +171,7 @@ component ChatDrawer:
               button press=suggest(idea) class=RowButton height="auto" min-height=32 padding="6px 10px" border="1px solid line.subtle" disabled=(!canAsk) testId="chat-idea":
                 text idea font="type.body" flex=1 min-width=0
       else:
-        column id="chat-scroll" flex=1 min-height=0 overflow-y="auto" align-content="end" testId="chat-transcript":
+        column id="chat-scroll" flex=1 min-height=0 align-content="end" testId="chat-transcript":
           column flex-shrink=0 gap=10 padding="14px 14px 0":
             for e in chat.entries key=e.id:
               if e.kind == "user":

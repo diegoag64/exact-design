@@ -11,7 +11,7 @@ import { checkGraphics, mountPublication, publishedOrigin } from './tests/public
 import { studioData } from './tests/studio-data.mjs';
 import { checkTarget, studioChat, studioInteractions, emberInteractions, emberRadios } from './tests/interactions.mjs';
 import { publishedData, sharedJournal, storageMigration } from './tests/ember-data.mjs';
-import { emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
+import { setupFocus, setupPreview, emberInput, studioPreviewFocus, studioTouch } from './tests/web-input.mjs';
 import { journalStartup, startup } from './tests/startup.mjs';
 
 const { chromium, webkit } = await import(resolve(process.env.EXACT_ROOT, 'node_modules/playwright-core/index.mjs'));
@@ -196,6 +196,14 @@ async function connection() {
     const sample = get('onboarding-frame').locator('iframe');
     await sample.contentFrame().getByTestId('water-count').first().waitFor();
     await get('onboarding-loading').waitFor({ state: 'detached' });
+    const backdrop = get('canvas-stage');
+    await backdrop.waitFor();
+    assert.ok(await backdrop.evaluate(el => !!el.closest('[inert]')), 'Onboarding must keep the visible canvas inert');
+    assert.equal(await get('canvas-loading').isVisible(), false, 'Setup must reveal the canvas under the scrim');
+    assert.equal(await get('module-preview-notice').count(), 0);
+    assert.equal(await get('onboarding-screen-0').getByText('/', { exact: true }).evaluate(
+      path => getComputedStyle(path).fontFamily,
+    ), 'ui-monospace, monospace');
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
     if (builtin) {
       const guest = await (await sample.elementHandle()).contentFrame();
@@ -410,6 +418,44 @@ async function withLocalApp(run) {
   }
 }
 
+async function directPreview(engine, origin, blocked = false) {
+  const page = await engine.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15000);
+  const get = id => page.getByTestId(id).first();
+  async function check(id) {
+    if (blocked) {
+      const notice = id === 'preview-app' ? get('live-screen').getByTestId('module-preview-notice') : get('module-preview-notice');
+      await notice.getByText('bun run dev:exact3 --preview-project=' + origin, { exact: true }).waitFor();
+      await notice.getByText('bun run dev:exact3 --module-previews', { exact: true }).waitFor();
+      assert.equal(await get(id).count(), 0);
+    } else {
+      const frame = get(id).locator('iframe');
+      await frame.contentFrame().getByText('Manual preview').waitFor();
+      const url = new URL(await frame.getAttribute('src'));
+      assert.equal(url.pathname, '/note/7');
+      assert.equal(url.searchParams.get('test'), '1');
+      assert.equal(await get('module-preview-notice').count(), 0);
+    }
+  }
+  try {
+    await page.goto(studio);
+    await get('canvas-loading').waitFor({ state: 'detached' });
+    await get('view-view-1').click();
+    await get('preview-url').fill(origin + '/note/7?test=1');
+    await get('preview-url').press('Enter');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await page.reload();
+      await check('view-1-app');
+      await get('canvas-loading').waitFor({ state: 'detached' });
+      await get('preview').click();
+      await check('preview-app');
+      await get('close-preview').click();
+    }
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function recoverDiscovery(engine, origin, setOnline) {
   setOnline(false);
   const context = await engine.newContext({ viewport: { width: 1440, height: 900 } });
@@ -450,6 +496,9 @@ async function reconnectProject(engine, origin, collage = false) {
     await seed.waitForURL(url => url.searchParams.has('project'));
     const key = new URL(seed.url()).searchParams.get('project');
     if (collage) {
+      // Naming the project can precede the final workspace render. Open
+      // the popover only after startup has finished replacing controls.
+      await seed.getByTestId('canvas-loading').waitFor({ state: 'detached' });
       await seed.getByTestId('layout-options').click();
       await seed.getByTestId('layout-collage').click();
     }
@@ -522,7 +571,7 @@ async function runtimeDiscovery() {
     await get('onboarding-loading').waitFor({ state: 'detached' });
     const bridge = new URL(await get('onboarding-frame').locator('iframe').getAttribute('src')).origin;
     assert.ok(!initial.split(' ').includes(bridge));
-    assert.equal(await policy(), initial + ' ' + bridge);
+    assert.equal(await policy(), [...initial.split(' '), bridge].sort().join(' '));
     await get('onboarding-finish').click();
     const canvas = page.locator('[data-testid="canvas-stage"] iframe').first();
     await canvas.contentFrame().getByText('Screen preview').waitFor();
@@ -658,6 +707,8 @@ try {
         passed++;
       }
       if (matches('preview focus')) {
+        await setupFocus(engine, studio, ember);
+        if (engine === browser) await setupPreview(engine, studio, helper);
         await studioPreviewFocus(engine, studio, ember);
         console.log('PASS', engine.browserType().name(), 'Studio preview focus and embedded Ember keyboard input');
         passed++;
@@ -758,6 +809,12 @@ try {
   }
   async function checkProjects(engine) {
     const name = engine.browserType().name();
+    if (matches('direct preview') && (process.env.DISCOVERY_APP || process.env.BUILTIN_PREVIEWS !== '1')) {
+      await withLocalApp(origin => directPreview(engine, origin));
+      if (process.env.DISCOVERY_APP) await directPreview(engine, unconnected, true);
+      console.log('PASS', name, 'direct preview content and recovery after Enter and reload');
+      passed++;
+    }
     if (process.env.DISCOVERY_APP && matches('runtime recovery')) {
       await withLocalApp((origin, setOnline) => recoverDiscovery(engine, origin, setOnline));
       console.log('PASS', name, 'offline onboarding refresh, default project name and one prepare');
@@ -785,7 +842,7 @@ try {
   }
   await checkProjects(browser);
   if (process.env.DISCOVERY_APP && process.env.EXACT3_WEBKIT === '1' &&
-      ['runtime recovery', 'reconnect', 'manual route', 'tabs'].some(matches)) {
+      ['direct preview', 'runtime recovery', 'reconnect', 'manual route', 'tabs'].some(matches)) {
     const engine = await webkit.launch();
     try { await checkProjects(engine); } finally { await engine.close(); }
   }
@@ -811,7 +868,11 @@ try {
       if (!matches(name + ' ' + title)) continue;
 
       try {
-        await run(origin, body.join('"\n'));
+        // This scenario needs a live, predeclared screen, not the manifest-less
+        // server used by the project setup scenarios.
+        const steps = body.join('"\n');
+        await run(origin, title === 'connect a live app and persist its linked viewports'
+          ? steps.replaceAll(unconnected, ember) : steps);
         console.log('PASS', name, title);
         passed++;
       } catch (error) {
@@ -821,7 +882,10 @@ try {
     }
   }
   if (matches('studio chat rendering')) {
-    await studioChat(browser, studio, fixture);
+    // Force a first visit even when earlier tests registered the shared
+    // fixture. Route restoration after discovery must not rewind chat.
+    if (process.env.DISCOVERY_APP) await withLocalApp(origin => studioChat(browser, studio, origin));
+    else await studioChat(browser, studio, fixture);
     console.log('PASS Studio chat renders bold assistant text and preserves literal user messages');
     passed++;
   }

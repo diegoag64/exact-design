@@ -1,4 +1,4 @@
-import { cp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { readRoutes } from '../tools/discovery-server';
 import { localPreview, projectUrl } from '../studio/project';
@@ -26,45 +26,55 @@ export function previewProjects(values: string[], port: number) {
   return projects;
 }
 
-// The pinned publisher emits one origin for bound URLs. Its frame runtime
-// reads a space-separated list. Keep CSP and the SDK list identical, and
-// refuse a changed publisher format before writing any documents.
-export async function publishPreviewPolicy(site: string, projects: Map<string, string>) {
-  if (projects.size < 2) return;
-  const origins = [...projects.values()];
-  const files = new Map<string, string>();
-  for await (const path of new Bun.Glob('**/*.html').scan({ cwd: site, absolute: true })) {
-    const html = await readFile(path, 'utf8');
-    files.set(path, previewDocument(html, origins[0], origins.join(' ')));
-  }
-  if (!files.size) throw Error('Missing Exact3 preview documents');
-  for (const [path, html] of files) await writeFile(path, html);
+export function previewMode(args: string[]) {
+  const fixed = args.includes('--builtin-previews');
+  const module = args.includes('--module-previews');
+  const runtime = args.includes('--discover-previews');
+  const standalone = ['--build', '--publish-studio', '--publish-ember', '--check-web'].some(flag => args.includes(flag));
+  if (module && (fixed || runtime || args.some(arg => arg.startsWith('--preview-project='))))
+    throw Error('--module-previews cannot be combined with SDK preview options.');
+  if (standalone && runtime) throw Error('--discover-previews requires the development launcher.');
+  if (module) return 'module';
+  return standalone || (fixed && !runtime) ? 'fixed' : 'discover';
 }
 
-export async function stagePreviews(source: string, temp: string, bridge: string) {
-  const app = resolve(temp, 'paired');
+// Exact3 emits the declared set in lexical order, independent of launch order.
+function origins(projects: Map<string, string>) {
+  return [...projects.values()].sort();
+}
+
+export async function stagePreviews(source: string, temp: string, projects: Map<string, string>) {
+  const app = resolve(temp, 'studio');
   await cp(source, app, { recursive: true });
   const manifest = resolve(app, 'app.json');
   const config = JSON.parse(await readFile(manifest, 'utf8'));
-  config.web_previews = { origin: bridge };
+  if (projects.size) {
+    config.web_previews = { origins: origins(projects) };
+  } else {
+    // Direct URLs cannot be declared by the local discovery registry.
+    // Adapt just the three frame bindings in the compatibility copy.
+    delete config.web_previews;
+    config.modules.push('studio-frame');
+    const web = resolve(app, 'modules/web');
+    await rename(resolve(web, 'index.js'), resolve(web, 'studio.js'));
+    for (const name of ['index.js', 'frame.js'])
+      await copyFile(resolve(import.meta.dir, 'module-previews', name), resolve(web, name));
+    const file = resolve(app, 'app.contract');
+    const contract = await readFile(file, 'utf8');
+    const frames = contract.replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,
+      block => block.replace(/iframe sandbox="[^"]+"/, 'studio-frame')
+        .replace('src=', 'previewUrl=').replace('title=', 'frameTitle=')
+        .replace('previewUrl=frame.previewSource', 'previewUrl=frame.previewSource onboarding=true'));
+    if (frames === contract || /^ +iframe /m.test(frames)) throw Error('Cannot adapt the Studio preview bindings');
+    await writeFile(file, frames);
+  }
   await writeFile(manifest, JSON.stringify(config));
-
-  // Keep layout, keys and handlers in the shared Contract. The module and
-  // iframe use different names for the URL and title bindings.
-  const file = resolve(app, 'app.contract');
-  const contract = await readFile(file, 'utf8');
-  const frames = contract.replace(/^( +)studio-frame (.+)(?:\n\1  .+)*/gm, block => block
-    .replace('studio-frame ', 'iframe sandbox="allow-scripts allow-same-origin allow-forms" ')
-    .replace('previewUrl=', 'src=').replace('frameTitle=', 'title=').replace(' onboarding=true', ''));
-  if (frames === contract || /studio-frame |previewUrl=|frameTitle=/.test(frames))
-    throw Error('Cannot project the Studio preview bindings');
-  await writeFile(file, frames);
   return app;
 }
 
-// Use the same guarded replacement for a publication and for fresh documents
-// served by the discovery launcher. Never mutate another tab's active policy.
-export function previewDocument(html: string, previous: string, next: string) {
+// Only the development server extends an already published document, and
+// only after a new local project passes registration.
+function previewDocument(html: string, previous: string, next: string) {
   for (const prefix of ['<meta http-equiv="Content-Security-Policy" content="frame-src ',
     '<script type="module" src="/exact-preview.mjs" data-preview-origins="']) {
     const tag = prefix + previous + '">';
@@ -77,7 +87,7 @@ export function previewDocument(html: string, previous: string, next: string) {
 
 export function previewRegistry(initial: Map<string, string>, port: number) {
   const editor = 'http://127.0.0.1:' + port;
-  const original = [...initial.values()].join(' ');
+  const original = origins(initial).join(' ');
   const projects = new Map(initial);
   return {
     async register(req: Request) {
@@ -104,7 +114,7 @@ export function previewRegistry(initial: Map<string, string>, port: number) {
     },
     async document(file: Blob) {
       if (projects.size === initial.size) return file;
-      const html = previewDocument(await file.text(), original, [...projects.values()].join(' '));
+      const html = previewDocument(await file.text(), original, origins(projects).join(' '));
       return new Blob([html], { type: file.type });
     },
   };

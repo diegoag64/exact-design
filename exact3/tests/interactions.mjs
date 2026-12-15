@@ -79,6 +79,8 @@ export async function studioChat(browser, studio, fixture) {
     await page.getByTestId('toggle-native').click();
     const drawer = page.getByTestId('native-drawer');
     await drawer.waitFor();
+    assert.equal(await drawer.getByTestId('native-route').evaluate(el => getComputedStyle(el).fontFamily),
+      'ui-monospace, monospace');
     const nativeCamera = await camera();
     const wheel = { bubbles: true, cancelable: true, deltaY: 50, ctrlKey: true };
     await drawer.dispatchEvent('wheel', wheel);

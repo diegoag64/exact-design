@@ -1,4 +1,4 @@
-import { previewRegistry, previewProjects, publishPreviewPolicy, stagePreviews } from './builtin-previews';
+import { previewMode, previewRegistry, previewProjects, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishEmber, type Site } from './published-ember';
 import { mkdtemp, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
@@ -24,13 +24,12 @@ const testing = process.argv.includes('--test');
 if (testing) process.env.EXACT_DESIGN_TEST = '1';
 const port = Number(process.env.DESIGN_PORT ?? (testing ? 5373 : 5273));
 const helper = port + 2;
-const discover = process.argv.includes('--discover-previews');
-if (discover && process.argv.some(arg => ['--build', '--publish-studio', '--publish-ember', '--check-web'].includes(arg)))
-  throw Error('--discover-previews requires the development launcher.');
-const paired = discover || process.argv.includes('--builtin-previews');
+const mode = previewMode(process.argv.slice(2));
+const discover = mode === 'discover';
+const paired = mode !== 'module';
 const project = 'http://127.0.0.1:' + (port + 1);
 const extras = process.argv.filter(arg => arg.startsWith('--preview-project=')).map(arg => arg.slice('--preview-project='.length));
-if (process.argv.includes('--preview-project') || (extras.length && !paired))
+if (process.argv.includes('--preview-project'))
   throw Error('Use --builtin-previews --preview-project=http://127.0.0.1:5174');
 const fixture = testing ? (await import('../tools/discovery-fixture')).startDiscoveryFixture(0) : null;
 // A project without a manifest needs an explicit launch declaration.
@@ -126,10 +125,10 @@ async function compile(name: string, dir: string, stage = false) {
 }
 async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>): Promise<T> {
   const dir = resolve(import.meta.dir, name);
-  if (!paired || name !== 'studio') return run(dir);
+  if (name !== 'studio') return run(dir);
   const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
   try {
-    return await run(await stagePreviews(dir, temp, projects.get(project)!));
+    return await run(await stagePreviews(dir, temp, projects));
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -171,7 +170,6 @@ async function publish(name: string, dir: string) {
         stdout: 'inherit', stderr: 'inherit',
       });
       if (await proc.exited) throw Error('Studio publication failed');
-      if (paired) await publishPreviewPolicy(site, projects);
       // The local data service and Markdown reader live at the worker's root.
       await Bun.write(resolve(site, 'studio-data.js'), await bundleData());
       await copyFile(resolve(import.meta.dir, 'studio-worker.js'), resolve(site, 'studio-worker.js'));
@@ -288,7 +286,8 @@ const [studio, ember] = await Promise.all([build('studio'), build('ember')]);
 if (!buildOnly) {
   if (paired) {
     for (const origin of projects.keys()) bridgeFor(origin).previewEditor = 'http://127.0.0.1:' + port;
-    console.log('Built-in preview projects:', ...projects.keys());
+    console.log(discover ? 'Discovering local previews. Initial projects:' : 'Fixed preview projects:', ...projects.keys());
+    if (discover) console.log('For direct web URLs, restart with --module-previews.');
   }
   if (!studio || !ember) throw Error('Missing development site');
   const service = startDiscoveryServer(helper, port);

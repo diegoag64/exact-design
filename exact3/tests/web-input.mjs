@@ -113,3 +113,71 @@ export async function studioPreviewFocus(browser, studio, ember) {
     await page.close();
   }
 }
+
+export async function setupFocus(browser, studio, ember) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15000);
+  const get = id => page.getByTestId(id);
+  try {
+    await page.goto(studio + '/?connect=' + ember + '&name=Ember&show=Today&viewports=Phone');
+    await get('onboarding-screen-0').waitFor();
+    const title = get('onboarding-title');
+    await page.waitForFunction(() => document.activeElement?.dataset.testid === 'onboarding-title');
+    assert.ok(await title.evaluate(el => el.closest('header') && el.matches('h1,[role="heading"]')));
+    assert.ok(await title.evaluate(el => getComputedStyle(el).outlineStyle !== 'none'));
+    await page.keyboard.press('Tab');
+    assert.ok(await get('onboarding').evaluate(panel => panel.contains(document.activeElement)));
+    await get('onboarding-finish').click();
+    await get('canvas-loading').waitFor({ state: 'detached' });
+    await get('project-connection').first().click();
+    await get('menu-review-project').click();
+    await page.waitForFunction(() => document.activeElement?.dataset.testid === 'onboarding-title');
+    await page.keyboard.press('Escape');
+    await get('onboarding').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.dataset.testid === 'project-connection');
+  } finally {
+    await page.context().close();
+  }
+}
+
+// Keep the remote app and its manifest entirely in this browser context.
+export async function setupPreview(browser, studio, helper) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(12000);
+  const get = id => page.getByTestId(id);
+  const remote = 'https://remote.example';
+  const discovery = !!process.env.DISCOVERY_APP;
+  try {
+    const context = page.context();
+    await context.route(helper + '/identify', route => route.fulfill({ json: { state: 'unverified' } }));
+    await context.route(helper + '/discover', route => route.fulfill({
+      json: { routes: [{ name: 'Home', route: '/' }], error: '', notice: '', bridge: '' },
+    }));
+    await context.route(remote + '/**', route => route.fulfill({ contentType: 'text/html', body: 'Remote preview' }));
+    await page.goto(studio + '/?connect=' + remote + '&name=Remote&show=Home&viewports=Phone');
+    await get('onboarding-screen-0').waitFor();
+    const notice = get('module-preview-notice').first();
+    if (discovery) {
+      assert.match(await notice.innerText(), /bun run dev:exact3 --module-previews/);
+      assert.equal(await get('onboarding-loading').count(), 0);
+      assert.equal(await get('onboarding-frame').count(), 0);
+    } else {
+      assert.equal(await notice.count(), 0);
+      if (process.env.BUILTIN_PREVIEWS !== '1')
+        await get('onboarding-frame').locator('iframe').contentFrame().getByText('Remote preview').waitFor();
+    }
+    await get('onboarding-finish').click();
+    await get('onboarding').waitFor({ state: 'detached' });
+    await get('canvas-loading').waitFor({ state: 'detached' });
+    if (discovery) {
+      await notice.waitFor();
+      await page.reload();
+      await notice.waitFor();
+      await get('canvas-loading').waitFor({ state: 'detached' });
+      await get('preview').click();
+      await get('live-screen').getByTestId('module-preview-notice').waitFor();
+    } else assert.equal(await notice.count(), 0);
+  } finally {
+    await page.context().close();
+  }
+}

@@ -27,13 +27,14 @@ export async function studioSite(dir: string, cli: string) {
       name: 'Studio data', app: { id: 'dev.exactdesign.data', name: 'Studio data' }, modules, web_live_markdown,
       hatches, data, grants,
     }));
-    for (const file of ['index.js', 'reply.js', 'frame.js'])
+    const scripts = ['index.js', 'reply.js'];
+    if (modules.includes('studio-frame')) scripts.push('studio.js', 'frame.js');
+    for (const file of scripts)
       await copyFile(resolve(dir, 'modules/web', file), resolve(app, 'modules/web', file));
     execFileSync(cli, ['--static-web', 'build', app, '--out', target], { stdio: 'inherit' });
     const files = new Map<string, Blob>();
     for (const path of [
-      'index.html', 'exact-modules.mjs', 'exact-app-modules/index.js', 'exact-app-modules/reply.js',
-      'exact-app-modules/frame.js',
+      'index.html', 'exact-modules.mjs', ...scripts.map(name => 'exact-app-modules/' + name),
       'exact-pkg/clipboard/clipboard.mjs',
     ]) {
       const file = Bun.file(resolve(target, path));
