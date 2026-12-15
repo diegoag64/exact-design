@@ -76,6 +76,8 @@
     ]
   },
   "data": [
+    "resize",
+    "select-all",
     "center",
     "context-menu",
     "slide",

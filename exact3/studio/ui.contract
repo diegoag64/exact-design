@@ -258,6 +258,7 @@ style Segment:
   border-radius=4
   background-color="transparent"
   color="ink.secondary"
+  box-shadow="none"
   font="type.caption"
   cursor="default"
   :hover:
@@ -454,7 +455,7 @@ component IconButton:
     press: action
   view:
     button press=press class=(selected ? ToolSelected : Tool) data-press-tone="tool" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId:
-      Icon(name=icon, size=16, angle=0)
+      Icon(name=icon, size=16)
 
 // Floating toolbar tool: the active tool is filled with the action colour, as in Figma.
 component ToolbarButton:
@@ -469,7 +470,7 @@ component ToolbarButton:
     press: action
   view:
     button press=press class=(selected ? ToolAction : Tool) data-press-tone="action" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-keyshortcuts=shortcut aria-pressed=selected disabled=disabled testId=testId color=(selected ? "ink.on-action" : "ink.primary"):
-      Icon(name=icon, size=16, angle=0)
+      Icon(name=icon, size=16)
 
 // Tree-row visibility toggle: shown while its row is hovered or the item is hidden,
 // otherwise only on its own hover or keyboard focus.
@@ -530,7 +531,7 @@ component VisibilityButton:
     press: action
   view:
     button press=press class=(hidden || revealed ? RevealTool : ConcealedTool) aria-label=(hidden ? `Show ${name}` : `Hide ${name}`) aria-pressed=hidden hatch="control" data-tip=(hidden ? `Show ${name}` : `Hide ${name}`) testId=testId:
-      Icon(name=(hidden ? "eye-off" : "eye"), size=14, angle=0)
+      Icon(name=(hidden ? "eye-off" : "eye"), size=14)
 
 // Tree-row action: shown while its row is hovered, otherwise only on its own hover or keyboard focus.
 component RowAction:
@@ -543,7 +544,7 @@ component RowAction:
     press: action
   view:
     button press=press class=(revealed ? RevealTool : ConcealedTool) aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) testId=testId:
-      Icon(name=icon, size=14, angle=0)
+      Icon(name=icon, size=14)
 
 // Path item in a breadcrumb: a compact text button that shrinks before its neighbours.
 style Crumb:
@@ -582,7 +583,7 @@ component SmallButton:
     press: action
   view:
     button press=press class=(selected ? SmallToolSelected : SmallTool) data-press-tone="tool" aria-label=label hatch="control" data-tip=(hint == "" ? label : hint) aria-pressed=selected disabled=disabled testId=testId:
-      Icon(name=icon, size=14, angle=0)
+      Icon(name=icon, size=14)
 
 component SectionHeading:
   props:
@@ -621,7 +622,7 @@ component InlineField:
       if icon != "" || prefix != "":
         row width=26 align-self="stretch" flex-shrink=0 align-items="center" justify-content="center" color="ink.muted" cursor="ew-resize" aria-hidden=true hatch="control" data-scrub=true:
           if icon != "":
-            Icon(name=icon, size=14, angle=0)
+            Icon(name=icon, size=14)
           else:
             text prefix font="type.caption"
       input value=value
@@ -671,7 +672,7 @@ component MenuItem:
   view:
     button id=testId press=press class=MenuRow role="menuitem" popovertarget=menu popovertargetaction="hide" disabled=disabled destructive=destructive testId=testId color=(destructive ? "ink.danger" : "ink.primary"):
       if icon != "":
-        Icon(name=icon, size=16, angle=0)
+        Icon(name=icon, size=16)
       else:
         column width=16 flex-shrink=0
       text label flex=1 font="type.body"
@@ -693,7 +694,7 @@ component MenuCheck:
   view:
     button press=press class=MenuRow role="menuitemcheckbox" aria-checked=checked testId=testId color="ink.primary":
       if checked:
-        Icon(name="check", size=16, angle=0)
+        Icon(name="check", size=16)
       else:
         column width=16 flex-shrink=0
       text label flex=1 font="type.body"
@@ -714,7 +715,7 @@ component MenuChoice:
   view:
     button id=testId press=press class=MenuRow role="menuitemradio" aria-checked=checked popovertarget=menu popovertargetaction="hide" height=(detail == "" ? 28 : 40) align-items="center" testId=testId color="ink.primary" hatch="control" data-tip=(detail == "" ? label : `${label} · ${detail}`):
       if checked:
-        Icon(name="check", size=16, angle=0)
+        Icon(name="check", size=16)
       else:
         column width=16 flex-shrink=0
       column flex=1 min-width=0 gap=1 align-items="flex-start":
@@ -735,7 +736,7 @@ component MenuChoice:
             text-align="left"
       if icon != "":
         column color="ink.muted" flex-shrink=0:
-          Icon(name=icon, size=16, angle=0)
+          Icon(name=icon, size=16)
 
 component Divider:
   view:

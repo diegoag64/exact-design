@@ -139,7 +139,7 @@ component ChatDrawer:
     column class=FloatingBar position="absolute" top=top right=12 bottom=bottom width=360 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(open && !covered ? "flex" : "none") id="chat-drawer" role="complementary" aria-label="Chat" testId="chat-drawer":
       row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle":
         column color="ink.secondary" flex-shrink=0:
-          Icon(name="message-circle", size=14, angle=0)
+          Icon(name="message-circle", size=14)
         text "Chat" font="type.body" font-weight=600 flex=1
         if chat.entries.length > 0:
           SmallButton(
@@ -186,7 +186,7 @@ component ChatDrawer:
                     testId=`chat-user-${e.id}`
                   if e.detail != "":
                     row gap=4 align-items="center" color="ink.muted" max-width="100%":
-                      Icon(name="mouse-pointer-2", size=12, angle=0)
+                      Icon(name="mouse-pointer-2", size=12)
                       text e.detail font="type.caption"
                         min-width=0
                         overflow="hidden"
@@ -199,12 +199,11 @@ component ChatDrawer:
                 row gap=8 align-items="center" color="ink.muted" min-width=0 testId=`chat-step-${e.id}`:
                   if e.state == "active":
                     column display="flex" flex-shrink=0 color="accent" animation=(still ? "none" : "chatSpin 1s linear infinite"):
-                      Icon(name="refresh-cw", size=12, angle=0)
+                      Icon(name="refresh-cw", size=12)
                   else:
                     Icon(
                       name=(e.state == "stopped" ? "square" : e.detail == "read" ? "search" : "check"),
-                      size=12,
-                      angle=0
+                      size=12
                     )
                   text e.text font="type.caption"
                     color=(e.state == "active" ? "ink.primary" : "ink.secondary")
@@ -237,11 +236,11 @@ component ChatDrawer:
                             data-tip=s.name
                   row padding="4px 6px" gap=2 border-top="1px solid line.subtle":
                     button press=act((e.state == "undone" ? "redo" : "undo"), e.id) disabled=(working || acting || drafts > 0) class=Crumb gap=4 padding="0 6px" testId=`chat-undo-${e.id}`:
-                      Icon(name=(e.state == "undone" ? "redo-2" : "undo-2"), size=12, angle=0)
+                      Icon(name=(e.state == "undone" ? "redo-2" : "undo-2"), size=12)
                       text (e.state == "undone" ? "Redo" : "Undo") font="type.caption"
                         font-weight=500
                     button press=toggleDiff(e.id) class=Crumb gap=4 padding="0 6px" aria-expanded=(shownDiff == e.id) testId=`chat-diff-${e.id}`:
-                      Icon(name="code-2", size=12, angle=0)
+                      Icon(name="code-2", size=12)
                       text (shownDiff == e.id ? "Hide code" : "Show code") font="type.caption"
                         font-weight=500
                     column flex=1
@@ -272,7 +271,7 @@ component ChatDrawer:
                               padding="4px 12px 8px"
               if e.kind == "error":
                 row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.danger":
-                  Icon(name="circle-alert", size=14, angle=0)
+                  Icon(name="circle-alert", size=14)
                   text e.text role="alert"
                     flex=1
                     min-width=0
@@ -323,7 +322,7 @@ component ChatDrawer:
               text "Review" font="type.caption"
         elif blocked || chat.state == "unavailable":
           row gap=8 padding="8px 10px" align-items="flex-start" border-radius="radius.control" background-color="surface.field" color="ink.secondary" testId="chat-unavailable":
-            Icon(name="info", size=14, angle=0)
+            Icon(name="info", size=14)
             text (chat.state == "unavailable" ? chat.error : "The chat is paused until this project’s app is running and confirmed.") font="type.caption"
               color="ink.primary"
               flex=1
@@ -335,7 +334,7 @@ component ChatDrawer:
               column gap=2:
                 text p.problem font="type.caption" color="ink.secondary"
                 text p.command font="type.mono"
-                  user-select="all"
+                  data-select-all="true"
                   padding="3px 6px"
                   border-radius="radius.control"
                   background-color="surface.panel"
@@ -346,7 +345,7 @@ component ChatDrawer:
         column border="1px solid" border-color=(typing ? "accent" : "line.strong") box-shadow=(typing ? "0px 0px 0px 1px accent" : "none") border-radius="radius.menu" background-color="surface.panel" testId="chat-box":
           if selected != "":
             row margin="8px 8px 0" padding="2px 8px 2px 6px" gap=4 align-self="flex-start" align-items="center" max-width="calc(100% - 16px)" box-sizing="border-box" border-radius="radius.control" background-color="surface.selected" color="ink.selected" testId="chat-focus":
-              Icon(name="mouse-pointer-2", size=12, angle=0)
+              Icon(name="mouse-pointer-2", size=12)
               text selected font="type.caption"
                 min-width=0
                 overflow="hidden"
@@ -378,7 +377,7 @@ component ChatDrawer:
                 overflow="hidden"
                 white-space="nowrap"
                 text-overflow="ellipsis"
-              Icon(name="chevron-down", size=12, angle=0)
+              Icon(name="chevron-down", size=12)
             column flex=1
             if chat.tokens != "":
               text chat.tokens font="type.caption"
@@ -394,7 +393,7 @@ component ChatDrawer:
                 column width=10 height=10 border-radius=2 background-color="ink.on-action"
             else:
               button press=submit disabled=(draft.trim() == "" || !canAsk) class=PrimaryButton width=28 padding=0 border-radius="50%" aria-label=(working ? "Send next" : "Send") hatch="control" data-tip=(working ? "Send next (↩) · Goes when this answer finishes" : "Send (↩) · Shift-Return adds a line") testId="chat-send":
-                Icon(name="arrow-up", size=14, angle=0)
+                Icon(name="arrow-up", size=14)
       column id="chat-model-menu" popover="auto" role="menu" aria-label="Model" class=Menu testId="chat-model-menu":
         for p, i in chat.providers key=p.id:
           if i > 0:
