@@ -2488,7 +2488,8 @@ component Studio:
         )
       for entry in stack(nav) key=entry.id:
         if entry.name == "editor":
-          column navigationKey=`${entry.id}` inert=openingWorkspace position="absolute" inset=0:
+          // Keep the editor visible under translucent setup panels. Navigation still makes it inert.
+          column navigationKey=`${entry.id}` inert=openingWorkspace visibility="visible" position="absolute" inset=0 z-index=0:
             row flex=1 min-height=0 position="relative":
               if leftOpen:
                 column testId="screens-panel" position=(viewport.width >= 1000 ? "relative" : "absolute") left=0 top=0 bottom=0 z-index=3 background-color="surface.panel" width=screensWidth() flex-shrink=0 box-sizing="border-box" border-right="1px solid line.subtle":
@@ -4905,7 +4906,7 @@ component Studio:
                           column width=(onboardFrame.width * onboardScale) height=(onboardFrame.height * onboardScale) overflow="hidden" position="relative" border="1px solid line.subtle" border-radius="radius.panel" background-color="surface.canvas" box-sizing="content-box":
                             column position="absolute" top=0 left=0 width=onboardFrame.width height=onboardFrame.height scale=onboardScale transform-origin="0 0" testId="onboarding-preview":
                               for frame in onboardFrames key=frame.route:
-                                studio-frame previewUrl=frame.previewSource onboarding=true display="block"
+                                iframe sandbox="allow-scripts allow-same-origin allow-forms" src=frame.previewSource display="block"
                                   load=onboardFrameLoaded(frame.route, frame.state == "")
                                   message=onboardFrameMessage(frame.route)
                                   position="absolute"
@@ -4914,7 +4915,7 @@ component Studio:
                                   width="100%"
                                   height="100%"
                                   z-index=(frame.route == onboardShownRoute ? 2 : 1)
-                                  frameTitle=`Preview of ${frame.name}`
+                                  title=`Preview of ${frame.name}`
                                   testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous")
                             if onboardLoading:
                               for shown in onboardShown key=shown.route:
@@ -5519,23 +5520,23 @@ component ScreenView:
           // Nothing is painted behind a live app: it is composited apart and scaled, so any colour there would show at its
           // edges. The preview proxy gives a page without a background the browser's default canvas colour instead.
           if zoom == 0:
-            studio-frame id=prefix display="block"
-              previewUrl=url
+            iframe sandbox="allow-scripts allow-same-origin allow-forms" id=prefix display="block"
+              src=url
               width="100%"
               height="100%"
               flex-shrink=0
-              frameTitle="Live app preview"
+              title="Live app preview"
               testId=`${prefix}-app`
           else:
-            studio-frame id=prefix display="block"
-              previewUrl=url
+            iframe sandbox="allow-scripts allow-same-origin allow-forms" id=prefix display="block"
+              src=url
               data-camera-zoom=`${zoom}`
               width=`${width}px`
               height=`${height}px`
               scale=zoom
               transform-origin="top left"
               flex-shrink=0
-              frameTitle="Live app preview"
+              title="Live app preview"
               testId=`${prefix}-app`
       else:
         for n in layers key=n.id:

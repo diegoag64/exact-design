@@ -196,6 +196,9 @@ async function connection() {
     const sample = get('onboarding-frame').locator('iframe');
     await sample.contentFrame().getByTestId('water-count').first().waitFor();
     await get('onboarding-loading').waitFor({ state: 'detached' });
+    const backdrop = get('canvas-stage');
+    await backdrop.waitFor();
+    assert.ok(await backdrop.evaluate(el => !!el.closest('[inert]')), 'Onboarding must keep the visible canvas inert');
     assert.equal(await sample.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
     if (builtin) {
       const guest = await (await sample.elementHandle()).contentFrame();
@@ -450,6 +453,9 @@ async function reconnectProject(engine, origin, collage = false) {
     await seed.waitForURL(url => url.searchParams.has('project'));
     const key = new URL(seed.url()).searchParams.get('project');
     if (collage) {
+      // Naming the project can precede the final workspace render. Open
+      // the popover only after startup has finished replacing controls.
+      await seed.getByTestId('canvas-loading').waitFor({ state: 'detached' });
       await seed.getByTestId('layout-options').click();
       await seed.getByTestId('layout-collage').click();
     }

@@ -48,7 +48,12 @@ export async function studioData(browser, studio, helper) {
     await page.goto(url);
     await expect('Add screen');
     await checkCopy(page);
-    await checkFrame(page, helper);
+    if (process.env.BUILTIN_PREVIEWS === '1') {
+      const adapter = await page.request.get(studio + '/exact-app-modules/frame.js');
+      assert.equal(adapter.status(), 404, 'SDK previews should not ship the compatibility module');
+    } else {
+      await checkFrame(page, helper);
+    }
     const source = page.getByTestId('menu-source');
     const menu = page.locator('#studio-menu');
     const bitmap = page.locator('studio-marks canvas');

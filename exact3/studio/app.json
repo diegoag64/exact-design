@@ -1,5 +1,6 @@
 {
   "name": "Exact Design",
+  "web_previews": { "origin": "http://127.0.0.1:43962" },
   "web_live_markdown": true,
   "web_settings": {
     "version": 1,
@@ -58,7 +59,7 @@
     }
   },
   "grants": ["clipboard.write"],
-  "modules": ["studio-data", "studio-reply", "studio-marks", "studio-frame"],
+  "modules": ["studio-data", "studio-reply", "studio-marks"],
   "hatches": {
     "preview-engines": [
       "macos"

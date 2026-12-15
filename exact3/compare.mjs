@@ -17,6 +17,8 @@ const pairs = [
   ['studio-layer', '/', 'layer-title', 1440, 900, 'light'],
   ['studio-connected', '/', 'edit-app', 1440, 900, 'light'],
   ['studio-connected-dark', '/', 'edit-app', 1440, 900, 'dark'],
+  ['studio-onboarding', '/', 'onboarding-frame', 1440, 900, 'light'],
+  ['studio-preview', '/', 'edit-app', 1440, 900, 'light'],
   ['today', '/', 'water-more', 1440, 900, 'light'],
   ['phone', '/', 'water-more', 390, 844, 'light'],
   ['dark', '/', 'water-more', 390, 844, 'dark'],
@@ -56,7 +58,7 @@ async function compare(images) {
     if (d > 8) different++;
   }
   const pixels = a.length / 4;
-  return { changedPercent: ((100 * different) / pixels).toFixed(3), meanDelta: (delta / pixels).toFixed(3) };
+  return { different, changedPercent: ((100 * different) / pixels).toFixed(3), meanDelta: (delta / pixels).toFixed(3) };
 }
 try {
   await mkdir(out, { recursive: true });
@@ -80,14 +82,25 @@ try {
         const port = studio ? base : base + 1;
         const published = site && label === 'exact3';
         if (published) await mountPublication(page, site);
-        const connected = name.startsWith('studio-connected');
-        const setup = connected ? '?connect=http://127.0.0.1:' + (base + 1) + '&name=Ember&viewports=Phone&show=Today&skip=1' : '';
+        const onboarding = name === 'studio-onboarding';
+        const connected = name.startsWith('studio-connected') || name === 'studio-preview' || onboarding;
+        const setup = connected ? '?connect=http://127.0.0.1:' + (base + 1) + '&name=Ember&viewports=Phone&show=Today' + (onboarding ? '' : '&skip=1') : '';
         await page.goto((published ? publishedOrigin : 'http://127.0.0.1:' + port) + route + setup);
         await page.getByTestId(id).first().waitFor({ timeout: 15000 });
-        if (connected) {
+        if (onboarding) {
+          const frame = page.locator('iframe[title="Preview of Today"]').first().contentFrame();
+          await frame.getByTestId('water-count').first().waitFor({ timeout: 15000 });
+          await page.getByTestId('onboarding-loading').waitFor({ state: 'detached' });
+        } else if (connected) {
           const frame = page.locator('iframe[title="Live app preview"]').first().contentFrame();
           await frame.getByTestId('water-count').first().waitFor({ timeout: 15000 });
           await page.getByTestId('canvas-loading').waitFor({ state: 'detached', timeout: 15000 });
+        }
+        if (name === 'studio-preview') {
+          await page.getByTestId('preview').click();
+          await page.mouse.move(0, 0);
+          const frame = page.getByTestId('live-screen').locator('iframe').contentFrame();
+          await frame.getByTestId('water-count').first().waitFor({ timeout: 15000 });
         }
         if (name === 'studio-layer') {
           await page.getByTestId(id).click();

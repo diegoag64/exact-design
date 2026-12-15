@@ -2,10 +2,21 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { previewProjects, previewRegistry, publishPreviewPolicy } from '../builtin-previews';
+import { previewMode, previewProjects, previewRegistry, publishPreviewPolicy } from '../builtin-previews';
 import { bridgeFor, stopElementBridges } from '../../tools/element-bridge';
 import { projectUrl } from '../../studio/project';
 import { samePreviewVisit } from '../runtime-previews.js';
+
+test('development and tests discover by default, publications and explicit lists stay fixed', () => {
+  for (const args of [[], ['--test'], ['--discover-previews'], ['--preview-project=http://localhost:5174']])
+    expect(previewMode(args)).toBe('discover');
+  for (const flag of ['--builtin-previews', '--check-web', '--build', '--publish-studio', '--publish-ember'])
+    expect(previewMode([flag])).toBe('fixed');
+  expect(previewMode(['--module-previews'])).toBe('module');
+  for (const flag of ['--builtin-previews', '--discover-previews', '--preview-project=http://localhost:5174'])
+    expect(() => previewMode(['--module-previews', flag])).toThrow();
+  expect(() => previewMode(['--build', '--discover-previews'])).toThrow();
+});
 
 test('a late preview registration follows the saved workspace but never a switch', () => {
   const root = new URL('http://127.0.0.1:5273/');

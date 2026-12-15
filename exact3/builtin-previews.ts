@@ -1,4 +1,4 @@
-import { cp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { readRoutes } from '../tools/discovery-server';
 import { localPreview, projectUrl } from '../studio/project';
@@ -41,24 +41,44 @@ export async function publishPreviewPolicy(site: string, projects: Map<string, s
   for (const [path, html] of files) await writeFile(path, html);
 }
 
-export async function stagePreviews(source: string, temp: string, bridge: string) {
-  const app = resolve(temp, 'paired');
+export function previewMode(args: string[]) {
+  const fixed = args.includes('--builtin-previews');
+  const module = args.includes('--module-previews');
+  const runtime = args.includes('--discover-previews');
+  const standalone = ['--build', '--publish-studio', '--publish-ember', '--check-web'].some(flag => args.includes(flag));
+  if (module && (fixed || runtime || args.some(arg => arg.startsWith('--preview-project='))))
+    throw Error('--module-previews cannot be combined with SDK preview options.');
+  if (standalone && runtime) throw Error('--discover-previews requires the development launcher.');
+  if (module) return 'module';
+  return standalone || (fixed && !runtime) ? 'fixed' : 'discover';
+}
+
+export async function stagePreviews(source: string, temp: string, bridge?: string) {
+  const app = resolve(temp, 'studio');
   await cp(source, app, { recursive: true });
   const manifest = resolve(app, 'app.json');
   const config = JSON.parse(await readFile(manifest, 'utf8'));
-  config.web_previews = { origin: bridge };
+  if (bridge) {
+    config.web_previews = { origin: bridge };
+  } else {
+    // Direct URLs cannot be declared by the local discovery registry.
+    // Adapt just the three frame bindings in the compatibility copy.
+    delete config.web_previews;
+    config.modules.push('studio-frame');
+    const web = resolve(app, 'modules/web');
+    await rename(resolve(web, 'index.js'), resolve(web, 'studio.js'));
+    for (const name of ['index.js', 'frame.js'])
+      await copyFile(resolve(import.meta.dir, 'module-previews', name), resolve(web, name));
+    const file = resolve(app, 'app.contract');
+    const contract = await readFile(file, 'utf8');
+    const frames = contract.replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,
+      block => block.replace(/iframe sandbox="[^"]+"/, 'studio-frame')
+        .replace('src=', 'previewUrl=').replace('title=', 'frameTitle=')
+        .replace('previewUrl=frame.previewSource', 'previewUrl=frame.previewSource onboarding=true'));
+    if (frames === contract || /^ +iframe /m.test(frames)) throw Error('Cannot adapt the Studio preview bindings');
+    await writeFile(file, frames);
+  }
   await writeFile(manifest, JSON.stringify(config));
-
-  // Keep layout, keys and handlers in the shared Contract. The module and
-  // iframe use different names for the URL and title bindings.
-  const file = resolve(app, 'app.contract');
-  const contract = await readFile(file, 'utf8');
-  const frames = contract.replace(/^( +)studio-frame (.+)(?:\n\1  .+)*/gm, block => block
-    .replace('studio-frame ', 'iframe sandbox="allow-scripts allow-same-origin allow-forms" ')
-    .replace('previewUrl=', 'src=').replace('frameTitle=', 'title=').replace(' onboarding=true', ''));
-  if (frames === contract || /studio-frame |previewUrl=|frameTitle=/.test(frames))
-    throw Error('Cannot project the Studio preview bindings');
-  await writeFile(file, frames);
   return app;
 }
 
