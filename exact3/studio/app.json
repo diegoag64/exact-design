@@ -1,5 +1,35 @@
 {
   "name": "Exact Design",
+  "web_previews": { "origins": ["http://127.0.0.1:43962"] },
+  "web_live_markdown": true,
+  "web_shortcuts": {},
+  "web_settings": {
+    "version": 1,
+    "slots": {
+      "nativeOpen": { "from": [{ "key": "exact:persist:v1:1458b33ae464:nativeOpen" }, { "key": "state:nativeOpen" }] },
+      "nativeDevice": { "from": [{ "key": "exact:persist:v1:1458b33ae464:nativeDevice" }, { "key": "state:nativeDevice" }] },
+      "nativeAppearance": { "from": [{ "key": "exact:persist:v1:1458b33ae464:nativeAppearance" }, { "key": "state:nativeAppearance" }] },
+      "chatOpen": { "from": [{ "key": "exact:persist:v1:1458b33ae464:chatOpen" }, { "key": "state:chatOpen" }] },
+      "chatModel": { "from": [{ "key": "exact:persist:v1:1458b33ae464:chatModel" }, { "key": "state:chatModel" }] },
+      "timelineOpen": { "from": [{ "key": "exact:persist:v1:1458b33ae464:timelineOpen" }, { "key": "state:timelineOpen" }] },
+      "collapsed": { "from": [{ "key": "exact:persist:v1:1458b33ae464:collapsed" }, { "key": "state:collapsed" }] },
+      "tidyLayout": { "from": [{ "key": "exact:persist:v1:1458b33ae464:tidyLayout" }, { "key": "state:tidyLayout" }] },
+      "cameraProject": { "from": [{ "key": "exact:persist:v1:1458b33ae464:cameraProject" }, { "key": "state:cameraProject" }] },
+      "appliedSetup": { "from": [{ "key": "exact:persist:v1:1458b33ae464:appliedSetup" }, { "key": "state:appliedSetup" }] },
+      "leftPanel": { "from": [{ "key": "exact:persist:v1:1458b33ae464:leftPanel" }, { "key": "state:leftPanel" }] },
+      "rightPanel": { "from": [{ "key": "exact:persist:v1:1458b33ae464:rightPanel" }, { "key": "state:rightPanel" }] },
+      "zoom": { "from": [{ "key": "exact:persist:v1:1458b33ae464:zoom" }, { "key": "state:zoom" }] },
+      "previewBlur": { "from": [{ "key": "exact:persist:v1:1458b33ae464:previewBlur" }, { "key": "state:previewBlur" }] },
+      "previewAnimations": { "from": [{ "key": "exact:persist:v1:1458b33ae464:previewAnimations" }, { "key": "state:previewAnimations" }] },
+      "planView": { "from": [{ "key": "exact:persist:v1:1458b33ae464:planView" }, { "key": "state:planView" }] },
+      "planBoxes": { "from": [{ "key": "exact:persist:v1:1458b33ae464:planBoxes" }, { "key": "state:planBoxes" }] },
+      "planText": { "from": [{ "key": "exact:persist:v1:1458b33ae464:planText" }, { "key": "state:planText" }] },
+      "studioTheme": { "from": [{ "key": "exact:persist:v1:1458b33ae464:studioTheme" }, { "key": "state:studioTheme" }] },
+      "screenTheme": { "from": [{ "key": "exact:persist:v1:1458b33ae464:screenTheme" }, { "key": "state:screenTheme" }] },
+      "px": { "from": [{ "key": "exact:persist:v1:1458b33ae464:px" }, { "key": "state:px" }] },
+      "py": { "from": [{ "key": "exact:persist:v1:1458b33ae464:py" }, { "key": "state:py" }] }
+    }
+  },
   "short_name": "Exact Design",
   "id": "dev.exactdesign.studio",
   "start_url": "/",
@@ -29,10 +59,11 @@
       "macos": "0"
     }
   },
-  "modules": ["studio-data"],
+  "grants": ["clipboard.write"],
+  "packages": ["local/canvas-input"],
+  "modules": ["studio-data", "studio-reply", "studio-marks"],
   "hatches": {
     "preview-engines": [
-      "web",
       "macos"
     ],
     "canvas": [
@@ -43,12 +74,20 @@
     ],
     "control": [
       "macos"
-    ],
-    "preview": [
-      "macos"
     ]
   },
   "data": [
+    "resize",
+    "select-all",
+    "center",
+    "context-menu",
+    "slide",
+    "progress-offset",
+    "layer-font",
+    "layer-ink",
+    "layer-radius",
+    "swatch",
+    "swatch-dark",
     "camera-zoom",
     "canvas-editing",
     "nudge",
@@ -57,6 +96,8 @@
     "plan-boxes",
     "plan-text",
     "plan-view",
+    "look",
+    "press-tone",
     "preview-animations",
     "preview-blur",
     "screen-theme",

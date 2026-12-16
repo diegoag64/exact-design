@@ -1,6 +1,26 @@
 // The publication test prepends the actual Studio types and source declarations.
+type Transcript = {
+  drawing: string,
+  entries: ChatEntry[],
+  layers: Layer[],
+}
+
+source transcript() -> Transcript:
+  origin serving
+  url "/data-test/replies"
+  method "GET"
+
 component App:
+  action reloadReplies:
+    refresh replies
+  action copyCode:
+    copyText(doc.code)
+  state pans = 0
+  action pan(e: WheelEvent):
+    preventDefault()
+    pans = pans + 1
   state ready = false
+  resource replies = transcript() when ready as shape Transcript else empty()
   state watching = false
   action started:
     ready = true
@@ -41,9 +61,73 @@ component App:
     send edited = edit(doc.projectKey, op, "", "", 0, 0, 123456789)
   action move:
     send moved = camera(doc.projectKey, 14, -9, 1.25, "")
+  state selected = false
+  action toggleSelection:
+    selected = !selected
+  action selectRow:
+    selected = true
+  state mounted = true
+  action closeEditor:
+    mounted = false
   view:
-    column:
-      studio-data load=started message=changed width=0 height=0
+    main hatch="preview-engines" data-studio-theme=(selected ? "dark" : "light") display="flex" flex-direction="column":
+      if mounted:
+        studio-data load=started message=changed width=0 height=0
+        column position="relative" width=240 height=240 flex-shrink=0 testId="drawing":
+          studio-marks position="absolute" inset=0 pointer-events="none" aria-hidden=true
+            drawing=replies.drawing
+            selection=(selected ? "a" : "")
+            magnification=(selected ? 1.5 : 1)
+            panX=10
+            panY=10
+            dragX=(selected ? 4 : 0)
+            dragY=0
+            resizing=false
+            snapping=selected
+            guidesOnly=false
+      button "Close editor" press=closeEditor
+      column id="studio-menu" popover="auto" display="none" role="menu" aria-label="Canvas actions" class=Menu:
+        button "Unavailable" role="menuitem" disabled=true
+        button "Clear selection" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide" press=toggleSelection
+        button "Cancel" class=MenuRow data-look="menu" role="menuitem" popovertarget="studio-menu" popovertargetaction="hide"
+      row contextmenu=selectRow data-context-menu="studio-menu":
+        button "Menu source" testId="menu-source" aria-pressed=selected press=toggleSelection
+      row class=(selected ? TreeRowSelected : TreeRow) data-look="wash" data-press-tone=(selected ? "selected" : ""):
+        button data-look="label" press=toggleSelection data-press-tone="label" aria-pressed=selected display="flex" background-color="transparent" height=28:
+          :active:
+            background-color="surface.field"
+          text "Layer"
+      button press=toggleSelection class=(selected ? ToolAction : Tool) data-look="tool" aria-pressed=selected data-press-tone="action":
+        text "Pan"
+      button press=toggleSelection class=(selected ? ChipSelected : Chip) data-look="wash" aria-pressed=selected data-press-tone="chip":
+        text "Point"
+      row gap=8:
+        RowAction(icon="eye", label="Reveal", hint="", revealed=false, testId="reveal", press=toggleSelection)
+        button "Option" class=Segment data-look="segment" testId="option" press=toggleSelection
+        button "Disabled" class=PrimaryButton data-look="primary" disabled=true testId="disabled" press=toggleSelection
+      button "Copy Contract" press=copyCode testId="copy-code"
+      textarea value=doc.code readonly=true data-resize="vertical" aria-label="Contract source" height=32 testId="code"
+      column wheel=pan testId="stage":
+        text `pans ${pans}`
+        column id="native-drawer" testId="native-drawer":
+          button "Refresh replies" press=reloadReplies
+        column id="chat-drawer" testId="chat-drawer":
+          column id="chat-scroll" height=120 testId="chat-transcript":
+            column flex-shrink=0 testId="mixed":
+              for e in replies.entries key=e.id:
+                if e.kind == "text":
+                  column white-space="pre-wrap" testId=`chat-text-${e.id}`:
+                    studio-reply reply=e.text
+                else:
+                  text e.text
+      column testId="reference":
+        for e in replies.entries key=e.id:
+          column gap=4:
+            text e.kind
+            if e.kind == "text":
+              text e.text markup="markdown" testId=e.id
+            else:
+              text e.text
       text `scene ${sceneData.groups.length} ${linked.key}`
       text `sources ${native.state} ${expo.state} ${chat.state} ${routes.routes.length} ${signal.revision}`
       text serviceResult
@@ -54,7 +138,7 @@ component App:
         text "can undo"
       else:
         text "no undo"
-      text doc.projectKey testId="key"
+      text doc.projectKey testId="key" data-select-all="true"
       text `screens ${doc.groups.length}`
       text `history ${history.entries.length}`
       text `drafts ${saved.count}`
@@ -69,3 +153,12 @@ component App:
         button "Move" press=move
         button "Blank" press=blank
         button "Services" press=services
+      column position="relative" width=200 height=80 testId="artboard":
+        for n in replies.layers key=n.id:
+          ScreenLayer(n=n, room=200, prefix="art", selected=selected, dx=10, dy=0, resizing=true, activate=toggleSelection)
+        column position="absolute" left="50%" top="50%" data-center="xy" testId="mark":
+          Icon(name=(selected ? "chevron-right" : "chevron-down"), size=12)
+      column data-parked=(selected ? "on" : "off") testId="parked" inert=selected:
+        text "Preview" class=CaptionText
+      column width=100 height=4 data-progress-offset=(selected ? "-25" : "-75") data-slide=(selected ? "" : "240") testId="meter"
+      column width=24 height=24 data-swatch=(selected ? "#abcdef80" : "rgb(1, 2, 3)") data-swatch-dark=(selected ? "" : "#123456") testId="swatch"

@@ -1,0 +1,3 @@
+module:
+  view preview-pane:
+    prop title: string

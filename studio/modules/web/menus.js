@@ -1,3 +1,5 @@
+import {CANVAS_STAGE} from './canvas-navigation.js';
+
 // The Contract owns menu content, actions and popover placement. This hatch
 // adds the desktop menu keyboard model to the browser's popover dismissal:
 // the canvas context menu and the project menu.
@@ -12,9 +14,9 @@ function installMenu(root, selector, contextual) {
   const items = () => [...menu.querySelectorAll('[role="menuitem"],[role="menuitemradio"]')].filter(el => !el.disabled && el.checkVisibility());
   // Focus never scrolls the canvas; a long project list scrolls only itself to the focused row.
   const focus = el => { el?.focus({preventScroll:true}); if (!contextual && el && menu.contains(el)) el.scrollIntoView({block:'nearest',inline:'nearest'}); };
-  const fallback = () => contextual ? root.querySelector('#canvas-stage') : null;
+  const fallback = () => contextual ? root.querySelector(CANVAS_STAGE) : null;
   // A context menu returns focus to what was right-clicked; a menu opened from a button returns it to that button.
-  const remember = e => { if (e.target.closest?.('[contextpopover]')) origin = e.target.closest('button') || root.querySelector('#canvas-stage'); };
+  const remember = e => { if (e.target.closest?.('[contextpopover],[data-context-menu]')) origin = e.target.closest('button') || root.querySelector(CANVAS_STAGE); };
   const opener = e => { const button = e.target.closest?.(`[popovertarget="${menu.id}"]`); if (button) origin = button; };
   const toggle = e => {
     search = '';

@@ -1,0 +1,3 @@
+module:
+  view studio-data:
+    event changed(value: string)

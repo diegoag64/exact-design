@@ -10,6 +10,12 @@ function place(){
 function remove(){before?.remove();before=null;build='';place();}
 async function load(id){
   const url=new URL(location.href);
+  // Compare the current route with the same canvas settings, even when
+  // the app router has removed the preview parameters from its address.
+  if(window.__exactDesignEntry){
+    for(const [key,value] of new URL(window.__exactDesignEntry).searchParams)
+      if(key.startsWith('__ed_'))url.searchParams.set(key,value);
+  }
   url.searchParams.set('__ed_before',id);url.searchParams.set('__ed_frame',(url.searchParams.get('__ed_frame')||'preview')+'-before');
   const frame=document.createElement('iframe');
   frame.src=url.href;frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.dataset.edBefore='';

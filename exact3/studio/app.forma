@@ -46,14 +46,16 @@ theme
   measure.ink = #ffffff scheme=fixed
   canvas.title = #8c8c8c scheme=fixed
   canvas.handle = #ffffff scheme=fixed
+  canvas.guide = #e44c91 scheme=fixed
   radius.control: length = 5px
   radius.panel: length = 8px
   radius.menu: length = 12px
   shadow.menu: box-shadow = 0px 8px 32px #00000030
   shadow.toolbar: box-shadow = 0px 4px 16px #00000026
   shadow.raised: box-shadow = 0px 1px 3px #00000024
-  type.body = 12px/1.4 system-ui
-  type.caption = 11px/1.4 system-ui
-  type.frame-size = 9.5px/1.4 system-ui
-  type.heading = 13px/1.4 system-ui
-  type.mono = 11px/1.5 ui-monospace
+  size.body: length = 12px
+  size.caption: length = 11px
+  size.frame-size: length = 9.5px
+  size.heading: length = 13px
+  family.body: family = system-ui
+  family.mono: family = ui-monospace, monospace

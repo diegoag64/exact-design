@@ -1,10 +1,11 @@
-import type { Ctx2D, Frame } from './app.contract.d.ts';
+import type { Ctx2D, Frame } from './host';
 import type { Workspace } from './workspace';
 import { snapTargets, type SnapTarget } from './snapping';
 import { resolveLayer } from './model';
 
+type View = Workspace['views'][number];
 type Scene = Workspace & {active: string};
-const scenes = new WeakMap<Ctx2D, {drawing: string; workspace: Scene; screens: Map<string, Scene['screens'][number]>}>();
+const scenes = new WeakMap<Ctx2D, {drawing: string; workspace: Scene; titleGaps: Map<string, number>; screens: Map<string, Scene['screens'][number]>}>();
 const labelWidths = new WeakMap<Ctx2D, Map<string, number>>();
 
 function labelWidth(c: Ctx2D, text: string) {
@@ -27,7 +28,7 @@ export function render(args: unknown[], c: Ctx2D, frame: Frame) {
   let scene = scenes.get(c);
   if (!scene || scene.drawing !== drawing) {
     const workspace = JSON.parse(drawing || '{}') as Scene;
-    scene = {drawing, workspace, screens: new Map((workspace.screens ?? []).map(screen => [screen.id, screen]))};
+    scene = {drawing, workspace, titleGaps: new Map(), screens: new Map((workspace.screens ?? []).map(screen => [screen.id, screen]))};
     scenes.set(c, scene);
   }
   const {workspace, screens} = scene;
@@ -35,15 +36,36 @@ export function render(args: unknown[], c: Ctx2D, frame: Frame) {
   if (frame.cause === 'font' || frame.causes?.includes('font')) labelWidths.delete(c);
   c.clearRect(0, 0, frame.width, frame.height);
   c.save(); c.translate(panX, panY); c.scale(zoom, zoom);
-  for (const view of workspace.views ?? []) {
-    const active = workspace.active === view.id;
+  const views = workspace.views ?? [];
+  const activeView = views.find(view => view.id === workspace.active);
+  const activeBounds = activeView && activeView.id === selected ? {
+    ...activeView,
+    x: activeView.x + (resizing ? 0 : dx), y: activeView.y + (resizing ? 0 : dy),
+    width: Math.max(100, activeView.width + (resizing ? dx : 0)),
+    height: Math.max(100, activeView.height + (resizing ? dy : 0)),
+  } : activeView;
+  for (const view of views) {
+    const active = view === activeView;
     const frameSelected = active && selected === view.id;
-    const vx = view.x + (frameSelected && !resizing ? dx : 0), vy = view.y + (frameSelected && !resizing ? dy : 0);
-    const vw = Math.max(100,view.width + (frameSelected && resizing ? dx : 0)), vh = Math.max(100,view.height + (frameSelected && resizing ? dy : 0));
+    const bounds = activeBounds && active ? activeBounds : view;
+    const {x: vx, y: vy, width: vw, height: vh} = bounds;
     // Retain the active frame's handles and snap guides even outside the view.
     // The margin includes the label above the frame in screen pixels.
     if (!active && (panX + (vx + vw) * zoom < -32 || panX + vx * zoom > frame.width + 32 || panY + (vy + vh) * zoom < -32 || panY + vy * zoom > frame.height + 32)) continue;
-    if (!guidesOnly) drawMarks(c, view, screens.get(view.screenId)!, active, selected, vx, vy, vw, vh, zoom, dx, dy, resizing);
+    if (!guidesOnly) {
+      // Cache world-space clearance across camera updates. Only the selected
+      // frame moves during a drag, so check it separately from static frames.
+      let gap = scene.titleGaps.get(view.id);
+      if (gap === undefined || frameSelected && (dx || dy)) {
+        gap = Infinity;
+        for (const other of workspace.views) {
+          if (other.id !== view.id && other.id !== workspace.active) gap = Math.min(gap, gapAbove(bounds, other));
+        }
+        if (!frameSelected || (!dx && !dy)) scene.titleGaps.set(view.id, gap);
+      }
+      if (!active && activeBounds) gap = Math.min(gap, gapAbove(bounds, activeBounds));
+      drawMarks(c, bounds, screens.get(view.screenId)!, active, selected, zoom, dx, dy, resizing, gap * zoom, workspace.views);
+    }
     if (frameSelected && snapping) {
       const targets = snapTargets(view, workspace.views);
       const tx = targets.x.find(t => Math.abs(t.value - vx) < 0.001);
@@ -55,16 +77,22 @@ export function render(args: unknown[], c: Ctx2D, frame: Frame) {
   c.restore();
 }
 
+function gapAbove(view: View, other: View) {
+  if (other.x >= view.x + view.width || other.x + other.width <= view.x || other.y >= view.y) return Infinity;
+  return view.y - other.y - other.height;
+}
+
 /** A frame's title, and the selection's outline, handle and size badge. */
-function drawMarks(c: Ctx2D, view: Scene['views'][number], screen: Scene['screens'][number], active: boolean, selected: string, vx: number, vy: number, vw: number, vh: number, zoom: number, dx: number, dy: number, resizing: boolean) {
+function drawMarks(c: Ctx2D, view: View, screen: Scene['screens'][number], active: boolean, selected: string, zoom: number, dx: number, dy: number, resizing: boolean, gap: number, views: View[]) {
+  const {x: vx, y: vy, width: vw, height: vh} = view;
   const frameSelected = active && selected === view.id;
   c.save(); c.translate(vx,vy);
   // Labels stay at 11 CSS pixels. Measuring at that size also reuses metrics
   // across zoom levels instead of measuring a different font on every tick.
   c.save(); c.scale(1 / zoom, 1 / zoom);
-  drawLabel(c, screen.name, view.name, vw * zoom, frameSelected);
+  if (gap >= 20) drawLabel(c, screen.name, view.name, vw * zoom, frameSelected);
   c.restore();
-  if (frameSelected) drawSize(c, `${Math.round(vw)} × ${Math.round(vh)}`, vw, vh, zoom);
+  if (frameSelected) drawSize(c, view, views, zoom);
   const original = active && !screen.source ? screen.layers.find(n => n.id === selected) : undefined;
   let n = original && {...original};
   if(n) {
@@ -101,9 +129,15 @@ function drawLabel(c: Ctx2D, name: string, variant: string, width: number, selec
 }
 
 /** Figma-style size badge centred under the selected frame. */
-function drawSize(c: Ctx2D, text: string, width: number, height: number, zoom: number) {
+function drawSize(c: Ctx2D, view: View, views: View[], zoom: number) {
+  const {width, height} = view;
+  const text = `${Math.round(width)} × ${Math.round(height)}`;
   c.font = `500 ${10 / zoom}px system-ui`; c.textBaseline = 'middle'; c.textAlign = 'center';
   const w = c.measureText(text).width + 10 / zoom, h = 16 / zoom, x = width / 2 - w / 2, y = height + 8 / zoom;
+  // A badge can be wider than its frame. Reserve title space above neighbors.
+  const left = view.x + x, top = view.y + y;
+  if (views.some(other => other.id !== view.id && other.x < left + w && other.x + other.width > left
+    && other.y - 20 / zoom < top + h && other.y + other.height > top)) return;
   c.fillStyle = '#0d99ff'; c.beginPath(); c.roundRect(x, y, w, h, 3 / zoom); c.fill();
   c.fillStyle = '#ffffff'; c.fillText(text, width / 2, y + h / 2 + 0.5 / zoom);
 }

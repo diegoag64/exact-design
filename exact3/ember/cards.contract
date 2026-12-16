@@ -1,0 +1,55 @@
+keyframes lift:
+  from translate="0px 100%"
+
+style Card:
+  display="flex"
+  flex-direction="column"
+  box-sizing="border-box"
+  min-width=0
+  padding=20
+  border-radius=28
+  background-color="card"
+  border="1px solid line"
+  box-shadow="0 1px 2px glass-shade, 0 24px 48px -32px glass-shade"
+
+style Caption:
+  font-size="0.8125rem"
+  color="ink-2"
+
+fn frac(part: number, whole: number) -> number = whole <= 0 ? 0 : max(0, min(1, part / whole))
+fn pct(part: number, whole: number) -> string = `${round(frac(part, whole) * 100)}%`
+
+component Head:
+  props:
+    title: string
+    detail: string
+  view:
+    row align-items="baseline" gap=8 flex=1 min-width=0:
+      text title role="heading"
+        aria-level=2
+        flex=1
+        font-size="1.125rem"
+        font-weight=700
+        letter-spacing="-0.3px"
+      text detail class=Caption
+
+component Hourly:
+  props:
+    bars: number[]
+    top: number
+    still: bool
+  view:
+    column class=Card gap=16 testId="hourly":
+      Head(title="Today", detail="steps by hour")
+      row height=120 align-items="flex-end" gap=3 overflow="hidden":
+        for v, i in bars key=i:
+          column flex=1
+            height=pct(v, top)
+            min-height=4
+            border-radius=4
+            background-color=(v > 0 ? "fern" : "card-2")
+            data-stagger=(i * 20)
+            animation=(still ? "none" : "lift 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both")
+      row:
+        for l in ["12 AM", "6 AM", "12 PM", "6 PM"] key=l:
+          text l flex=1 font-size="0.6875rem" color="ink-2"

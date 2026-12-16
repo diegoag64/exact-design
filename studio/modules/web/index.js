@@ -1,18 +1,18 @@
 // Browser-owned DOM work belongs in an Exact hatch, outside data sources.
 // The data runtime survives changes to the visible canvas and Preview frames.
-import {installCanvasNavigation,canvasFrame} from './canvas-navigation.js';
+import {CANVAS_STAGE,CANVAS_FRAME as FRAME,installCanvasNavigation,canvasFrame,previewFrame,previewFrames,previewHost} from './canvas-navigation.js';
 import {installMenus} from './menus.js';
 import {installTooltips} from './tooltips.js';
 import {installNumberFields} from './number-fields.js';
 import {installPlanRegions} from './plan-regions.js';
 const hosts=new WeakMap();
-const FRAME='#canvas-stage > [data-testid^="frame-"]',DETAIL='exact-design:preview-detail';
+const DETAIL='exact-design:preview-detail';
 // Chrome's will-change transform hint keeps a layer's texture scale but never lets it fall below the device
 // scale from 25% zoom up. At 32% zoom that is ten times the pixels the canvas shows: with many screens in
 // view it exceeds the browser's tile budget, and tiles of the previews and of the studio itself go blank.
 // Exact adds that hint to a moving frame, so the studio outranks it and keeps each frame on a layer of
 // its own with a flat 3D transform instead. A pan then moves textures drawn for the current zoom.
-const PAINT=`${FRAME}{will-change:auto!important;transform:translateZ(0)}[data-region-ready] #canvas-stage,[data-region-ready] #canvas-stage *{cursor:crosshair!important}`;
+const PAINT=`${FRAME}{will-change:auto!important;transform:translateZ(0)}[data-region-ready] ${CANVAS_STAGE},[data-region-ready] ${CANVAS_STAGE} *{cursor:crosshair!important}`;
 // A zoom would draw every preview again at each step. While a compositor animation runs on a frame, Chrome
 // keeps its textures and draws again only when the zoom passes 1.5 times their scale, with no device-scale
 // floor. This one moves the frame along Z, which without perspective changes nothing on screen; keyframes
@@ -62,7 +62,6 @@ export function pinScheme(doc,scheme){
   if(was!==next){exact.systemScheme=next;doc.defaultView.dispatchEvent(new Event('resize'));}
 }
 class PreviewEngines {
-  frames=new Map();
   constructor(root){
     this.root=root;// Regions install first: their Escape comes before the selection's.
     this.stopRegions=installPlanRegions(root);this.stopNavigation=installCanvasNavigation(root);this.stopMenus=installMenus(root);this.stopTooltips=installTooltips(root);this.stopNumberFields=installNumberFields(root);
@@ -72,8 +71,6 @@ class PreviewEngines {
     // Holding Shift over the canvas offers a region, so the pointer becomes a crosshair.
     this.paintStyle.textContent=PAINT;
     document.head.append(this.paintStyle);
-    this.observer=new MutationObserver(()=>this.update());
-    this.observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
     // Zoom is read from the frame scale Exact writes, and the effects and plan view settings
     // from the attributes Exact writes on this element, not kept as separate state.
     // `lowDetail` is the level for the zoom at rest. A level change reaches the previews one per frame, so
@@ -84,13 +81,17 @@ class PreviewEngines {
     this.holdStyle=document.createElement('style');this.holdStyle.textContent=HOLD;
     // A frame the size filter parks holds its looping animations, and continues them when it is shown again.
     this.zoom=new MutationObserver(records=>{
-      for(const record of records)if(record.attributeName==='data-parked'){const frame=record.target.querySelector?.('iframe');if(frame)this.detail(frame);}
+      for(const record of records)if(record.attributeName==='data-parked'){const frame=previewFrames(record.target)[0];if(frame)this.detail(frame);}
       this.zoomChanged();
     });
     this.zoom.observe(root,{subtree:true,attributes:true,attributeFilter:['style','data-parked','data-preview-blur','data-preview-animations','data-plan-view','data-plan-boxes','data-plan-text','data-studio-theme','data-screen-theme']});
 
     // A preview that loads or reloads starts at the current level, without waiting for its turn.
-    this.loaded=e=>{if(e.target.matches?.(`${FRAME} iframe`)){this.regions.delete(e.target);this.tiers.set(e.target,this.lowDetail);this.detail(e.target);}};
+    this.loaded=e=>{
+      const frame=previewFrame(e.target);
+      if(!frame)return;
+      if(e.target.closest(FRAME)){this.regions.delete(frame);this.tiers.set(frame,this.lowDetail);this.detail(frame);}
+    };
     // Each preview reports its region, drawn from the studio's relay or from its own pointer while editing.
     this.region=e=>{
       if(e.data?.kind!=='exact-design:canvas'||e.data.op!=='region')return;
@@ -103,25 +104,10 @@ class PreviewEngines {
     addEventListener('message',this.region);
     // Alt-hover distances: keys reach the studio, not the previews, while the studio has focus.
     // Option held for 0.1 steps in a field is not a measuring gesture; a release always clears.
-    this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
+    this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of previewFrames(this.root,FRAME+' '))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
     for(const type of ['keydown','keyup','blur'])addEventListener(type,this.alt,true);
     root.addEventListener('load',this.loaded,true);
-    this.update();this.zoomChanged();
-  }
-  update(){
-    if(typeof SharedWorker!=='function')return;
-    const origins=new Set();
-    for(const frame of this.root.querySelectorAll('iframe')){
-      let url;try{url=new URL(frame.src);}catch{continue;}
-      if(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)&&url.searchParams.get('__ed_events')==='project-v2')origins.add(url.origin);
-    }
-    for(const [origin,frame]of this.frames)if(!origins.has(origin)){frame.remove();this.frames.delete(origin);}
-    for(const origin of origins)if(!this.frames.has(origin)){
-      const frame=document.createElement('iframe');
-      frame.hidden=true;frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
-      frame.src=origin+'/__exact_design/engine';frame.title='Project data runtime';
-      document.documentElement.append(frame);this.frames.set(origin,frame);
-    }
+    this.zoomChanged();
   }
   zoomChanged(){
     const zoom=parseFloat(this.root.querySelector(FRAME)?.style.scale);
@@ -130,7 +116,7 @@ class PreviewEngines {
     const moving=!!this.holdTimer;
     this.lowDetail=detailTier(this.lowDetail,zoom,moving);
     const settled=settleZoom(this.peak,zoom,moving);this.peak=settled.peak;
-    if(settled.settle)for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))frame.contentWindow?.postMessage({kind:SETTLE},'*');
+    if(settled.settle)for(const frame of previewFrames(this.root,FRAME+' '))frame.contentWindow?.postMessage({kind:SETTLE},'*');
     // Preview effects: hidden blur drops backdrop filters at every zoom, hidden animations hold still.
     const still=this.root.dataset.previewAnimations==='off',flat=this.root.dataset.previewBlur==='off';
     // Plan view and regions keep their lines and labels at screen size, so previews also get the zoom.
@@ -143,7 +129,7 @@ class PreviewEngines {
     // A setting reaches every preview at once. So does the zoom, where every preview draws with it or it rests.
     if(Object.keys(next).some(key=>next[key]!==this.sent[key])||(scale!==this.sent.zoom&&zoomAudience(plan,moving)==='all')){
       this.sent={...next,zoom:scale};this.stepped=scale;
-      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`))this.detail(frame);
+      for(const frame of previewFrames(this.root,FRAME+' '))this.detail(frame);
     }else if(scale!==this.stepped){
       // Other style changes arrive between zoom steps; a step is relayed once.
       this.stepped=scale;
@@ -158,7 +144,7 @@ class PreviewEngines {
     const step=()=>{
       this.spreading=0;if(this.holdTimer)return;
       let switched=false;
-      for(const frame of this.root.querySelectorAll(`${FRAME} iframe`)){
+      for(const frame of previewFrames(this.root,FRAME+' ')){
         // A preview that has heard nothing shows full detail.
         if((this.tiers.get(frame)??false)===this.lowDetail)continue;
         if(switched){this.spreading=requestAnimationFrame(step);return;}
@@ -182,12 +168,12 @@ class PreviewEngines {
   }
   detail(frame,zoom=this.sent.zoom){
     if(!this.tiers.has(frame))this.tiers.set(frame,this.lowDetail);
-    const low=this.tiers.get(frame),{flat,...sent}=this.sent,parked=frame.closest?.('[data-parked]')?.dataset.parked==='on';
+    const low=this.tiers.get(frame),{flat,...sent}=this.sent,parked=previewHost(frame).closest('[data-parked]')?.dataset.parked==='on';
     // Low detail drops backdrop filters and parks looping animations; hidden blur drops the filters at every zoom.
     // A frame the size filter parks is not drawn, so its looping animations wait too.
     frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low||parked},'*');
   }
-  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.observer.disconnect();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();for(const frame of this.frames.values())frame.remove();this.frames.clear();}
+  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();}
 }
 export function element(context){
   if(context.hatch==='preview-engines'&&!hosts.has(context.element))hosts.set(context.element,new PreviewEngines(context.element));

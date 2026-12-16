@@ -6,16 +6,16 @@ The studio follows Figma's UI3 layout: two full-height panels around an unobstru
 
 | File | Responsibility |
 | --- | --- |
-| `studio/app.forma` | Semantic colors, typography, radii, and elevation |
-| `studio/ui.contract` | Shared styles, controls, and panel widths |
-| `studio/icons.contract` | Generated inline Lucide icon component |
+| `exact3/studio/app.forma` | Semantic colors, typography, radii, and elevation |
+| `exact3/studio/ui.contract` | Shared styles, controls, and panel widths |
+| `exact3/studio/icons.contract` | Generated inline Lucide icon component |
 | `studio/assets/lucide/` | Pinned Lucide 1.72.0 SVG sources and ISC license |
 | `studio/modules/web/menus.js` | Browser menu focus and keyboard navigation |
 | `studio/modules/web/tooltips.js` | Hover and keyboard-focus tooltips for `data-tip` |
 | `studio/modules/web/number-fields.js` | Arrow-key steps, prefix scrubbing and math for `data-nudge` fields |
 | `studio/modules/web/canvas-navigation.js` | Browser gestures and validated iframe input |
-| `studio/modules/apple/Studio.swift` | The native macOS studio's version of these browser modules |
-| `studio/app.contract` | Feature composition, selection, and camera state |
+| `exact3/mac-workspace.ts` | Native macOS workspace launcher |
+| `exact3/studio/app.contract` | Feature composition, selection, and camera state |
 
 The Exact Contract owns view state and actions. Browser hatches handle browser-specific input and focus. They invoke existing controls or dispatch canvas input; they do not maintain a second document or camera model. The project a tab shows lives in its address (`/?project=<key>`), and each project's camera is saved with its workspace when the tab leaves it.
 
@@ -96,11 +96,29 @@ Every control that can be selected or active shows rest, hover, pressed and keyb
 | Pressed | `surface.pressed` for buttons, `surface.field` for rows | `surface.selected-pressed` or `surface.action-pressed`, darker than rest in both themes |
 | Keyboard focus | Accent ring | Accent ring; tool buttons add a `surface.panel` band inside it, which keeps the ring visible on the action fill |
 
+The [Exact3 Mac staging step](development.md#studio-data-on-exact3) omits pressed fills until the host accepts them. Keep the shared `:active` rules for web. Check native highlights separately from the selected state.
+
 A selected control takes a selected class, such as `ToolSelected`, `ToolAction`, `SmallToolSelected`, `TreeRowSelected`, `SegmentOn` or `ChipSelected`, chosen from the same condition as its `aria-pressed`. Do not paint the selected fill as the node's own `background-color` on a neutral class: a `:hover` row outranks the node's own fill and `:checked`, so the hover would replace it with grey.
 
 Exact applies `:hover` and `:focus-visible` without asking the runner, so their rows are literals, and a node's classes must agree on them. Hover therefore adds the `surface.hover-wash` inset shadow over the fill rather than replacing it: it darkens a light fill and lightens a dark one, and on the panel it matches `surface.hover`. `:active` may differ per class, so each selected class names its own pressed colour. Exact paints the press on the node that has the `press`, so a row whose press belongs to a nested button, such as a viewport or element row, gives that button its own `:active` shade. While a control is focused, the focus ring replaces the hover wash. The wash stays on while a control is pressed, which lightens a dark fill, so dark pressed fills sink below the rest fill and rows press to `surface.field` rather than `surface.pressed`. Text on a hoverable or pressable row uses `ink.secondary` or stronger; `ink.muted` is for icons there. A button nested in a row sets a transparent `:hover`, which replaces the platform's hover wash, so that wash does not stack on the row's. `studio/theme-contrast.test.ts` checks text and icon contrast over each fill, with the wash where it applies.
 
 Segments are the exception: the wash would turn a raised white option grey. Their hover draws a `line.hover` edge and full ink, and leaves the fill and `shadow.raised` alone. Menu rows highlight with `surface.selected` on hover and `surface.selected-pressed` while pressed, without the wash; their shortcuts use `ink.secondary`, which keeps 4.5:1 on both fills. The menu moves focus only by keyboard, so a focused row also carries the accent ring. A checked `MenuCheck` row shows its check mark, not a fill. A hidden item's `VisibilityButton` shows `eye-off` and stays visible; it has no selected fill.
+
+### Exact3 control states
+
+In Exact3 Studio, keep press and disabled styles in Contract. Pair each class with its `data-look` value so the [web module](../exact3/studio-preview.js) can apply hover and keyboard focus. Use the same value for both branches of a selected class. Shared components in [ui.contract](../exact3/studio/ui.contract) already provide it.
+
+| Control | `data-look` |
+| --- | --- |
+| Tool and SmallTool, including selected and action variants | `tool` |
+| TreeRow and Chip, including selected variants | `wash` |
+| VisibilityButton and RowAction | `reveal` |
+| RowButton, PrimaryButton, SecondaryButton | `row`, `primary`, `secondary` respectively |
+| Segment and SegmentOn | `segment` |
+| MenuRow and Crumb | `menu` and `crumb` respectively |
+| Nested tree label and onboarding preview button | `label` and `onboard` respectively |
+
+The web focus ring replaces the hover wash. A pressed fill wins over the hover fill. Keep the selected press overrides on `data-press-tone`. Mac tree actions remain visible and buttons use AppKit focus rings.
 
 ## Tooltips
 
@@ -112,13 +130,27 @@ Write tooltip text as `Name (shortcut) · detail · detail`. The name repeats th
 
 Tooltips use a fixed dark surface in both themes, so they read against the panels and canvas. Pointer down, scrolling, the wheel, Escape and leaving the window hide them. Disable actions that are temporarily unavailable; omit operations the tool does not implement. Do not add decorative eyebrows, placeholder tabs, or buttons that cannot perform an action.
 
+## Exact3 Studio styles
+
+[Exact3 Studio](../exact3/studio/ui.contract) uses `BodyText`, `CaptionText`, `HeadingText`, `MonoText` and `FrameSizeText`. They combine [Forma size and family tokens](../exact3/studio/app.forma) with literal line heights so macOS can resolve them. When a control already has a class, put the same properties in its style. Give both segment states an explicit box shadow, including `none` for the unselected state.
+
+Keep canvas frame coordinates on `left` and `top` so the scale origin stays independent of translation. Parked frames remain mounted, transparent and inert. The web module also hides them with CSS.
+
 ## Icons
 
-[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates `icons.contract` from those SVGs. The generator combines each icon into one path so tree rows do not create a branch for every icon in the set.
+[Lucide](https://lucide.dev/) supplies every studio glyph under its [ISC license](https://lucide.dev/license). The vendored subset has no network or runtime package dependency. `bun run icons` regenerates both [Studio](../exact3/studio/icons.contract) and [Exact3 Studio](../exact3/studio/icons.contract) from those SVGs. Exact3’s `Icon` takes only `name` and `size`. Choose `chevron-right` or `chevron-down` directly for collapsing rows. On the web, the generator combines each icon into one path and looks it up by name.
+
+The pinned Mac builder requires literal SVG geometry. [Mac staging](../exact3/mac-icons.ts) uses the [same Lucide paths](../tools/lucide.mjs) and selects the whole SVG by name. An unknown name reserves the requested space without drawing a glyph. Run `bun run build:exact3:macos` after changing the catalog to verify vector packaging.
 
 Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use 14px. Controls center the box with flex layout. Inline paths use `currentColor`, including selected and disabled states. Do not render monochrome UI icons through an external SVG image: the image document cannot inherit the enclosing button's color.
 
 ## Canvas interaction
+
+In web and Mac Studio, frame titles and dimension badges keep their screen size as frames zoom. Leave 20 screen pixels above a frame for its title. Hide a title if the frame above crowds it, and hide the selected frame’s badge when it would cover another frame or its title. Fit leaves extra space under floating headers.
+
+Below 700 pixels, stack the setup preview under the scrollable list of screens. When the open inspector leaves less than 180 pixels for the floating header, keep the project icon and include the project name in its accessible label.
+
+The [Mac toolbar adapter](../exact3/mac-toolbar.ts) centers the tool group in a full-width row because the web module supplies the centering transform only in browsers. Empty space passes pointer input to the canvas. Zoom stays at the right edge and moves up when the visible canvas is narrower than 800 points. Chat and Native preview use the same breakpoint for their bottom inset and preview sizing. At 1100 points with both panels open, check that Send and Stop clear the zoom bar.
 
 Live previews come from another origin, so the browser composites each one apart from the canvas and snaps it to device pixels on its own. Each frame's position is rounded to whole pixels, and nothing is painted behind a live preview: a colour there would show as a hairline at the frame's edges at some zoom levels. The preview proxy gives a page without a background of its own the browser's default `Canvas` colour, as a tab would. Blank screens keep their paper.
 
@@ -151,9 +183,11 @@ Text entry keeps its own keys. Source apps receive their normal input in Preview
 
 **Tidy up** saves row layout in the workspace (`arranged`), including the collage choice (`arrangedCollage`) from the layout menu or setup URL. Displayed row positions follow measured content heights without adding undo steps or saving measurements. A manual frame move or X/Y change keeps the current positions and exits row layout. Undo restores that layout choice.
 
-Frame marks are each frame's title, the selection's outline and resize handle, the selected frame's size badge, and the snap guides. A title is the screen's name at 11px and 500 weight, then the viewport's name in a quieter tone, with its baseline 8px above the frame. A name longer than the frame ends in an ellipsis, and the viewport's name shows only where two of its letters fit. Both take the accent while the frame is selected. On the web `studio/render.ts` draws every mark on the canvas element, in the same frame as the previews move. On the Mac, AppKit replays a canvas on another thread and shows it a step after the frames have moved, so marks drawn there trail the previews through a pan or zoom. The Mac therefore draws titles and the selection as elements (`FrameMarks`, `LayerMarks` and `SelectionBox` in `app.contract`), placed from the same camera values as the frames and rounded like them, so one layout pass moves both. Its canvas draws only the snap guides (`guidesOnly`), and receives the camera only while a guide shows (`canvasDraws`), so a pan or zoom does not draw it again. Change a mark's look in both places. The elements read `accent`, `canvas.title` and `canvas.handle`, which hold the renderer's fixed colours.
+Frame marks are each frame's title, the selection's outline and resize handle, the selected frame's size badge, and the snap guides. A title is the screen's name at 11px and 500 weight, then the viewport's name in a quieter tone, with its baseline 8px above the frame. A name longer than the frame ends in an ellipsis, and the viewport's name shows only where two of its letters fit. Both take the accent while the frame is selected. On the web `studio/render.ts` draws every mark on the canvas element, in the same frame as the previews move. On the Mac, AppKit replays a canvas on another thread and shows it a step after the frames have moved, so marks drawn there trail the previews through a pan or zoom. The Mac therefore draws titles and the selection as elements (`FrameMarks`, `LayerMarks` and `SelectionBox` in `app.contract`), placed from the same camera values as the frames and rounded like them, so one layout pass moves both. Exact3 macOS uses [Contract guide elements](../exact3/mac-guides.contract) for those lines too. Keep the `canvas.guide` stroke one point wide, extend alignments by 12 points, and keep gap labels at 10 points while zooming. Change a mark’s look across hosts together. The elements read `accent`, `canvas.title` and `canvas.handle`, which hold the renderer's fixed colours.
 
 Each canvas frame uses CSS translation and scale, and the preview hatch decides how the browser's textures follow them. Exact adds `will-change` to a frame while its transform changes, but under that hint Chrome keeps a layer at the device scale or above from 25% zoom up: at 32% that is ten times the pixels in view, which exceeds the tile budget with many screens and blanks tiles of the previews and of the studio. The hatch therefore outranks the hint (`will-change: auto !important`) and keeps each frame on its own layer with `transform: translateZ(0)`, so a pan moves textures drawn for the current zoom. During a zoom gesture it runs a compositor animation on the frames (`ed-zoom-hold`, a Z translation that changes nothing on screen without perspective). While it runs Chrome keeps the textures and draws again only when the zoom passes 1.5 times their scale; the hatch restarts it (`release`) when a zoom-out leaves them 1.5 times too large, and removes it 200ms after the last zoom step, when Chrome draws the previews at the zoom they rest at. An app's own running transform animation keeps its layer's largest scale, so once the zoom rests at least 1.25 times below the largest zoom since the last restart, the hatch sends `exact-design:preview-settle` and each canvas preview holds its running animations for 80ms; they resume from the same point at the new size. Frames remain mounted during navigation so app state, source identities, and editing sessions survive camera changes. Below 15% zoom, canvas previews show low detail. They drop CSS backdrop filters: at that size a blur spans a few screen pixels, but the GPU still re-renders it on every frame. They also park looping animations, which move a pixel or two at that size while the browser composites every frame for them. A parked animation is paused through the Animation API at its current frame and continues from it, so nothing snaps to a resting style. Animations that end by themselves keep running, because an entry animation paused at its first frame would leave its element hidden, and a looping animation that starts during low detail is parked when it starts. Full detail returns above 18%, and the gap prevents flicker near the boundary. The level changes only once the zoom rests, when the texture hold ends: dropping or restoring the filters restyles a whole preview, and a gesture that crossed the threshold used to do that to every preview in one frame. The previews then switch one per frame, and a new zoom gesture pauses the rest until it settles. The hatch reads the zoom from the frame scale that Exact writes, so camera state stays in the Contract. During a zoom gesture it sends each zoom step only to previews that draw with it: all of them in plan view, and otherwise those showing a region, which each preview reports. The other previews receive the zoom when it rests. A setting such as plan view or Preview effects still reaches every preview at once. A preview that loads or reloads receives the current detail level. Full-screen Preview always shows full detail.
+
+In the staged macOS editor, loading indicators pulse in place and chat entries fade in. Keep reduced-motion guards on the original animation bindings. See the [Mac animation adapter](../exact3/mac-keyframes.ts).
 
 On page load, a veil covers the canvas from the first frame until every visible live preview has rendered (`booting`), so frames appear together instead of loading in one by one. Its indicator (pulsing device outlines, a count and a progress bar) fades in after 300ms, so a fast load shows only the empty canvas. The veil waits for a setup link to finish and for the check of the project's address, and leaves the moment every preview has reported. It also leaves on a click, on **Edit app**, after 4 seconds without progress, or after 15 seconds in all. A workspace with no visible live previews drops it as soon as the workspace loads, without the indicator or a fade. It returns when onboarding adds screens, when the tab switches to another project, and when the app server of the shown project starts again. Under reduced motion it appears and leaves without animation.
 
@@ -183,7 +217,7 @@ The drawer's last section is **Expo Simulators**. Its header pairs Expo's mark (
 
 ## Chat drawer
 
-`studio/chat.contract` owns the chat. It is a floating panel on the canvas's right edge, above the zoom controls, with the same surface as the other floating bars. The native preview drawer uses the same place, so opening one closes the other, and **Fit** leaves room for the open chat.
+`exact3/studio/chat.contract` owns the chat. It is a floating panel on the canvas's right edge, above the zoom controls, with the same surface as the other floating bars. The native preview drawer uses the same place, so opening one closes the other, and **Fit** leaves room for the open chat.
 
 - The person's messages are the only bubbles. The model's words are plain text on the panel, and what it is doing is one quiet row: looking around shares a row however many files it reads, and each save has its own.
 - An answer that saved something ends in one change card with its summary, the colours it set, **Undo**, **Show code** and the **Before**/**After** switch. While the canvas shows the earlier app, a pill at its top says so and switches back. Cards, not messages, carry actions.
@@ -200,6 +234,10 @@ The project header at the top of the left panel (and the collapsed header on the
 Requests that need the person's decision before an app is tied to saved work, and connection problems with the shown project, use a `FloatingBar` 108px above the canvas bottom, in the same place as setup progress and errors, and never more than one at a time: setup first, then a pending choice, then the connection notice. A choice offers **New workspace** and **Use saved** as secondary buttons and an × to cancel. The connection notice uses `ink.danger` for a different app or an app server that isn't running (`offline`: nothing answers at the address) and an info icon otherwise, its own primary **Confirm** only when confirming is the expected next step, and a refresh icon to check again. While the app is offline the studio also checks again every 5 seconds (`connectionRetry`). Inside the Project dialog, the same choice appears under the message with secondary buttons.
 
 Frames whose screen cannot load (a route the app no longer lists, or a project whose address another app answers) draw a dashed `surface.panel` placeholder with the reason instead of the app's not-found page. While the app's server isn't running, frames draw the same placeholder empty, and the connection notice gives the reason once. The Screens panel marks such screens with `circle-alert` in `ink.danger`, and a `surface.notice` row above the list counts them with **Remove**.
+
+## Dropdown placement
+
+In web Studio, keep button popovers 4px from the button, centered on it with at least 8px of horizontal clearance from the window edges. Open on the side with more vertical space and scroll long menus internally. The browser uses the opening button as the anchor, including when the user opens it with the keyboard.
 
 ## Context menus
 
@@ -271,7 +309,6 @@ Workspace events retain document snapshots. Source events retain draft patches, 
 
 - `bun run test`: source editing, persistence, selection, geometry, proxy, and theme contrast tests.
 - `bun run test:ui`: Exact behavior tests, including camera coordinates and context actions.
-- `bun run test:preview`: isolated real-browser tests. The studio regression covers icon tint and centering in both themes, the hover, pressed and focus states of selected controls in both themes, right-click targeting, keyboard focus, edge placement, Space and middle dragging, and typing. The real-app regressions cover menus and navigation across inspected iframe boundaries, literal text editing, independent padding and corners, linked values, checked source writes, timeline persistence, property additions, explicit responsive overrides, and stable controls during background polling.
-- `bun run verify`: the required Exact layout and behavior audit.
+- `bun run verify` and `bun run build` check both web apps and publish release output.
 
 New controls use these primitives and add behavior tests where they introduce interaction or state. Changes to tokens apply to all consumers; feature-specific source editing belongs outside the component library.

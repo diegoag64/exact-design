@@ -27,7 +27,7 @@ export class ClaudeLine implements AgentLine{
   private busy=false;private wrote=false;private stopped=false;
   readonly process:Pick<JsonProcess,'start'|'write'|'stop'>;
   private server:ReturnType<typeof toolServer>;
-  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c)){
+  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c,start.trackExit)){
     this.server=toolServer(start);
     this.process=make(m=>this.receive(m),problem=>{this.server.stop();this.finish(problem||'Claude stopped.');});
   }
@@ -65,10 +65,10 @@ export class ClaudeLine implements AgentLine{
 }
 export const claude:AgentProvider={
   id:'claude',name:'Claude',
-  async status(){
+  async status(signal){
     const program=findProgram('claude');
     if(!program)return {ready:false,problem:'Claude Code isn’t installed.',command:'npm install -g @anthropic-ai/claude-code',models:[]};
-    const {out}=await output([program,'auth','status']);
+    const {out}=await output([program,'auth','status'],15000,signal);
     let signedIn=false;try{signedIn=JSON.parse(out).loggedIn===true;}catch{/* an answer this version does not know */}
     if(!signedIn)return {ready:false,problem:'Claude Code isn’t signed in.',command:'claude auth login',models:[]};
     return {ready:true,problem:'',command:'',models:[{id:'sonnet',label:'Claude Sonnet'},{id:'opus',label:'Claude Opus'},{id:'haiku',label:'Claude Haiku'}]};

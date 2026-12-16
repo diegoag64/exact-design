@@ -8,9 +8,8 @@ component Icon:
   props:
     name: string
     size: number
-    angle: number
   view:
-    svg width=size height=size rotate=angle viewBox="0 0 24 24" flex-shrink=0 aria-hidden=true pointer-events="none":
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden=true pointer-events="none":
       path d=iconPath(name)
         fill="none"
         stroke="currentColor"

@@ -6,9 +6,39 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
+- Paste a running `exact dev` URL into web Studio on macOS or Linux to edit a local Exact3 app without restarting Studio. Studio verifies the source folder and checks for a changed server before writing.
+- Open one or more local Exact3 web apps for editing with `bun run dev --project=../my-app` or `bun run mac --project=../my-app`. Repeat `--project` for each folder. Ember remains the web demo when no folder is supplied.
 
-- An opt-in [Exact3 web studio and Ember demo](docs/development.md#exact3-web-migration) with separate local workspaces and a shared launcher. The original studio and demo commands are unchanged.
+- `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch. Mac and web Studio can preview the same project at once. Mac Studio verifies the project folder before native captures and Expo uploads. Quitting waits for Apply to finish or roll back and preserves saved chat edits and their Undo or Redo state in Timeline. It also cancels queued captures and model discovery, waits for chat providers to exit and stops simulator sessions.
+
+- `bun run build:exact3:macos` builds a signed Studio shell with Lucide icons. It uses an inert data endpoint for local verification.
+
+- The Exact3 Mac data probe now shows bold, italic, inline code and strikethrough in assistant replies. User messages, links, images and replies outside the reader’s limits stay literal.
+
+- The Exact3 Mac view probe now shows Studio’s alignment lines and gap measurements. Toggle **Gaps** and **Move guide** to check both sides of a frame.
+
+- The Exact3 macOS view probe now supports two-axis wheel panning and pointer-centered zoom with a pinch or Control or Command plus the wheel. Studio uses the same camera action on web and macOS.
+
+- Run `bun run check:exact3:macos` to check the full Studio against the pinned macOS host. The [native view probe](docs/development.md#studio-data-on-exact3) can now load live Ember through its local bridge. Run `bun run test:exact3:macos` to exercise the full editor with temporary storage.
+
+- Run `bun run test:exact3:mac-data` to try Studio’s workspace edits and live data updates in a signed Mac probe with temporary storage.
+
+- Exact3 Studio shows an accent ring around the focused conversation or code diff. Press Page Up to read earlier replies and End to follow new ones. While comparing an earlier answer, only its After button advertises the B shortcut.
+
+- Exact3 Studio can edit Ember’s imported chart and shared styles at their declarations. Apply, chat, Undo and Redo check related Contract edits and TypeScript signatures together. The inspector keeps the caller selected while imported styles rebuild. Live previews reload after web module, CSS and artwork changes and keep the last working build through compiler errors. Run `bun run setup:exact3` to update the SDK.
+
+- Run `bun run test:exact3:chat fixture` to check chat edits, Undo, Redo and Timeline recovery on a disposable Ember copy. [Opt in to a real Codex or Claude turn](docs/development.md#exact3-chat-editing-and-undo) to exercise a signed-in provider.
+
+- Connect local Exact apps to [built-in Studio previews](docs/development.md#published-studio-previews) without restarting the launcher. Run `bun run dev:exact3` and choose Projects. If the app starts later, click **Refresh screens** to load its preview.
+
+- Run `bun run dev:exact3 --builtin-previews` to restrict [SDK-managed previews](docs/development.md#published-studio-previews) to the paired Ember app. Add `--preview-project=http://127.0.0.1:5174` for each additional local app you want to preview and switch between.
+
+- Connect [published Studio and Ember](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Inspect repeated items, preview drafts and share form edits across viewports on the Exact3 web renderer.
+
+- Run the full [Exact3 Studio web release](docs/development.md#published-studio-previews) with `bun run dev:exact3`. Onboarding, canvas and full-screen previews use sandboxed live frames.
+
+- Exact3 Studio chat formats assistant replies with bold text, code and lists while preserving user messages, tool steps and change controls. Rerun `bun run setup:exact3` and restart the launcher to use the updated reader.
+- [Publish standalone Ember with Exact3](docs/development.md#standalone-ember-on-exact3) using `bun run publish:exact3:ember`. The experimental web build includes responsive navigation, sheets, live progress rings and activity charts. It uses separate browser storage.
 
 - **Chat**. Ask for a change in words, from the selected element to a new theme for the whole app, and watch every screen update. Codex or Claude makes the change on your own sign-in, and each answer can be undone, redone or compared with the app without it. Every answer is one entry in the timeline, marked Applied or Reverted, and **Revert** there takes it back even after a new chat or a restart of `bun run dev`; undoing and redoing change that entry's state and never add entries. The number beside the send button is the tokens the conversation has used, with an estimated price for Claude. Open it with the speech bubble in the bottom toolbar, or press C.
 - A native macOS studio. Run `bun run dev` and your app, then `bun run mac`. It has the web studio's canvas, live previews, app editing, plan view, regions, tooltips and number fields, with native menus and dialogs. It keeps its own workspaces, and changes made to an app's data in its previews last until you quit.
@@ -22,8 +52,6 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Focus a group in the Layers tree. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. The tree then shows only that group, indented from the group itself, so deep nesting reads clearly again. A path above the tree goes back to the parent group or to all layers. Selection and preview highlights work as usual. Selecting an element outside the group widens the focus to a group that holds both, and if the group leaves the page, the tree shows its nearest remaining parent.
 - A layout menu beside **Tidy up** in the Screens panel. Choose **Single column** or **Collage**, each described in a line under its name, to arrange the canvas at once; the menu marks the current layout, works from the keyboard, and the studio remembers the choice for later tidies and loading previews. The `layout=collage` address option still selects the collage when a page loads.
 - A collage arrangement for demos: add `layout=collage` to the studio's address, and **Tidy up** and setup links pack screens into columns so the workspace fits one view. Each screen's viewports stay side by side.
-- Waymark, a second demo app: the companion app for an invented adventure game, with painted backdrops, a scrolling realm map, quests, rewards, badges and statistics. Start it with `bun run demo:waymark`. `bun tools/demo.mjs --app <name>` selects a demo, and Ember stays the default.
-- **Lumen**, a finance example app: a personal finance app built with Exact, with Home, Activity, Cards, Budgets and Goals tabs, Send money, Add to a goal, Payment and Account sheets, and a Welcome screen. Its panels use Liquid Glass on iOS 26. Start it with `bun run demo:lumen` and open the printed setup link. Native previews recognize it.
 - **Plan view** in the bottom toolbar (⇧P). Canvas previews become line plans: surfaces as outlines with their corners, text as bars that follow each wrapped line, icons and inline SVGs as their outlines, and photos as crossed boxes. Progress bars and rings keep a light tint so their values stay readable. Lines stay one pixel wide at every zoom. The plan uses paper and graphite in light mode and a blueprint in dark mode, following the screens' theme, and the setting is remembered. Selection, spacing labels and app editing work as usual.
 - Plan view options, in the arrow beside the plan view button. **Layout boxes** (⇧B) outlines the rows, columns and other containers the app never paints. **Readable text** (⇧T) shows the app's own words in place of the bars. Both are remembered.
 - An **Appearance** menu beside the zoom controls sets light or dark for the studio and, separately, for your app in canvas previews. Each can match the system, and both are remembered. Plan view follows the screens' choice.
@@ -35,7 +63,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Native iOS previews. The **Native preview** drawer shows the selected screen as the app's native build renders it in the iOS Simulator, with its UIKit tab bar, sheets and Liquid Glass controls, on iPhone SE, iPhone 17, iPhone 17 Pro Max or iPad Pro 11 in light or dark appearance. Open it from the bottom toolbar, the screen's inspector or the canvas context menu. The canvas keeps the editable web frames, so you can edit the app with the drawer open. **Refresh** builds the app when its source changed, opens the route through its deep link and captures it; **Refresh all** captures every connected screen whose screenshot is missing or stale. While it works, the drawer lists the build, simulator and capture steps with a timer, the crate being compiled, capture progress, and the last build's duration. It notes when unapplied draft edits are not yet in the native build, and shows stale screenshots and errors such as missing Xcode or low disk space. Refreshes keep the app running between captures and reuse current screenshots and builds.
 - **Test remotely** on [Expo Simulators](https://docs.expo.dev/eas/simulators/) from the Native preview drawer. Connect an Expo access token once per project. Then one click builds your latest saved code, starts a cloud iPhone, uploads the app and opens the selected screen. **Open in Simulator** then shows the selected screen on the running iPhone in a new tab, in a few seconds, and uploads a new build first when your code changed. Sessions stop with **Stop**, after 15 idle minutes, or when the studio stops.
 - Ember opens any route from a `web+ember://` link, and the first native build records its iOS host in `app.json`.
-- Setup links accept `show`, a list of screen names or routes that start visible. The link still adds every screen, but the others start hidden and don't load their previews. The Ember link printed by `bun run demo` shows Today, Welcome and Onboarding Goal.
+- Setup links accept `show`, a list of screen names or routes that start visible. The link still adds every screen, but the others start hidden and don't load their previews. The Ember link printed by `bun run dev` shows Today, Welcome and Onboarding Goal.
 - An MIT license and open-source project files: a contributing guide, a security policy, a code of conduct, issue forms, and a pull request template with before-and-after screenshots.
 - Tooltips for every icon button. They appear quickly on hover or keyboard focus, show the keyboard shortcut, and explain what the button does.
 - Hide screens and individual viewports with the eye button that appears when you hover a row in the Screens panel, or from a viewport's context menu. Hidden frames leave the canvas, stop loading their previews, and are skipped by hit testing, snapping, and **Fit all screens**. Visibility is saved with the workspace and can be undone.
@@ -44,16 +72,37 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Changed
 
+- Exact3 is now the only supported SDK. Run `bun run setup` and `bun run dev` to start Studio and Ember together on ports 5273 and 5274. Use `bun run mac` for native Studio.
+- Removed the Exact 2 editor, demo launchers, Waymark, Lumen and the single-workspace importer. Old project servers no longer provide source editing. Existing workspace files are left untouched. [Prepare your drafts before upgrading](docs/use-the-studio.md#upgrade-from-exact-2). Blank screens export Exact3 Slate.
+
+- The Exact3 Mac view probe shows Studio’s progress pulse beside **Toggle live Ember**. The bar stays still with Reduce Motion enabled.
+
+- The Exact3 Mac view probe uses Studio’s **Align** and **Gaps** segments to switch guide modes. Both are disabled while the preview is hidden.
+
+- Exact3 Studio keeps tree actions visible on macOS and uses the system focus ring. On the web, keyboard focus reveals row actions and uses a system outline in forced colors.
+
+- Exact3 now uses `expo/exact` at `e4fd9cbfe`. Studio edits and web publication now accept [type-only imports from local TypeScript files](https://github.com/expo/exact/issues/4611). Rerun `bun run setup` and restart the launcher. For WebKit checks, install the browser from the new SDK as described in [development setup](docs/development.md#exact3-development).
+
+- Setup fetches the pinned SDK from `expo/exact`. Exact3 uses a project-local checkout by default. Set `EXACT3` to opt into a matching checkout elsewhere.
+
+- Updated Exact3 to `fa6a2bcc0`. Studio runs both the web check and compiler before saving edits, including when a removed resource leaves an extra TypeScript export. If the signature tools are missing, Studio blocks the write and explains how to restore them. Rerun `bun run setup:exact3` and restart Studio.
+
+- Updated Exact3 to `c1ab411d2`. Exact3 now publishes the full list of declared preview origins directly. Rerun `bun run setup:exact3` and restart the launcher. [Studio previews](docs/development.md#published-studio-previews) now use SDK iframes and discover local Exact apps by default. For direct web URLs, restart with `--module-previews`.
+
+- Exact3 development, builds and tests now use the SDK web publisher for both apps. Rerun `bun run setup:exact3` and restart the launcher. The original SDK commands are unchanged.
+
+- Exact3 Studio draws frame labels, selection handles and snap guides through a shared web module. It redraws them when the canvas changes size, fonts load or the window moves between displays.
+
+- Exact3 Studio fades the loading overlay as soon as previews are ready. The canvas accepts input during the fade, and reduced motion skips it.
+- Exact3 Studio now mounts its preview controls through the web module. The published test screen checks light and dark themes and pressed colors for layer rows, toolbar buttons and timeline chips.
+- Exact3 Ember uses the SDK’s icon helpers. Activity charts stay editable and keyboard focus stays in place on resize. Rerun `bun run setup:exact3` and restart the launcher after updating. Each SDK revision now builds in its own directory.
+- Standalone Exact3 Ember now dims the page behind Add Food and Log Workout. Rerun `bun run setup:exact3` after upgrading. Setup can fetch the pinned SDK without switching your sibling Exact3 checkout.
 - [Exact3 Studio](docs/development.md#studio-data-on-exact3) now uses declared sources for project data, edits and live previews. Existing workspaces reopen on the same origin. Rerun `bun run setup:exact3` and restart the launcher. The web studio needs service workers and local storage enabled.
-- The Exact3 Ember demo now uses its own data sources. Existing preview journals reopen on the same origin, and concurrent tabs can append meals without dropping an entry in browsers with Web Locks. Rerun `bun run setup:exact3` to install the TypeScript driver.
-- Update the Exact SDK pin to `2c054acfd`, the December 6 upstream sync in the `diegoag64/exact` fork.
+- [Exact3 Ember](docs/development.md#ember-data-and-publication) saves journals in IndexedDB across web builds on the same origin. It imports earlier preview and published journals, lets you choose between different copies, and keeps simultaneous edits from overwriting each other. Rerun `bun run setup:exact3` to install the TypeScript driver.
 - Switching projects shows **Loading screens** while the project's previews load, then shows them together, as when the page opens. A project with no previews to load opens at once.
 - Apps are identified by their folder, read from Exact's local editing API, not by their address. An app that moves to another port keeps its workspace. When a different app answers at a project's address, the project's screens pause, editing is refused, and the running app can open in its own workspace. Work saved before identities were checked, or an address that cannot be verified, waits for you to confirm or start a new workspace before an app is tied to it.
 
-- Saved data moves from one workspace per studio into one folder per project. On first launch, `design.json`, `design-drafts.json` and `design-history.json` migrate into projects with their screens, layout, selection, drafts and timeline; the original files are left unchanged.
 - A setup link for an app without a workspace, or whose workspace has none of its screens, opens onboarding instead of adding every screen at once. Add `&skip=1` to keep the instant setup, as scripts and tests do.
-- Pin the Exact SDK to `d9179742` from the `diegoag64/exact` fork. Load previews from its hashed entry and `mount-*` runtime chunks, and read source maps from the preview's build generation.
-- Upgrade the pinned Exact SDK from `d9179742` to `14b9d39e`, which merges the latest `expo/exact` main into the fork. It includes the upstream fix for [expo/exact#2968](https://github.com/expo/exact/issues/2968), so the studio's development build stays near 6 s instead of the 20 s an intermediate upstream revision took.
 
 - Compress Waymark artwork to WebP at its original dimensions, with lossless ornaments and transparency. Art regeneration includes the compression step.
 
@@ -65,6 +114,80 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Ember previews with fixture data no longer share unsaved form fields with live previews.
+
+- Mac Studio now records new Timeline entries with the actual date and time. Existing entries are unchanged.
+
+- Selecting a layer in Mac Studio keeps its inspector fields available after the canvas has been idle in the background.
+
+- Mac Studio no longer shows a thin light line along the right or bottom of dark canvas previews at fractional zoom sizes.
+
+- Zooming the Mac Studio canvas now preserves the device’s page layout, so labels stay in proportion at low zoom and text stays sharp when magnified. Zooming in and out preserves the scroll position of responsive pages and nested panels.
+
+- Mac Studio centers the selected frame’s size badge and hides crowded badges and titles until there’s room for them.
+
+- Mac Studio now uses each canvas layer’s text color, font size and corner radius. Text on a white artboard stays readable in dark mode.
+
+- In Mac Studio, dropdowns show their choices, Chat and Native preview open, and Preview fills the editor window. Use Escape or the close button to return to the canvas.
+
+- On narrow screens, Studio keeps the screen list above the setup preview and uses an icon for the project menu when the inspector leaves too little room for the name.
+- Web Studio hides canvas titles and dimensions that would cover nearby frames. Fit leaves room for floating controls.
+- Native preview explains when a web build cannot run on iOS and hides unavailable capture and Expo actions.
+- Web Studio opens the Single column and Collage menu beside the Tidy up arrow. Other dropdowns stay next to their buttons and flip above them when there is more room.
+
+- Exact3 Studio spaces the bottom toolbar icons evenly and moves zoom controls above the toolbar when the canvas is narrow.
+
+- The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when space is tight. Chat and Native preview leave room for both bars.
+
+- Full Exact3 Studio now passes `bun run check:exact3:macos` after a fix to the spacing labels’ borders.
+
+- In Exact3 Ember, tabbing to Search foods now highlights the entire field, including its icon, in the app and in Studio Preview.
+
+- Exact3 Ember previews keep the selected meal, date and search field in sync when a single action changes them together on the new SDK.
+
+- Exact3 Ember lets you choose a readable journal when another saved copy is damaged. You can retry a failed open or refresh without reloading. Ember keeps the original copies intact.
+
+- In Exact3 Studio Preview, closing Ember’s Add Food or Log Workout sheet in WebKit restores the previous screen address and keyboard focus. In Chrome, Forward can reopen a dismissed sheet even when returning to the previous screen takes several frames. Ember buttons now use the app’s accent color for keyboard focus.
+
+- Exact3 Studio now responds to keyboard shortcuts for Select, Pan, Plan view, Chat, Undo, Redo and Save, including on non-Latin layouts. Undo, Redo and Save still work when their buttons are hidden in narrow windows. Text fields keep their normal editing keys.
+
+- Exact3 Studio keeps the inspector selection after **Apply to code** when Ember takes more than 15 seconds to rebuild.
+
+- Studio now discovers local apps entered in **Preview URL** and shows restart options when a preview cannot be registered.
+
+- Exact3 Studio focuses the setup heading, keeps the editor visible but inactive behind it, and restores monospaced text for routes, paths and diffs.
+- Studio now explains how to open remote and LAN previews when running with Exact3 discovery.
+- The Exact3 chat drawer keeps the latest reply in view after Studio reloads to connect a new local project.
+
+- Full-screen Preview in Exact3 Studio now keeps keyboard focus out of the editor. Escape from Close Preview dismisses the dialog and returns focus to Preview.
+
+- Reopening Exact3 Studio at its root address after restarting `--discover-previews` keeps the live preview when Studio restores the saved project key and layout, including Collage.
+
+- Onboarding previews now use the same bridge as the canvas when a local app address includes an explicit HTTP port 80 or leading zeros in the port.
+
+- Opening an Exact3 Ember link to Add Food or Log Workout now focuses the sheet title once the journal loads. Embedded previews leave focus in Studio.
+- Exact3 Studio waits for the workspace before accepting input. If storage is unavailable, the editor shows a readable error instead of an empty project. Rerun `bun run setup:exact3` and restart the launcher for the updated SDK.
+- Tab skips closed menus in Exact3 Studio. Opening Appearance makes its controls reachable, and Escape returns focus to the button.
+
+- In Exact3 Ember, Tab visits the navigation strip once and returns to the selected screen on re-entry. Home and End move focus without switching screens. The food and workout sheets expose their visible titles as accessible names.
+
+- Exact3 Studio identifies the component that defines a selected element inside a shared template. Hover its source location to see where the component was called.
+
+- Exact3 Studio's tree and Plan options buttons and Ember's Activity link are easier to tap. Ember keeps the underlying screen visible and inactive on direct sheet links. Opening Add Food or Log Workout moves focus to its heading. Icons, tab corners and sheet shadows match the original web app more closely.
+
+- In Exact3 Ember, Tab visits each radio group once and the arrow keys move focus and selection together. Studio's preview selectors and Ember's tab dividers now match the original web controls more closely.
+
+- Exact3 Studio carries camera position, themes and other preferences across the renderer upgrade. Rebuilding Ember keeps each live preview on its current screen.
+
+- Published Ember previews keep Auto height for every list sample and preserve canvas settings in **Before**. Opening another meal clears the previous search across viewports.
+
+- Published Exact3 Studio restores middle-button panning, wheel input from previews and Plan view. Scrolling the chat or native drawer leaves the canvas in place, and context menus keep their position when the window resizes.
+
+- Exact3 Studio flips right-click menus near window edges and keeps them on screen as actions change. Escape cancels a held right-click without exiting Edit mode and returns focus to the source button or canvas when a menu is open.
+
+- Exact3 Studio keeps your place when you scroll up during a streaming reply. Sending or queuing a message brings the latest reply back into view. **Copy Contract** now uses Exact3’s clipboard adapter.
+- Exact3 Studio can select individual rows in reused preview components, even when two copies use the same row keys. The first click after entering Edit mode waits for the preview's layer tree.
+- Exact3 Ember keeps replacement meals safe from stale deletes in other tabs. The import screen highlights differences between similar journals, and save errors stay on the screen where the change started.
 - In the Exact3 preview, sheets prevent edits to the screen behind them. Ember returns to the tab that opened a sheet, keeps dismissed sheets out of Back navigation and separates the Reset and Cancel controls.
 - Exact3 Studio restores workspaces after a hard reload and keeps context menus on screen. Source edits can use `split()`, and the editor reports unsupported preview calls before saving.
 - Canvas previews load their data again after an edit is undone. Returning to an earlier build left some screens without it.

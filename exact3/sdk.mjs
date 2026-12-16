@@ -1,0 +1,21 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export const revision = 'e4fd9cbfee498c45341e78d144c39624d40dfc93';
+const root = resolve(import.meta.dirname, '..');
+export const cache = resolve(root, '.exact/exact3-sdk-' + revision);
+// Cargo can reuse generated tables from a different checkout when that
+// checkout's source files are older than the previous build.
+export const target = resolve(root, '.exact/exact3-target-' + revision);
+export const cli = resolve(target, 'debug/exact');
+
+export function matchesRevision(dir) {
+  if (!existsSync(resolve(dir, '.git'))) return false;
+  const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: dir, encoding: 'utf8' });
+  return head.status === 0 && head.stdout.trim() === revision;
+}
+
+export const sdk = process.env.EXACT3
+  ? resolve(process.env.EXACT3)
+  : cache;

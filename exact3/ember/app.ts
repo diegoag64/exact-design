@@ -1,4 +1,4 @@
-// Contract owns the persisted journal. Each mutation takes a v1 snapshot and
+// Contract owns the current journal snapshot. Each mutation takes a v1 snapshot and
 // returns the next one, keeping file access and clocks out of the data module.
 type Profile = {
   name: string; goal: string; weight: number; target: number; height: number;
@@ -15,6 +15,7 @@ type Session = { id: string; day: string; kind: string; minutes: number; kcal: n
 type Data = {
   v: 1;
   seeded: string;
+  entrySequence?: number;
   profile: Profile;
   entries: Logged[];
   water: Record<string, number>;
@@ -243,27 +244,29 @@ export function searchFoods(query: string) {
   return library().filter((f) => f.name.toLowerCase().includes(q) || f.kind.includes(q));
 }
 
-export function addFood(journal: string, today: string, day: string, meal: string, id: string) {
+function addFood(journal: string, today: string, day: string, meal: string, id: string) {
   const data = load(journal, today);
   if (!library().some((f) => f.id === id)) return refuse('That food is no longer in the library.');
   if (!mealList().some((m) => m.id === meal)) return refuse('Choose a meal.');
   if (data.entries.length >= 5000) return refuse('Your diary is full.');
-  let n = 1;
-  while (data.entries.some((e) => e.id === `${day}-${meal}-${id}-${n}`)) n++;
-  return save({ ...data, entries: [...data.entries, { id: `${day}-${meal}-${id}-${n}`, day, meal, food: id }] });
+  // Never recycle a removed row's identity. A stale tab can still be
+  // holding a removal for it. Legacy IDs have no suffix or a numeric one.
+  const entrySequence = (data.entrySequence ?? 0) + 1;
+  const entry = { id: `${day}-${meal}-${id}-e${entrySequence}`, day, meal, food: id };
+  return save({ ...data, entrySequence, entries: [...data.entries, entry] });
 }
 
-export function removeEntry(journal: string, today: string, id: string) {
+function removeEntry(journal: string, today: string, id: string) {
   const data = load(journal, today);
   return save({ ...data, entries: data.entries.filter((e) => e.id !== id) });
 }
 
-export function setWater(journal: string, today: string, day: string, glasses: number) {
+function setWater(journal: string, today: string, day: string, glasses: number) {
   const data = load(journal, today);
   return save({ ...data, water: replace(data.water, day, Math.max(0, Math.min(16, Math.round(glasses)))) });
 }
 
-export function logWorkout(journal: string, today: string, kind: string, minutes: number, when: string) {
+function logWorkout(journal: string, today: string, kind: string, minutes: number, when: string) {
   const data = load(journal, today);
   const k = lookup(workoutKinds(), kind);
   if (!k) return refuse('Choose a workout.');
@@ -279,7 +282,7 @@ export function logWorkout(journal: string, today: string, kind: string, minutes
   });
 }
 
-export function saveProfile(journal: string, today: string, name: string, goal: string, weight: number, target: number, height: number, age: number, activity: string, calories: number, protein: number, carbs: number, fat: number) {
+function saveProfile(journal: string, today: string, name: string, goal: string, weight: number, target: number, height: number, age: number, activity: string, calories: number, protein: number, carbs: number, fat: number) {
   const data = load(journal, today);
   if (!['lose', 'maintain', 'gain'].includes(goal)) return refuse('Choose a goal.');
   if (!(calories >= 1200 && calories <= 4500)) return refuse('That plan is outside a safe range.');
@@ -291,6 +294,41 @@ export function saveProfile(journal: string, today: string, name: string, goal: 
   });
 }
 
-export function resetDemo(_journal: string, today: string) {
-  return save(seed(today));
+function resetDemo(journal: string, today: string) {
+  const entrySequence = (load(journal, today).entrySequence ?? 0) + 1;
+  const data = seed(today);
+  const entries = data.entries.map((e) => ({ ...e, id: `${e.id}-r${entrySequence}` }));
+  return save({ ...data, entrySequence, entries });
+}
+
+// Contract queues the arguments of each gesture. A conflict changes the
+// snapshot and reruns this pure calculation with the same arguments.
+export function proposeEdit(journal: string, ticket: number, operation: string, inputs: string[]) {
+  const [today] = inputs;
+  const apply = () => {
+    switch (operation) {
+      case 'add': {
+        const [, day, meal, food] = inputs;
+        return addFood(journal, today, day, meal, food);
+      }
+      case 'remove': return removeEntry(journal, today, inputs[1]);
+      case 'adjust': {
+        const count = lookup(load(journal, today).water, today) ?? 0;
+        return setWater(journal, today, today, count + Number(inputs[1]));
+      }
+      case 'water': return setWater(journal, today, today, Number(inputs[1]));
+      case 'train': {
+        const [, kind, minutes, when] = inputs;
+        return logWorkout(journal, today, kind, Number(minutes), when);
+      }
+      case 'profile': {
+        const [, name, goal, weight, target, height, age, level, calories, protein, carbs, fat] = inputs;
+        return saveProfile(journal, today, name, goal, Number(weight), Number(target), Number(height),
+          Number(age), level, Number(calories), Number(protein), Number(carbs), Number(fat));
+      }
+      case 'reset': return resetDemo(journal, today);
+      default: return refuse('Unknown journal change.');
+    }
+  };
+  return JSON.stringify({ ticket, base: journal, ...apply() });
 }

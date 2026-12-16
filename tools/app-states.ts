@@ -12,6 +12,7 @@
  * A state's answers replace shared answers for the same prefix and method; a store value of null removes a shared one.
  * The helper reads only registered app folders whose `app.json` matches the project's `manifest.json`, as native
  * previews do. Register a folder with EXACT_DESIGN_APPS (paths separated by the platform delimiter). */
+import {sdk,target} from '../exact3/sdk.mjs';
 import {builds as exact3Builds} from './exact3-inspection';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {delimiter,join,resolve,relative,isAbsolute} from 'node:path';
@@ -21,7 +22,7 @@ import {hasRouteParameters} from '../studio/discovery';
 
 export const STATES_FILE='preview-states.json';
 const root=resolve(import.meta.dir,'..');
-const compiler=resolve(root,'.exact-sdk/target/debug/contract');
+const compiler=resolve(target,'debug/contract');
 const FILE_LIMIT=512*1024;
 
 export type StateScreen={name:string;route:string;path:string;state:string};
@@ -37,11 +38,11 @@ export type AppStates={dir:string;states:PreviewState[];screens:StateScreen[];te
 const noData=():TestData=>({fixtures:'',answers:[],store:[],states:{}});
 const BODY_PREVIEW=160;
 
-/** The folders the helper may read: the bundled examples, then EXACT_DESIGN_APPS and EXACT_DESIGN_NATIVE_APPS.
+/** The folders the helper may read: EXACT_DESIGN_APPS and EXACT_DESIGN_NATIVE_APPS.
  *  The test launchers add `tools/states-fixture`, which the discovery fixture's `states` mode stands in for. */
 export function registeredApps(env=process.env){
   const listed=[env.EXACT_DESIGN_APPS,env.EXACT_DESIGN_NATIVE_APPS].flatMap(v=>(v??'').split(delimiter)).filter(Boolean).map(p=>resolve(root,p));
-  return [...['ember','waymark','lumen'].map(name=>join(root,'examples',name)),...(env.EXACT_DESIGN_TEST==='1'?[join(root,'tools/states-fixture')]:[]),...listed];
+  return [...(env.EXACT_DESIGN_TEST==='1'?[join(root,'tools/states-fixture')]:[]),...listed];
 }
 
 const sorted=(v:unknown)=>JSON.stringify(Array.isArray(v)?v.map(x=>JSON.parse(JSON.stringify(x,Object.keys(x).sort()))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):[]);
@@ -62,7 +63,7 @@ export async function appFolder(origin:string,{apps=registeredApps(),request=fet
   return matches.length===1?matches[0]:null;
 }
 
-type Step={op:string;prefix?:string;method?:string;response?:{status:number;headers:Record<string,string>;body:string;afterMs?:number};times?:number|null;line?:number};
+type Step={op:string;prefix?:string;method?:string;response?:{status:number;headers:Record<string,string>|[string,string][];body:string;afterMs?:number};times?:number|null;line?:number};
 const leadingCache=new Map<string,{key:string;answers:PreviewFixture[]}>();
 /** The answers a test file's leading lines give every test, from the SDK compiler's own reading of the file. */
 export async function leadingAnswers(dir:string,file:string,run=compileTests):Promise<PreviewFixture[]>{
@@ -78,15 +79,14 @@ export async function leadingAnswers(dir:string,file:string,run=compileTests):Pr
   for(const test of tests)for(const step of test.steps)if(step.line!==undefined&&step.line<header&&!byLine.has(step.line))byLine.set(step.line,step);
   const answers:PreviewFixture[]=[];
   for(const [,step] of [...byLine].sort((a,b)=>a[0]-b[0])){
-    if(step.op==='answer-fetch'&&step.response)answers.push({prefix:step.prefix!,...(step.method?{method:step.method}:{}),status:step.response.status,headers:step.response.headers,body:step.response.body,...(step.response.afterMs?{afterMs:step.response.afterMs}:{})});
+    if(step.op==='answer-fetch'&&step.response)answers.push({prefix:step.prefix!,...(step.method?{method:step.method}:{}),status:step.response.status,headers:Array.isArray(step.response.headers)?Object.fromEntries(step.response.headers):step.response.headers,body:step.response.body,...(step.response.afterMs?{afterMs:step.response.afterMs}:{})});
     if(step.op==='fail-fetch'&&step.times==null)answers.push({prefix:step.prefix!,fail:true});
   }
   leadingCache.set(path,{key,answers});
   return answers;
 }
 async function compileTests(path:string,dir:string){
-  const local=[...exact3Builds.values()].find(b=>b.dir===dir);
-  const child=Bun.spawn([local?.compiler??compiler,'test',path,'--app',dir],{cwd:dir,stdout:'pipe',stderr:'pipe'});
+  const child=Bun.spawn([compiler,'test',path],{cwd:dir,env:{...process.env,EXACT_ROOT:sdk},stdout:'pipe',stderr:'pipe'});
   const timer=setTimeout(()=>child.kill(),30000);
   const [out,err,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
   clearTimeout(timer);

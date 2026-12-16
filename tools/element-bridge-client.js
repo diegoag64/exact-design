@@ -1,5 +1,5 @@
 // Runs only in the local development proxy, never in the app's source.
-const frame=new URL(location.href).searchParams.get('__ed_frame')||'preview';
+const frame=new URL(window.__exactDesignEntry || location.href).searchParams.get('__ed_frame')||'preview';
 // The native WebKit wrapper makes the preview an insecure context, even on loopback.
 const page=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 const nodes=new Map();let command=0,selectionCommand=0,ticking=null,helperPlan=null,pushed=false;
@@ -30,11 +30,18 @@ async function feedback(packet){
   }
   try{return (await fetch('/__exact_design/feedback',{method:'POST',headers:{'content-type':'application/json'},keepalive:packet.kind==='hover',body:JSON.stringify({...packet,frame,page})})).ok;}catch{return false;}
 }
-window.__exactDesignPick=(x,y)=>{
+window.__exactDesignPick=async(x,y)=>{
   if(!document.getElementById('exact-inspect'))return;
-  ready();
   const root=document.getElementById('exact-root');
   const el=document.elementsFromPoint(x,y).find(el=>root?.contains(el))?.closest('[data-site]');
+  if(!el)return;
+  if(globalThis.exact?.designHost){
+    // The Exact3 gate can open before the helper has the inspecting tree.
+    // Keep the hit element, then look up its path in the acknowledged tree.
+    if(ticking)await ticking;
+    if(!helperInspecting||held!==tree||stale)await tick();
+    if(!helperInspecting||held!==tree||!el.isConnected||!document.getElementById('exact-inspect'))return;
+  }else ready();
   const id=[...nodes].find(([,node])=>node===el)?.[0];
   unsettle();
   if(id)void feedback({kind:'pick',id,plan:globalThis.exact?.plan||''});
@@ -103,7 +110,7 @@ function presentElement(el,css){
 // sends the tree only when the helper does not hold its revision. An unchanged page sends a small report
 // every HEARTBEAT ticks (1.2s), for liveness. With 30 previews, resending every tree every 400ms uploaded 3.3 MB/s.
 const RESCAN=5,IDLE=10,SETTLE=4,HEARTBEAT=3;
-let stale=true,quiet=0,settling=0,read=false,inspected=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
+let stale=true,quiet=0,settling=0,read=false,inspected=false,helperInspecting=false,rows=[],rowsText='[]',tree=0,held=-1,sent='',unsent=0;
 // Exact's inspector loads its instance table on the first selection, which changes each row's identity
 // without changing the page, and the helper waits 1.5s for a tree that matches a selection. So a pick, a
 // selection and the start of inspection are each followed by SETTLE reports that read the tree again.
@@ -143,7 +150,7 @@ function snapshot(){
   if(inspecting&&!inspected)unsettle();
   inspected=inspecting;quiet++;
   if(!read||(inspecting?stale||settling>0||quiet>=RESCAN:stale&&quiet>=IDLE)){if(settling>0)settling--;readTree();}
-  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',generation:document.baseURI?new URL(document.baseURI).pathname:undefined,inspecting,nodes:rows};
+  return {...pageObserver?.snapshot(),routeUrl:location.pathname+location.search+location.hash,frame,page,build:window.__exactDesignBuild||'',plan:globalThis.exact?.plan||'',inspecting,nodes:rows};
 }
 // Scroll only this document. scrollIntoView also scrolls the embedding
 // editor's overflow:hidden canvas, independently of its camera coordinates.
@@ -164,7 +171,7 @@ async function select(id,sequence){
   const el=nodes.get(id);if(!el?.isConnected||!document.getElementById('exact-inspect'))return;
   revealWithinFrame(el);
   await new Promise(requestAnimationFrame);
-  if(sequence!==selectionCommand)return;
+  if(sequence!==selectionCommand||!el.isConnected||!document.getElementById('exact-inspect'))return;
   const rect=el.getBoundingClientRect(),x=Math.max(1,Math.min(innerWidth-1,rect.left+rect.width/2)),y=Math.max(1,Math.min(innerHeight-1,rect.top+rect.height/2));
   // The inspector's gate receives the press. Keep descendants out of hit testing
   // briefly so a container can be selected even when children cover its padding.
@@ -189,7 +196,13 @@ async function deliver(task){
     }else if(task.id==='off')gate?.remove();
     unsettle();
   }
-  if(task.op==='select'){selectionCommand=task.seq;if(task.plan===globalThis.exact?.plan)await select(task.id,task.seq);}
+  if(task.op==='select'){
+    selectionCommand=task.seq;
+    // An inactive preview can pause animation frames. Keep polling for
+    // commands and reporting the tree while the outline waits for paint.
+    if(task.plan===globalThis.exact?.plan)void select(task.id,task.seq).catch(()=>{});
+  }
+  if(task.op==='inspect'&&task.id==='off')selectionCommand=task.seq;
   if(task.op==='deselect'){selectionCommand=task.seq;if(document.getElementById('exact-inspect')){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).clearStudioSelection?.();}}
   if(task.op==='outlines'){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).showStudioOutlines?.(task.id!=='hide');}
   if(task.op==='hover'&&(!task.page||task.page===page))hover(task.id,task.plan);
@@ -223,7 +236,7 @@ async function reportFrame(){
       held=result.tree??-1;
       // A helper that restarted, or expired this frame, asks for the tree again.
       if(held!==tree)continue;
-      sent=report;unsent=0;helperPlan=state.plan;
+      sent=report;unsent=0;helperPlan=state.plan;helperInspecting=state.inspecting;
       if(hoverPending)void sendHover();
       if(!pushed)for(const task of result.commands||[])await deliver(task);
       return;

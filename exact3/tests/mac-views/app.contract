@@ -1,0 +1,73 @@
+use Segmented, Segment, SegmentOn from "./ui.contract"
+use project-preview from "local/project-preview"
+use { canvas-input, CanvasWheel } from "local/canvas-input"
+use SnapGuides, SnapTarget from "./mac-guides.contract"
+use preview-pane from "local/studio-probe"
+
+type Viewport = { prefersReducedMotion: bool }
+
+// Progress animation
+
+// Contract owns the camera. The overlay must never consume a preview click.
+component App:
+  resource viewport = exactViewport() as shape Viewport
+  derive still = viewport.prefersReducedMotion
+  state pan = 8
+  state panY = 0
+  state zoom = 1
+  state moved = false
+  state gaps = false
+  state aligned = true
+  action offset:
+    aligned = !aligned
+  action showGaps(value: bool):
+    gaps = value
+  derive x = moved ? 192 : 96
+  derive y = moved ? 120 : 80
+  state visible = true
+  state live = false
+  state status = "Loading"
+  action toggleLive:
+    live = !live
+    status = "Loading"
+  action ready(route: string):
+    status = route
+  action wheel(e: CanvasWheel):
+    if e.zooming:
+      let next = min(3, max(0.01, zoom * (1 - e.deltaY * 0.005)))
+      pan = e.offsetX - (e.offsetX - pan) * next / zoom
+      panY = e.offsetY - (e.offsetY - panY) * next / zoom
+      zoom = next
+    else:
+      pan = pan - e.deltaX
+      panY = panY - e.deltaY
+  action move:
+    moved = !moved
+  action toggle:
+    visible = !visible
+  view:
+    column padding=24 gap=16:
+      row gap=12:
+        button "Move guide" testId="move" press=move
+        row class=Segmented width=128:
+          button "Align" class=(gaps ? Segment : SegmentOn) aria-pressed=(!gaps) disabled=(!visible) testId="align" press=showGaps(false)
+          button "Gaps" class=(gaps ? SegmentOn : Segment) aria-pressed=gaps disabled=(!visible) testId="gaps" press=showGaps(true)
+        button "Offset" testId="offset" press=offset
+        button "Toggle preview" testId="toggle" press=toggle
+      text `Pan ${pan}, ${panY}, zoom ${zoom}`
+      if visible:
+        column position="relative" width=420 height=320:
+          canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
+          preview-pane(testId="canvas-preview", title="Today", width=420, height=320)
+          SnapGuides(
+            targetsX=[SnapTarget(value=x, guide=(gaps ? (moved ? x + 180 : x - 80) : x), start=0, end=320, gap=gaps)],
+            targetsY=[SnapTarget(value=y, guide=(gaps ? (moved ? y + 180 : y - 80) : y), start=0, end=420, gap=gaps)],
+            x=(aligned ? x : x + 1), y=(aligned ? y : y - 1), width=100, height=100, zoom=zoom, panX=pan, panY=panY
+          )
+      row gap=12:
+        button "Toggle live Ember" press=toggleLive
+        if !live:
+          column width=64 height=4 background-color="accent" opacity=(still ? 0.5 : 1) animation=(still ? "none" : "nativeSlide 1.2s ease-in-out infinite")
+      if live:
+        text status
+        project-preview(previewUrl="http://127.0.0.1:43962/?__ed_frame=probe", frameTitle="Live project", route="Loaded", shown=ready, viewportWidth=0, viewportHeight=0, width=390, height=300)

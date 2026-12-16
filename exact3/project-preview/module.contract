@@ -1,0 +1,8 @@
+module:
+  view project-preview:
+    prop previewUrl: string
+    prop frameTitle: string
+    prop route: string
+    prop viewportWidth: number
+    prop viewportHeight: number
+    event shown(value: string)
