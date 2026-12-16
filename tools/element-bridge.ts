@@ -195,6 +195,9 @@ export class ElementBridge {
   async handle(req:Request):Promise<Response>{
     const url=new URL(req.url),origin=req.headers.get('origin');
     if(url.origin!==this.origin || (origin && origin!==this.origin))return new Response('Forbidden',{status:403});
+    // A real top-level navigation gives the Mac canvas frame a Navigation API
+    // history entry. WebKit leaves currentEntry null under loadHTMLString.
+    if(url.pathname==='/__exact_design/mac-canvas')return new Response('<!doctype html><body style="margin:0;overflow:hidden">',{headers:{'content-type':'text/html','cache-control':'no-store'}});
     if(url.pathname==='/__exact_design/events'&&req.method==='GET')return this.subscribe(req,url);
     if(url.pathname==='/__exact_design/client.js')return new Response(script,{headers:{'content-type':'text/javascript','cache-control':'no-store'}});
     for(const name of ['spacing-client.js','spacing-geometry.js','design-preview-client.js','full-page-client.js','compare-client.js','event-stream-client.js','project-hub.js','web-locks-client.js','canvas-input-client.js','plan-client.js','plan-geometry.js'])if(url.pathname==='/__exact_design/'+name)return new Response(readFileSync(new URL('./'+name,import.meta.url),'utf8'),{headers:{'content-type':'text/javascript','cache-control':'no-store'}});

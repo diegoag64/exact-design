@@ -15,6 +15,7 @@ export async function testLivePreview(dir: string) {
   const other = new ElementBridge(second.url.origin);
   const project = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
     const path = new URL(req.url).pathname;
+    if (path === '/nested') escaped = true;
     if (path === '/unavailable') return new Response('App unavailable', { status: 502 });
     if (path === '/file.bin') {
       downloaded = true;
