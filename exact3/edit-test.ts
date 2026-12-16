@@ -206,15 +206,14 @@ export async function checkEditing(build: Build) {
     const original = await readFile(module, 'utf8');
     await writeFile(module, original.replace('export function proposeEdit', 'function proposeEdit'));
     await assert.rejects(checkLayout(dir, 'app.contract', before), /proposeEdit/);
-    // copyInputs tracks these declarations, but the web linker omits
-    // type-only dependencies from its signature check. Refuse the same
-    // graph as publication, then verify recovery with a self-contained helper.
     const typed = original.replace('searchFoods(query: string)', 'searchFoods(query: Query)');
     assert.notEqual(typed, original);
     await writeFile(resolve(dir, 'types.ts'), 'export type Query = string;\n');
     await writeFile(module, 'import type { Query } from "./types";\n' + typed);
+    await checkLayout(dir, 'app.contract', before);
+    await writeFile(resolve(dir, 'types.ts'), 'export type Query = number;\n');
     await assert.rejects(writeChanges(dir, [{ file: 'app.contract', before, after: before + '\n' }]),
-      /TS2307.*['"]\.\/types['"]/);
+      /TS2322|TS2339/);
     assert.equal(await read(), before);
     await writeFile(resolve(dir, 'ambient.d.ts'), 'export type Search = string;\n');
     await writeFile(resolve(dir, 'types.mts'), 'export type { Search } from "./ambient.js";\n');
@@ -224,7 +223,7 @@ export async function checkEditing(build: Build) {
     assert.notEqual(search, original);
     await writeFile(module, 'import { queryText } from "./normalize";\n' + search);
     const forma = await readFile(resolve(dir, 'app.forma'), 'utf8');
-    await assert.rejects(checkLayout(dir, 'app.forma', forma), /TS2307.*types\.mjs/);
+    await assert.rejects(checkLayout(dir, 'app.forma', forma), /expected a \.ts module for ".*types\.mjs"/);
     await writeFile(resolve(dir, 'normalize.ts'),
       'export function queryText(query: string) { return query.trim().toLowerCase() }\n');
     await checkLayout(dir, 'app.forma', forma);
