@@ -82,6 +82,19 @@ export async function testWorkspace(executable: string, dir: string) {
         const { dialogs_open, texts } = JSON.parse(await readFile(report, 'utf8'));
         if (dialogs_open !== 1 || !texts.includes('Single column') || !texts.includes('Collage'))
           throw Error('Layout menu opened without its choices');
+
+        // The two rows have an 80-unit gap. At 20% or less neither the
+        // Home badge nor the next title fits. Sidebar labels stay mounted.
+        await act('press', 'layout-options');
+        await act('press', 'view-view-1');
+        const marks = (copies: number) => (labels: string[]) =>
+          ['720 × 520', name].every(label => labels.filter(t => t === label).length === copies);
+        await waitFor(marks(2));
+        const steps = Math.ceil((parseInt(zoom, 10) - 20) / 10);
+        for (let i = 0; i < steps; i++) await act('press', 'zoom-out');
+        await waitFor(marks(1));
+        for (let i = 0; i < steps; i++) await act('press', 'zoom-in');
+        await waitFor(marks(2));
       }
       console.log('PASS native workspace', pass, zoom);
       await command(socket, 'close');

@@ -146,7 +146,7 @@ Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use
 
 ## Canvas interaction
 
-In web Studio, titles and dimension badges keep their screen size as frames zoom. Leave 20 CSS pixels above a frame for its title. Hide a title if the frame above crowds it, and hide the selected frame’s badge when it would cover another frame or its title. Fit leaves extra space under floating headers.
+In web and Mac Studio, frame titles and dimension badges keep their screen size as frames zoom. Leave 20 screen pixels above a frame for its title. Hide a title if the frame above crowds it, and hide the selected frame’s badge when it would cover another frame or its title. Fit leaves extra space under floating headers.
 
 Below 700 pixels, stack the setup preview under the scrollable list of screens. When the open inspector leaves less than 180 pixels for the floating header, keep the project icon and include the project name in its accessible label.
 
