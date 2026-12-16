@@ -133,6 +133,16 @@ async function assertToolbarSpacing(page, width) {
   }, { ids, width });
 }
 
+async function checkMenuPosition(page, trigger, menu, above) {
+  const button = await trigger.boundingBox();
+  const box = await menu.boundingBox();
+  const center = button.x + button.width / 2;
+  const left = Math.max(8, Math.min(center - box.width / 2, page.viewportSize().width - box.width - 8));
+  const gap = above ? button.y - box.y - box.height : box.y - button.y - button.height;
+  assert.ok(Math.abs(gap - 4) < 1, `Expected a 4px menu gap, got ${gap}`);
+  assert.ok(Math.abs(box.x - left) < 1, `Expected menu at ${left}, got ${box.x}`);
+}
+
 export async function studioInteractions(browser, studio) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
@@ -148,17 +158,41 @@ export async function studioInteractions(browser, studio) {
     await appearance.press('Enter');
     const menuPanel = page.getByTestId('appearance-menu');
     await menuPanel.waitFor();
+    await checkMenuPosition(page, appearance, menuPanel, true);
     await page.keyboard.press('Tab');
     assert.ok(await menuPanel.evaluate(el => el.contains(document.activeElement)));
     await page.keyboard.press('Escape');
     await menuPanel.waitFor({ state: 'hidden' });
     assert.ok(await focused(appearance));
+    const layout = page.getByTestId('layout-options');
+    const choices = page.getByTestId('layout-menu');
+    await layout.click();
+    await choices.waitFor();
+    await checkMenuPosition(page, layout, choices, false);
+    await page.keyboard.press('Escape');
+    await choices.waitFor({ state: 'hidden' });
+    const projects = button('Projects');
+    await projects.press('Enter');
+    const projectMenu = page.getByTestId('project-menu');
+    await projectMenu.waitFor();
+    await checkMenuPosition(page, projects, projectMenu, false);
+    await page.keyboard.press('Escape');
+    await projectMenu.waitFor({ state: 'hidden' });
     await checkTarget(page.getByTestId('fold-group-screen-1'));
     await checkTarget(page.getByTestId('plan-options'));
     await checkTarget(page.getByTestId('toggle-plan'));
     for (const width of [1100, 390, desktop.width]) {
       await page.setViewportSize({ ...desktop, width });
       await assertToolbarSpacing(page, width);
+      if (width === 390) {
+        const plan = page.getByTestId('plan-options');
+        const options = page.getByTestId('plan-menu');
+        await plan.click();
+        await options.waitFor();
+        await checkMenuPosition(page, plan, options, true);
+        await page.keyboard.press('Escape');
+        await options.waitFor({ state: 'hidden' });
+      }
     }
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

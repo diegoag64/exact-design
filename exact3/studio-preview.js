@@ -355,6 +355,20 @@ export function mountEditor(node, signal) {
     /* Contract hides closed menus even before the module starts. Only
        the browser's open popover belongs in the tab sequence. */
     main [popover="auto"]:popover-open { display: flex !important; }
+    /* A popovertarget button is the implicit anchor. Use the roomier
+       vertical side and keep edge menus inside the viewport. The canvas
+       context menu has its own pointer position. */
+    main [popover="auto"]:popover-open:not(#studio-menu) {
+      position: fixed;
+      inset: auto 8px;
+      margin: 4px 0;
+      position-area: bottom;
+      justify-self: anchor-center;
+      position-try-fallbacks: flip-block;
+      position-try-order: most-height;
+      max-height: calc(100% - 8px);
+      overflow-y: auto;
+    }
     /* Share any shortage equally, keeping dividers and icons intact. */
     main [data-center="x"]:has([data-testid="select-tool"]) {
       max-width: max(316px, 100% - 16px);
