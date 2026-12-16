@@ -73,3 +73,20 @@ test('guides only leaves titles and the selection to the view and still draws sn
   expect(ctx.labels.some(label => label.includes('×'))).toBe(true);
   expect(ctx.strokes()).toBeGreaterThan(guides * 2);
 });
+
+test('frame titles and dimensions yield to nearby previews and return when space opens up', () => {
+  const ctx = context(), workspace = createWorkspace();
+  const first = workspace.views[0];
+  workspace.views.push({...first, id: 'below', name: 'Below', y: first.height + 64});
+  const drawing = JSON.stringify({...workspace, active: first.id});
+  function draw(zoom: number, dy = 0) {
+    ctx.labels.length = 0;
+    render([drawing, first.id, zoom, 0, 0, 0, dy, false, false], ctx.c, frame);
+    return ctx.labels;
+  }
+  expect(draw(0.2)).toEqual(['Home', 'Custom']);
+  expect(draw(0.5)).toEqual(['Home', 'Custom', 'Home', 'Below']);
+  expect(draw(1)).toContain('720 × 520');
+  expect(draw(1, 55)).toEqual(['Home', 'Custom']);
+  expect(draw(1)).toContain('Below');
+});
