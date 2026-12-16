@@ -144,6 +144,27 @@ try {
   assert.equal(old.ok, false);
   assert.equal((await post('/design', { op: 'poll', session: session.session })).ok, false);
   assert.equal(await read(hello), other);
+  // Both folders already have workspaces. Opening Hello on Starter's old port
+  // must wait for a decision, even when the setup link skips onboarding.
+  const moved = new URL(link);
+  moved.searchParams.set('connect', origin);
+  const setup = await context.newPage();
+  await setup.goto(moved.href);
+  const warning = setup.getByTestId('workspace-choice-message');
+  assert.ok((await warning.innerText()).includes(origin));
+  assert.match(await warning.innerText(), /Starter/);
+  assert.equal(await setup.getByTestId('choice-new').innerText(), 'Open saved');
+  await setup.getByTestId('choice-dismiss').click();
+  await warning.waitFor({ state: 'hidden' });
+  await setup.getByTestId('project-connection').click();
+  assert.ok((await setup.getByTestId('project-1').innerText()).includes(new URL(second).host));
+  await setup.goto(moved.href);
+  await setup.getByTestId('choice-new').click();
+  await warning.waitFor({ state: 'hidden' });
+  await setup.getByTestId('project-connection').click();
+  await setup.getByTestId('project-1').filter({ hasText: new URL(origin).host }).waitFor();
+  assert.equal(await setup.getByTestId('project-2').count(), 0);
+  console.log('PASS cancel and confirm a saved app moving onto another project’s port via setup link');
   console.log('PASS stopped server and same-port replacement invalidate the previous session');
   console.log('PASS external Exact3 draft, Apply and rebuild with an independent theme-free project');
 } finally {

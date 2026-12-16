@@ -181,6 +181,12 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
     const url=projectUrl(value),live=await identify(url);
     await store.sync(storage.fs);
     let resolution=resolveConnection(store.records,ws.record,url,live,intent,decision==='adopt'||decision==='new'?decision:'',ws.editor.isPristine());
+    // Re-identify on confirmation. A different server may have taken the port while the prompt was open.
+    if(decision?.startsWith('switch:')){
+      if(resolution.kind!=='choose'||!resolution.options.includes('switch')||decision!=='switch:'+resolution.key)
+        return {message:'The app at this address changed. Try connecting again.'};
+      resolution={kind:'open',key:resolution.key,adopt:false};
+    }
     // An untouched starter that another tab has since connected is no longer this request's to take.
     if(resolution.kind==='here'&&!ws.record.url&&await ws.persistence.changedElsewhere(storage.fs))resolution={kind:'new'};
     const identity=live.state==='verified'?live.identity:'';

@@ -1884,6 +1884,64 @@ test "switching to a workspace whose app server is down says so, and switching v
   expect tree missing "canvas-loading"
   expect tree missing "connection-notice"
 
+test "a saved app on a reused port waits for a switch and allows cancellation"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Alpha&viewports=Phone&skip=1"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  reload
+  clock data
+  clock +600 real
+  clock data
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  type "project-url" "http://127.0.0.1:9"
+  tap "save-project"
+  clock data
+  tap "choice-adopt"
+  clock data
+  clock settle
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/beta","name":"Beta"}
+  tap "project-connection"
+  tap "menu-new-project"
+  clock settle
+  type "project-name" "Beta"
+  type "project-url" "http://127.0.0.1:5176"
+  tap "save-project"
+  clock data
+  clock settle
+  tap "onboarding-connect-only"
+  clock data
+  clock settle
+  expect state doc.projectName == "Beta"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  tap "save-project"
+  clock data
+  expect text "choice-new" == "Open saved workspace"
+  expect tree missing "choice-adopt"
+  tap "close-library"
+  clock settle
+  expect state doc.projectName == "Beta"
+  expect state doc.projects.0.url == "http://127.0.0.1:9"
+  tap "project-connection"
+  tap "menu-new-project"
+  clock settle
+  type "project-name" "Alpha"
+  type "project-url" "http://127.0.0.1:5176"
+  tap "save-project"
+  clock data
+  expect text "choice-new" == "Open saved workspace"
+  tap "choice-new"
+  clock data
+  clock settle
+  expect state doc.projectName == "Alpha"
+  expect state doc.projectUrl == "http://127.0.0.1:5176"
+  expect state doc.projects.length == 2
+  expect state doc.groups.length == 2
+
 test "screens whose routes the app dropped are flagged and can be removed"
   size 1440x900
   at "/?connect=http://127.0.0.1:5176&name=Alpha&viewports=Phone&skip=1"

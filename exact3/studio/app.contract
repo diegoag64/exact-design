@@ -1421,7 +1421,7 @@ component Studio:
   state choiceUrl = ""
   state choiceKey = ""
   state choiceMessage = ""
-  // "adopt,new" or "new": a different app at a project's address can only open in a new workspace.
+  // A known replacement opens its own saved workspace. It cannot adopt the previous app’s work.
   state choiceOptions = ""
   action decide(decision: string):
     let op = choiceOp
@@ -3348,8 +3348,8 @@ component Studio:
                       flex=1
                       min-width=0
                       testId="workspace-choice-message"
-                    button press=decide("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 testId="choice-new":
-                      text "New workspace"
+                    button press=decide(choiceOptions == "switch" ? `switch:${choiceKey}` : "new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 testId="choice-new":
+                      text (choiceOptions == "switch" ? "Open saved" : "New workspace")
                     if choiceOptions.includes("adopt"):
                       button press=decide("adopt") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip=`Use ${projectEntryName(doc.projects, choiceKey)} · Its screens, drafts and timeline belong to this app from now on` testId="choice-adopt":
                         text "Use saved"
@@ -4613,8 +4613,8 @@ component Studio:
                         testId="library-error"
                   if dialogChoice != "":
                     row gap=8 justify-content="flex-end" flex-wrap="wrap":
-                      button press=saveProjectAs("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-new":
-                        text "Start a new workspace"
+                      button press=saveProjectAs(dialogOptions == "switch" ? `switch:${dialogChoice}` : "new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-new":
+                        text (dialogOptions == "switch" ? "Open saved workspace" : "Start a new workspace")
                       if dialogOptions.includes("adopt"):
                         button press=saveProjectAs("adopt") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-adopt":
                           text `Use ${projectEntryName(doc.projects, dialogChoice)}`

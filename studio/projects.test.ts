@@ -30,6 +30,7 @@ const fake=(async(input:any,init:any)=>{
     helper.design.push(body);
     const draft=(value:string)=>JSON.stringify({patches:[{key:'k',binding:{file:'app.contract',line:3,col:5,property:'gap'},original:'8',value}]});
     if(body.op==='open')return Response.json({ok:true,error:'',session:`s-${helper.design.length}`,version:1,draftState:body.draftState||JSON.stringify({patches:[]})});
+    if(body.op==='close')return Response.json({});
     if(body.op==='edit')return Response.json({ok:true,error:'',session:body.session,version:2,draftState:draft(String(body.value))});
     return Response.json({ok:true,error:'',session:body.session,version:3,draftState:JSON.stringify({patches:[]})});
   }
@@ -127,6 +128,47 @@ test('a reused port opens a separate workspace, pauses the old one, and its draf
   expect(movedDoc.projectUrl).toBe('http://127.0.0.1:5180');expect(movedDoc.views[0].source).toBe('http://127.0.0.1:5180/');
   await call('design',['open','','http://127.0.0.1:5180/',0,movedDoc.views[0].id,a.project,clock++]);
   expect(helper.design.at(-1).draftState).toBe(drafts[LUMEN]);
+});
+
+test('a saved app moving onto another project’s port waits for confirmation and keeps both drafts',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174',other='http://127.0.0.1:5194';
+  helper.apps.set(url,lumen);
+  const second={...tide,routes:[lumen.routes[0]]};
+  helper.apps.set(other,second);
+  const a=await setup(call,'','Lumen',url),b=await setup(call,a.project,'My Tide',other);
+  for(const [key,address,value] of [[a.project,url,'24'],[b.project,other,'32']]){
+    const doc=await call('document',[key,1]);
+    const session=await call('design',['open','',address+'/',0,doc.views[0].id,key,clock++]);
+    expect((await call('design',['edit',session.session,'',1,'0',value,clock++])).ok).toBe(true);
+    await call('design',['close',session.session,'',0,'','',clock++]);
+  }
+  const snapshot=(key:string)=>[d.files.get(projectFiles(key).workspace),d.files.get(projectFiles(key).drafts)];
+  const before=[snapshot(a.project),snapshot(b.project)];
+  helper.apps.delete(other);
+  helper.apps.set(url,second);
+  for(const [op,preset] of [['prepare','setup'],['prepare','new'],['connect',''],['setup','Phone']]){
+    const ask=await call('library',[a.project,op,'Tide',url,preset,'','',clock++]);
+    expect(ask).toMatchObject({ok:false,choice:b.project,options:'switch'});
+    for(const part of ['Lumen','Tide','My Tide',url])expect(ask.error).toContain(part);
+    expect([snapshot(a.project),snapshot(b.project)]).toEqual(before);
+  }
+  expect(read(d,projectFiles(a.project).drafts).drafts[LUMEN]).toContain('24');
+  expect(read(d,projectFiles(b.project).drafts).drafts[TIDE]).toContain('32');
+  const decision='switch:'+b.project;
+  helper.apps.set(url,{...second,identity:''});
+  expect(await setup(call,a.project,'Tide',url)).toMatchObject({ok:false,choice:a.project,options:'adopt,new'});
+  expect((await connect(call,a.project,'Tide',url,decision)).ok).toBe(false);
+  helper.apps.set(url,lumen);
+  expect((await connect(call,a.project,'Tide',url,decision)).ok).toBe(false);
+  expect([snapshot(a.project),snapshot(b.project)]).toEqual(before);
+  helper.apps.set(url,second);
+  expect(await connect(call,a.project,'Lumen',url,decision)).toMatchObject({ok:true,project:b.project});
+  expect(workspaceOf(d,b.project).project).toEqual({name:'My Tide',url,identity:TIDE});
+  expect(snapshot(a.project)).toEqual(before[0]);
+  expect(snapshot(b.project)[1]).toEqual(before[1][1]);
+  expect((await call('document',[b.project,1])).projects.map((p:any)=>p.key)).toEqual([a.project,b.project]);
+  expect(await connect(call,a.project,'Lumen',url)).toMatchObject({ok:false,choice:b.project,options:'switch'});
+  expect(await setup(call,b.project,'Tide',url)).toMatchObject({ok:true,project:b.project});
 });
 
 test('manual connect opens another app in its own workspace, follows a moved app, and asks before tying unverified work',async()=>{

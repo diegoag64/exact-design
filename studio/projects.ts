@@ -43,8 +43,8 @@ export class ProjectWorkspace {
  *  `open`: the app's own workspace. `here`: connect the current workspace (untouched, or the person is editing this
  *  project's own address). `new`: a separate workspace. `choose`: existing work may or may not be this app, or another app
  *  took a project's address, so the person decides before anything changes: `options` lists what they may choose
- *  (`adopt` that work, or a `new` workspace); cancelling keeps everything as it is. */
-export type Resolution={kind:'open';key:string;adopt:boolean}|{kind:'here';adopt:boolean}|{kind:'new'}|{kind:'choose';key:string;message:string;options:('adopt'|'new')[]};
+ *  (`adopt` that work, start `new`, or `switch` to the detected app’s saved workspace); cancelling keeps everything as it is. */
+export type Resolution={kind:'open';key:string;adopt:boolean}|{kind:'here';adopt:boolean}|{kind:'new'}|{kind:'choose';key:string;message:string;options:('adopt'|'new'|'switch')[]};
 export type Intent='setup'|'connect'|'new';
 
 /** `here` is only ever the current workspace edited from its own settings; setup links and new connections always get a
@@ -54,7 +54,17 @@ export function resolveConnection(records:ProjectRecord[],current:ProjectRecord|
   const address=projectUrl(url);
   // A verified app has one project: asking for a new workspace opens that one when it exists.
   const known=live.state==='verified'?records.find(r=>r.identity===live.identity):undefined;
-  if(known)return {kind:'open',key:known.key,adopt:false};
+  if(known){
+    // Once the move is confirmed both records can have the same URL. Reopening the
+    // app at its saved address must not ask about the paused project every time.
+    const previous=current?.url===address&&current.key!==known.key
+      ?current:known.url!==address&&records.find(r=>r.url===address);
+    if(previous&&decision!=='new'){
+      const app=live.name||known.name;
+      return {kind:'choose',key:known.key,options:['switch'],message:`${app} is running at ${address}, where “${previous.name}” ran before. Open “${known.name}” in its saved workspace? “${previous.name}” stays as it is.`};
+    }
+    return {kind:'open',key:known.key,adopt:false};
+  }
   if(decision==='new')return {kind:'new'};
   const at=(r:ProjectRecord)=>r.url===address;
   const label=(r:ProjectRecord)=>`“${r.name}”`;
