@@ -64,9 +64,15 @@ export async function testWorkspace(executable: string, dir: string) {
       if (pass === 'edit') {
         const fit = zoomLabel(scene);
         if (!fit) throw Error('No zoom label');
-        zoom = (parseInt(fit, 10) + 10) + '%';
-        await act('press', 'zoom-in');
-        await waitFor(texts => texts.includes(zoom));
+        // The reopened workspace needs room for both marks (44px in an
+        // 80-unit gap). A small window can initially fit the screens at 40%.
+        let percent = parseInt(fit, 10);
+        do {
+          percent += 10;
+          zoom = percent + '%';
+          await act('press', 'zoom-in');
+          await waitFor(texts => texts.includes(zoom));
+        } while (percent < 60);
         const root = resolve(dir, 'data');
         const { projects } = await Bun.file(resolve(root, 'projects.json')).json();
         const file = Bun.file(resolve(root, 'projects', projects[0].key, 'workspace.json'));
