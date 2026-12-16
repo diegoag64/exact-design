@@ -1,0 +1,11 @@
+{
+  "blockUnmatchedFetch": true,
+  "states": [
+    {"id": "unpaired", "name": "Library · unpaired", "route": "/library?library=unpaired"},
+    {"id": "loading", "name": "Library · loading", "route": "/library?library=loading"},
+    {"id": "populated", "name": "Library · populated", "route": "/library?library=populated"},
+    {"id": "empty", "name": "Library · empty", "route": "/library?library=empty"},
+    {"id": "unreachable", "name": "Library · unreachable", "route": "/library?library=unreachable"},
+    {"id": "search", "name": "Library · search", "route": "/library?library=search"}
+  ]
+}

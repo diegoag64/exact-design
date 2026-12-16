@@ -41,6 +41,43 @@ test('fixture frames isolate local storage and intercept only matching requests'
   await expect(context.fetch('https://blocked.test/')).rejects.toThrow('blocked');
 });
 
+test('opt-in fixture fetch policy blocks unmatched operations before network dispatch',async()=>{
+  expect(()=>previewState({id:'library',blockUnmatchedFetch:'true'})).toThrow('boolean');
+  const state=previewState({...signedIn,blockUnmatchedFetch:true});
+  const requests:string[]=[];
+  const context:any={URL,Response,location:new URL('http://localhost:1234/'),document:{readyState:'loading',
+    createElement:()=>({setAttribute(){}}),documentElement:{append(){}}},addEventListener(){},setTimeout(){},
+    fetch:async(url:string)=>{requests.push(url);return new Response('live');}};
+  context.window=context;
+  runInNewContext(stateScript(state,undefined,['/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg']).replace(/^<script[^>]*>|<\/script>$/g,''),context);
+  expect(await (await context.fetch('https://api.test/rpc/me')).json()).toEqual({name:'Ada'});
+  await expect(context.fetch('/device/send',{method:'POST'})).rejects.toThrow('blocked');
+  await expect(context.fetch(new Request('https://device.test/songs',{method:'DELETE'}))).rejects.toThrow('blocked');
+  await expect(context.fetch('https://device.test/__exact_design/tree',{method:'POST'})).rejects.toThrow('blocked');
+  await context.fetch('/__exact_design/feedback',{method:'POST'});
+  for(const path of ['/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg'])await context.fetch(path);
+  await context.fetch('/motion.wasm',{method:'HEAD'});
+  await expect(context.fetch('/motion.wasm',{method:'POST'})).rejects.toThrow('blocked');
+  await expect(context.fetch('https://device.test/motion.wasm')).rejects.toThrow('blocked');
+  await expect(context.fetch('/device/inventory.json')).rejects.toThrow('blocked');
+  expect(requests).toEqual(['/__exact_design/feedback','/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg','/motion.wasm']);
+});
+
+test('nested fixture drafts resolve theme colors using the root inspection endpoint',async()=>{
+  const source=await Bun.file(new URL('../tools/design-preview-client.js',import.meta.url)).text();
+  const sheet={dataset:{},textContent:''};
+  const context:any={URL,Response,location:new URL('http://localhost:1234/chat/7'),exact:{plan:'test'},
+    document:{readyState:'loading',head:{append(){}},documentElement:{append(){}},getElementById(){},querySelectorAll(){return [];},
+      createElement:(tag:string)=>tag==='style'?Object.assign(sheet,{setAttribute(){}}):{style:{setProperty(){},getPropertyValue(){return '';}}}},
+    CSS:{supports:(_:string,value:string)=>value.startsWith('#')},MutationObserver:class{observe(){}},AbortSignal,addEventListener(){},setTimeout(){},setInterval(){},
+    fetch:async(url:string)=>{expect(url).toBe('/dev-inspect.json');return Response.json({plan:'test',tokens:{ember:['#e8461f']}});}};
+  context.window=context;
+  runInNewContext(stateScript(previewState({id:'chat',blockUnmatchedFetch:true})).replace(/^<script[^>]*>|<\/script>$/g,''),context);
+  const preview=runInNewContext(source.replace('export function','function')+';designPreview()',context);
+  await preview.apply([{plan:'test',property:'color',site:5,value:'ember'}]);
+  expect(sheet.textContent).toContain('color:#e8461f!important');
+});
+
 test('only live Ember frames join the shared form controls channel',async()=>{
   const bridge=await Bun.file(new URL('../exact3/published-preview.js',import.meta.url)).text();
   const plan=crypto.randomUUID();
@@ -229,6 +266,14 @@ test('only a registered folder whose app matches the project manifest is read',a
   expect(await appFolder('http://127.0.0.1:1',{apps:[notes,copy],request})).toBeNull();
   const found=await previewStatesFor('http://127.0.0.1:1',{apps:[notes],request});
   expect(found.screens.map(s=>s.route)).toEqual(['/?__ed_state=home']);
+  expect(found.notice).toBeUndefined();
+  const external=await appDir({'app.json':app,'preview-states.json':JSON.stringify({
+    blockUnmatchedFetch:true,states:[{id:'home',name:'Home',route:'/'}]})});
+  const limited=await previewStatesFor('http://127.0.0.1:1',{apps:[external],request});
+  expect(limited.notice).toContain('no asset list');
+  expect(limited.error).toBe('');
+  expect(limited.screens).toEqual(found.screens);
+  expect(limited.states[0].blockUnmatchedFetch).toBe(true);
   const broken=await appDir({'app.json':app,'preview-states.json':'{'});
   expect((await previewStatesFor('http://127.0.0.1:1',{apps:[broken],request})).error).toBe('preview-states.json is not valid JSON.');
 });
@@ -245,7 +290,7 @@ test('discovered states keep their readable path, and frames compare routes with
     {name:'Note seven: full',route:'/notes/7?__ed_state=note',dynamic:false,state:'note',path:'/notes/7'},
     {name:'Sneaky',route:'/x',dynamic:false,state:'',path:'/x'},
   ]);
-  expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f')).toBe('/notes/7');
+  expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f')).toBe('/notes/7?__ed_state=note');
   expect(previewPath('http://127.0.0.1:9/notes/7?agent=1&storage=mine')).toBe('/notes/7?agent=1&storage=mine');
 });
 

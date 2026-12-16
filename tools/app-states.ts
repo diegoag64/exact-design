@@ -34,7 +34,7 @@ export type StoreInfo={key:string;value:string;replaces:boolean};
 export type StateChanges={answers:AnswerInfo[];store:StoreInfo[];removed:string[]};
 /** The data every state starts with, and what each state changes in it. Bodies are cut to a preview. */
 export type TestData={fixtures:string;answers:AnswerInfo[];store:StoreInfo[];states:Record<string,StateChanges>};
-export type AppStates={dir:string;states:PreviewState[];screens:StateScreen[];testData:TestData;error:string};
+export type AppStates={dir:string;states:PreviewState[];screens:StateScreen[];testData:TestData;error:string;notice?:string};
 const noData=():TestData=>({fixtures:'',answers:[],store:[],states:{}});
 const BODY_PREVIEW=160;
 
@@ -135,7 +135,7 @@ export async function readStates(dir:string,run=compileTests):Promise<Omit<AppSt
     if(hasRouteParameters(path.split('?')[0]))throw new Error(`${label} needs a concrete route, such as /chat/7, not a pattern.`);
     if(new URL(path,'http://x').searchParams.has(STATE_PARAM)||path.includes('#'))throw new Error(`${label} route cannot carry a state or a fragment.`);
     const own=list(entry.fetch,`${label} "fetch"`),ownStore=object(entry.store,`${label} "store"`);
-    const state=previewState({id:entry.id,fetch:merge(shared,own),store:mergeStore(sharedStore,ownStore)});
+    const state=previewState({id:entry.id,blockUnmatchedFetch:file.blockUnmatchedFetch,fetch:merge(shared,own),store:mergeStore(sharedStore,ownStore)});
     if(ids.has(state.id))throw new Error(`State ids must be unique: "${state.id}" repeats.`);
     ids.add(state.id);states.push(state);screens.push({name,route:stateRoute(path,state.id),path,state:state.id});
     testData.states[state.id]={
@@ -157,6 +157,12 @@ export async function readStates(dir:string,run=compileTests):Promise<Omit<AppSt
 export async function previewStatesFor(origin:string,options:{apps?:string[];request?:typeof fetch;run?:typeof compileTests}={}):Promise<AppStates>{
   const dir=await appFolder(origin,options);
   if(!dir)return {dir:'',states:[],screens:[],testData:noData(),error:''};
-  try{return {dir,...await readStates(dir,options.run)};}
+  try{
+    const result=await readStates(dir,options.run);
+    if(!exact3Builds.get(origin)?.assetPaths&&result.states.some(state=>state.blockUnmatchedFetch)){
+      return {dir,...result,notice:'Studio has no asset list for this app. Fixtures block unmatched fetches, including static files. Launch with --project to allow published assets.'};
+    }
+    return {dir,...result};
+  }
   catch(e){return {dir,states:[],screens:[],testData:noData(),error:e instanceof Error?e.message:`Could not read ${STATES_FILE}.`};}
 }

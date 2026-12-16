@@ -1,0 +1,5 @@
+{
+  "name": "Songs",
+  "app": { "id": "dev.exactdesign.songs", "name": "Songs" },
+  "host": { "web": {} }
+}

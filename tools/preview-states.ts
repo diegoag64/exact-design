@@ -1,6 +1,6 @@
 /** An answer, or with `fail` a refused connection, for every request whose URL starts with `prefix`. */
 export type PreviewFixture={prefix:string;fail?:boolean;method?:string;status?:number;headers?:Record<string,string>;body?:unknown;afterMs?:number};
-export type PreviewState={id:string;fetch:PreviewFixture[];store:Record<string,string>};
+export type PreviewState={id:string;blockUnmatchedFetch?:boolean;fetch:PreviewFixture[];store:Record<string,string>};
 
 export const STATE_PARAM='__ed_state';
 const ID=/^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -48,14 +48,15 @@ export function previewState(value:unknown):PreviewState{
     store[key]=text;size+=key.length+text.length;
   }
   if(size>STORE_LIMIT)fail(id,'store is over 256 KiB.');
-  const state={id,fetch,store};
+  if(raw.blockUnmatchedFetch!==undefined&&typeof raw.blockUnmatchedFetch!=='boolean')fail(id,'blockUnmatchedFetch must be a boolean.');
+  const state={id,fetch,store,...(raw.blockUnmatchedFetch?{blockUnmatchedFetch:true}:{})};
   if(new TextEncoder().encode(JSON.stringify(fetch)).length>SPEC_LIMIT)fail(id,'fixtures are over 60 KiB.');
   return state;
 }
 
 // Install in the document before application scripts. Only the selected
 // frame sees these fetch responses and this in-memory localStorage.
-export function stateScript(state:PreviewState,editorOrigin?:string){
+export function stateScript(state:PreviewState,editorOrigin?:string,assetPaths:string[]=[]){
   const literal=(value:unknown)=>JSON.stringify(value).replaceAll('<','\\u003c').replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
   return `<script data-exact-design-state>(()=>{`+
     `window.__exactDesignPreviewState=${literal(state.id)};`+
@@ -63,9 +64,21 @@ export function stateScript(state:PreviewState,editorOrigin?:string){
     `const storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(String(k))??null,setItem:(k,v)=>m.set(String(k),String(v)),removeItem:k=>m.delete(String(k)),clear:()=>m.clear()};`+
     `Object.defineProperty(window,'localStorage',{configurable:true,get:()=>storage});`+
     `const answers=${literal(state.fetch)},network=window.fetch;`+
+    // Only files in this publication qualify. A same-origin service can also
+    // use GET or a filename ending in .json, .js or .wasm.
+    (state.blockUnmatchedFetch?
+      `const assets=new Set(${literal(assetPaths)});`+
+      `function allowed(u,method){`+
+        `if(u.origin!==location.origin)return false;`+
+        `if(method==='POST')return ['/__exact_design/feedback','/__exact_design/tree'].includes(u.pathname);`+
+        `if(method==='GET'&&['/__dev/digest','/dev-inspect.json'].includes(u.pathname))return true;`+
+        `return (method==='GET'||method==='HEAD')&&assets.has(u.pathname);`+
+      `}`:'')+
     `window.fetch=async(input,init)=>{`+
       `const url=new URL(input?.url??input,location.href).href,method=(init?.method??input?.method??'GET').toUpperCase();`+
       `const answer=answers.find(a=>url.startsWith(a.prefix)&&(!a.method||a.method===method));`+
+      (state.blockUnmatchedFetch?
+        `if(!answer&&!allowed(new URL(url),method))throw new TypeError('Unmatched preview request blocked');`:'')+
       `if(!answer)return network.call(window,input,init);`+
       `const signal=init?.signal??input?.signal;signal?.throwIfAborted();`+
       `if(answer.fail)throw new TypeError('Preview request blocked');`+
