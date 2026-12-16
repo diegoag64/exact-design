@@ -22,7 +22,7 @@ function saveAnswer(ws:ProjectWorkspace,storage:Storage,url:string,item:AnswerRe
   return ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref:typeof item.ref==='string'?item.ref:'',kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
 }
 
-export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat): Operations {
+export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat, applyDesign?:(session:string)=>Promise<object>): Operations {
   const catalog=deviceOptions();
   // One page holds one store: each project it opens keeps its own editor, undo history, drafts and timeline. Requests name
   // the project they were sent for, so a reply that arrives after the page switched projects still lands in its own.
@@ -351,8 +351,14 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const origin=bound.origin,previous=ws.drafts.get(bound.bucket);
         const draftState=op==='open'?previous:'';
         if(['edit','field','align','spacing','override','add-property','undo','revert','discard','apply'].includes(op))await ws.history.load(storage.fs);
-        const response=await getFetch()(`${DISCOVERY_API}/design`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,session,url:origin,version,row:op==='open'?scoped(bound.key,row):row,value:op==='open'?'':value,draftState,...(op==='open'?{identity}:{})})});
-        let result=await response.json();
+        // Native Apply runs in the helper's process. Await the source transaction
+        // itself even if the window and both HTTP listeners have already closed.
+        let result;
+        if(op==='apply'&&applyDesign)result={ok:true,error:'',...await applyDesign(session)};
+        else{
+          const response=await getFetch()(`${DISCOVERY_API}/design`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,session,url:origin,version,row:op==='open'?scoped(bound.key,row):row,value:op==='open'?'':value,draftState,...(op==='open'?{identity}:{})})});
+          result=await response.json();
+        }
         if(typeof result.spacingFrame==='string')result.spacingFrame=unscoped(result.spacingFrame);
         if(!result.ok&&designViews.has(session))result={...designViews.get(session),...result,historyChanged:false};
         if(op==='open'&&result.ok){designSessions.set(result.session,bound);if(result.bridgeOrigin)previewBridges.set(origin,result.bridgeOrigin);}

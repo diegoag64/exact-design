@@ -1,3 +1,5 @@
+import { applyDesignDraft, bindingKey, type DesignPatch } from '../../tools/design-drafts';
+import { digest, replaceSource } from '../../tools/layout-source';
 import { expect, test } from 'bun:test';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -251,3 +253,89 @@ test('Mac chat accepts only assistant replies supported by the pinned reader', a
   expect(missing(chat).entries.every(e => !e.replyRuns)).toBe(true);
   expect(entries[0]).not.toHaveProperty('replyRuns');
 });
+
+for (const rollback of [false, true]) test(`quit during two-file Apply waits for ${rollback ? 'rollback' : 'both writes and history'}`, async () => {
+  const root = await mkdtemp(resolve(tmpdir(), 'mac-apply-'));
+  const workspace = resolve(root, 'workspace');
+  const files = ['app.contract', 'card.contract'];
+  const before = 'component App\n  view\n    column gap=12\n      text "Hello"\n';
+  const after = before.replace('gap=12', 'gap=24');
+  const patches = files.map((file): DesignPatch => {
+    const binding = { file, line: 3, col: 12, property: 'gap', sha256: digest(before), shared: false };
+    const key = bindingKey(binding);
+    return { key, binding, original: '12', value: '24', operation: null,
+      preview: { key, site: 1, plan: 'fixture', property: 'gap', value: '24px', scope: 'site' } };
+  });
+  for (const file of files) await Bun.write(resolve(root, file), before);
+  const texts = () => Promise.all(files.map(file => Bun.file(resolve(root, file)).text()));
+  const first = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let validated: string[] = [], replacements = 0;
+  const apply = async (session: string) => {
+    if (session !== 'fixture') throw Error('Wrong session');
+    await applyDesignDraft(root, patches, async (_app, _file, _source, batch) => {
+      validated = Object.keys(batch!);
+    }, async (path, from, to) => {
+      if (++replacements === 2 && rollback) throw Error('Second replacement failed');
+      await replaceSource(path, from, to);
+      if (replacements === 1) {
+        first.resolve();
+        await resume.promise;
+      }
+    });
+    return { draftState: JSON.stringify({ patches: [] }), applied: true };
+  };
+  let key = '', origin = '';
+  for (const reopen of [false, true]) {
+    const helper = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
+      const body = await req.json();
+      if (body.op === 'apply') {
+        try { return Response.json({ ok: true, ...await apply(body.session) }); }
+        catch { return Response.json({ ok: false }); }
+      }
+      return Response.json({ ok: true, session: 'fixture', draftState: body.op === 'edit' ? JSON.stringify({ patches }) : body.draftState });
+    } });
+    origin ||= helper.url.origin;
+    try {
+      const data = await startMacData(workspace, helper.url.origin, undefined, apply);
+      const headers = { 'x-studio-session': data.token };
+      const url = data.origin + '/_studio/';
+      const events = await fetch(url + 'changes', { headers });
+      const post = async (name: string, body: object) => (await fetch(url + name, {
+        method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      })).json();
+      const design = (op: string) => post('design', { op, session: op === 'open' ? '' : 'fixture',
+        url: origin, version: 0, row: '', value: key, timestamp: 1000 });
+      try {
+        key = (await post('document', { key, since: 10 })).projectKey;
+        const opened = await design('open');
+        expect(opened.ok).toBe(true);
+        if (reopen) {
+          expect(opened.draftFiles.map((f: any) => f.file)).toEqual(rollback ? files : []);
+          const history = (await post('history', { key })).entries.filter((e: any) => e.kind === 'apply');
+          expect(history).toHaveLength(rollback ? 0 : 1);
+          if (!rollback) expect(history[0].changes).toHaveLength(2);
+          break;
+        }
+        expect((await design('edit')).ok).toBe(true);
+        const request = design('apply').catch(() => null);
+        await Promise.race([first.promise, request.then(() => { throw Error('Apply ended before first replacement'); })]);
+        expect(validated).toEqual(files);
+        expect(await texts()).toEqual([after, before]);
+        await events.body?.cancel();
+        let drained = false;
+        const stopping = data.stop().then(() => { drained = true; });
+        helper.stop(true);
+        await Bun.sleep(10);
+        const premature = drained;
+        resume.resolve();
+        await Promise.all([stopping, request]);
+        expect(premature).toBe(false);
+        expect(await texts()).toEqual(rollback ? [before, before] : [after, after]);
+      } finally {
+        resume.resolve();
+        await events.body?.cancel().catch(() => {});
+        await data.stop();
+      }
+    } finally { helper.stop(true); }
+  }
+}, 12000);

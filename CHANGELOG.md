@@ -6,7 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
-- `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch. Mac and web Studio can preview the same project at once. Mac Studio verifies the project folder before native captures and Expo uploads. Quitting cancels queued captures, chat requests and model discovery, waits for chat providers to exit, stops simulator sessions and keeps saved chat edits and their Undo or Redo state in Timeline.
+- `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch. Mac and web Studio can preview the same project at once. Mac Studio verifies the project folder before native captures and Expo uploads. Quitting waits for Apply to finish or roll back and preserves saved chat edits and their Undo or Redo state in Timeline. It also cancels queued captures and model discovery, waits for chat providers to exit and stops simulator sessions.
 
 - `bun run build:exact3:macos` builds a signed Studio shell with Lucide icons. It uses an inert data endpoint for local verification.
 

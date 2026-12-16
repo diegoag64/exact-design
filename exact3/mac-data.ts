@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { dataSession } from './data-session';
 import { metadata } from './validate';
+import { designRequest } from '../tools/design-session';
 import { agentService, type AgentService } from '../tools/agent-chat';
 
 type Endpoint = { origin: string; token: string };
@@ -58,15 +59,16 @@ function diskStorage(root: string) {
 
 // One private listener per launched editor. The control stream owns the
 // session, including cancellation of helper subscriptions on unmount.
-export async function startMacData(root: string, helper: string, agents = agentService) {
+export async function startMacData(root: string, helper: string, agents = agentService,
+  applyDesign: (session: string) => Promise<object> = session => designRequest({ op: 'apply', session })) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const storage = diskStorage(root);
   const formatReplies = await replyFormatter();
   const token = randomUUID();
   const { sources } = metadata(resolve(import.meta.dir, 'studio'), ['app.contract']);
   let active: { dispatch: ReturnType<typeof dataSession>; close: () => void } | undefined;
-  // A Timeline revert marks its entry after the agent has written the files.
-  // Keep that last storage write alive even after the client disconnects.
+  // Apply and chat changes can still be writing source, drafts or Timeline
+  // after the native client disconnects. Drain the complete service operation.
   const pending = new Set<Promise<unknown>>();
   const server = Bun.serve({
     hostname: '127.0.0.1', port: 0, idleTimeout: 150,
@@ -83,7 +85,7 @@ export async function startMacData(root: string, helper: string, agents = agentS
             // Both services run in this process. Keep a writer for the originating
             // workspace so shutdown can record edits after the window closes.
             const sendChat = async (...args: Parameters<AgentService['action']>) => (await agents()).action(...args);
-            const dispatch = dataSession({ storage, helper, sources, signal: controller.signal, send, sendChat });
+            const dispatch = dataSession({ storage, helper, sources, signal: controller.signal, send, sendChat, applyDesign });
             const heartbeat = setInterval(() => send('message', 'ping'), 15000);
             active = { dispatch, close() {
               clearInterval(heartbeat);
@@ -108,7 +110,7 @@ export async function startMacData(root: string, helper: string, agents = agentS
         const body = await req.json();
         if (active !== session) return new Response(null, { status: 409 });
         const result = session.dispatch(name, body);
-        if (name === 'chatAct' || name === 'chatRecord') {
+        if (name === 'chatAct' || name === 'chatRecord' || (name === 'design' && body?.op === 'apply')) {
           pending.add(result);
           const done = () => pending.delete(result);
           result.then(done, done);

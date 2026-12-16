@@ -109,7 +109,7 @@ export class DesignDraft {
 }
 
 /** Translate stable source bindings into one checked set of Contract writes. */
-export async function applyDesignDraft(app:string,patches:DesignPatch[],check=checkLayout):Promise<SourceInverse[]>{
+export async function applyDesignDraft(app:string,patches:DesignPatch[],check=checkLayout,replace=replaceSource):Promise<SourceInverse[]>{
   const files=new Map<string,{path:string;before:string;after:string;edits:{start:number;end:number;text:string}[]}>();
   for(const patch of patches){
     const b=patch.binding,{path,rel}=await ownFile(app,b.file);
@@ -142,9 +142,9 @@ export async function applyDesignDraft(app:string,patches:DesignPatch[],check=ch
   for(const file of files.values())if(await readFile(file.path,'utf8')!==file.before)throw new Error('The source changed while validating. The draft was not applied.');
   const written:typeof changed=[];
   try{
-    for(const item of changed){const [,file]=item;await replaceSource(file.path,file.before,file.after);written.push(item);}
+    for(const item of changed){const [,file]=item;await replace(file.path,file.before,file.after);written.push(item);}
   }catch(error){
-    for(const [,file]of written.reverse())if(await readFile(file.path,'utf8')===file.after)await replaceSource(file.path,file.after,file.before);
+    for(const [,file]of written.reverse())if(await readFile(file.path,'utf8')===file.after)await replace(file.path,file.after,file.before);
     throw error;
   }
   return changed.map(([file,change])=>({file,before:change.before,after:change.after}));
