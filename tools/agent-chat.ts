@@ -364,6 +364,7 @@ export class AgentChat{
 }
 
 export class AgentService{
+  private discovery=new AbortController();
   private stopped=false;
   private chats=new Map<string,AgentChat>();private providers:ChatProvider[]=[];private checked=false;private checking:Promise<void>|null=null;
   private listeners=new Set<()=>void>();
@@ -378,8 +379,17 @@ export class AgentService{
     const key=projectUrl(url);let chat=this.chats.get(key);if(!chat){chat=new AgentChat(key,this.deps);this.chats.set(key,chat);}return chat;
   }
   /** Asks each program whether it can answer. Runs again whenever the drawer opens, and when the person presses Check again. */
-  check(){return this.checking??=Promise.all(this.deps.providers.map(async p=>({id:p.id,name:p.name,...await p.status().catch(()=>({ready:false,problem:`Couldn’t check ${p.name}.`,command:'',models:[]}))})))
-    .then(found=>{this.providers=found.map(p=>({...p,models:p.models.map(m=>({...m,id:`${p.id}/${m.id}`}))}));this.checked=true;for(const l of this.listeners)l();}).finally(()=>{this.checking=null;});}
+  check(){
+    if(this.stopped)return Promise.resolve();
+    return this.checking??=Promise.all(this.deps.providers.map(async p=>({
+      id:p.id,name:p.name,...await p.status(this.discovery.signal).catch(()=>({ready:false,problem:`Couldn’t check ${p.name}.`,command:'',models:[]})),
+    }))).then(found=>{
+      if(this.stopped)return;
+      this.providers=found.map(p=>({...p,models:p.models.map(m=>({...m,id:`${p.id}/${m.id}`}))}));
+      this.checked=true;
+      for(const l of this.listeners)l();
+    }).finally(()=>{this.checking=null;});
+  }
   snapshot(chat:AgentChat):ChatSnapshot{return {...chat.snapshot(),providers:this.providers,models:this.providers.flatMap(p=>p.models),checked:this.checked,error:''};}
   stream(body:any,request:Request):Response{
     let chat:AgentChat;
@@ -420,7 +430,9 @@ export class AgentService{
   }
   async stop(){
     this.stopped=true;
+    this.discovery.abort();
     const closing=[...this.chats.values()].map(chat=>chat.close());
+    if(this.checking)closing.push(this.checking);
     this.chats.clear();
     const results=await Promise.allSettled(closing);
     for(const result of results)if(result.status==='rejected')throw result.reason;

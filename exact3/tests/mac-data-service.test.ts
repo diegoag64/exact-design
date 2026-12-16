@@ -9,7 +9,7 @@ import { startMacData } from '../mac-data';
 import { macPreviewProjects } from '../mac-workspace';
 import { bridgePort, ElementBridge, stopElementBridges } from '../../tools/element-bridge';
 
-for (const step of ['save', 'undo', 'redo']) test(`quit preserves chat ${step} after both services restart`, async () => {
+for (const step of ['save', 'undo', 'redo', 'revert']) test(`quit preserves chat ${step} after both services restart`, async () => {
   const root = await mkdtemp(resolve(tmpdir(), 'mac-chat-recovery-'));
   const ready = Promise.withResolvers<AgentStart>();
   let agents = fixtureService([{
@@ -19,6 +19,7 @@ for (const step of ['save', 'undo', 'redo']) test(`quit preserves chat ${step} a
     },
   }]);
   const url = 'http://127.0.0.1:5274';
+  const reverted = step === 'undo' || step === 'revert';
   let key = '', source = '';
   for (const reopen of [false, true]) {
     const helper = startDiscoveryServer(0, null, agents);
@@ -27,6 +28,7 @@ for (const step of ['save', 'undo', 'redo']) test(`quit preserves chat ${step} a
     const signal = AbortSignal.timeout(5000);
     const endpoint = data.origin + '/_studio/';
     const events = await fetch(endpoint + 'changes', { headers, signal });
+    let stopped = false;
     const post = async (name: string, body: object) => (await fetch(endpoint + name, {
       method: 'POST', headers, body: JSON.stringify(body), signal,
     })).json();
@@ -48,7 +50,35 @@ for (const step of ['save', 'undo', 'redo']) test(`quit preserves chat ${step} a
           while (chat.snapshot().state !== 'idle') await Bun.sleep(1);
           const id = chat.snapshot().entries.find(e => e.kind === 'changes')!.id;
           expect((await post('chatRecord', { key, url })).ok).toBe(true);
-          expect((await act('undo', id)).ok).toBe(true);
+          if (step === 'revert') {
+            const entry = (await post('history', { key })).entries.find((e: any) => e.kind === 'ai');
+            const written = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+            const swap = agents.deps.swap;
+            agents.deps.swap = async (...args) => {
+              const result = await swap(...args);
+              written.resolve();
+              await resume.promise;
+              return result;
+            };
+            // The file has changed, but the Timeline mark is still pending.
+            const request = act('revert', entry.id).catch(() => null);
+            await written.promise;
+            const changed = await Bun.file(source).text();
+            await events.body?.cancel();
+            let drained = false;
+            const stopping = Promise.resolve(data.stop()).then(() => { drained = true; });
+            helper.stop(true);
+            const closing = agents.stop();
+            stopped = true;
+            await Bun.sleep(10);
+            const premature = drained;
+            resume.resolve();
+            await Promise.all([stopping, closing, request]);
+            expect(changed).toContain('Hello');
+            expect(premature).toBe(false);
+          } else {
+            expect((await act('undo', id)).ok).toBe(true);
+          }
           if (step === 'redo') {
             expect((await post('chatRecord', { key, url })).ok).toBe(true);
             expect((await act('redo', id)).ok).toBe(true);
@@ -59,15 +89,17 @@ for (const step of ['save', 'undo', 'redo']) test(`quit preserves chat ${step} a
         const entries = (await post('history', { key })).entries.filter((e: any) => e.kind === 'ai');
         expect(entries).toHaveLength(1);
         expect(entries[0].revertable).toBe(true);
-        expect(entries[0].state).toBe(step === 'undo' ? 'reverted' : 'applied');
-        expect((await act(step === 'undo' ? 'reapply' : 'revert', entries[0].id)).ok).toBe(true);
-        expect(await Bun.file(source).text()).toContain(step === 'undo' ? 'Recovered' : 'Hello');
+        expect(entries[0].state).toBe(reverted ? 'reverted' : 'applied');
+        expect((await act(reverted ? 'reapply' : 'revert', entries[0].id)).ok).toBe(true);
+        expect(await Bun.file(source).text()).toContain(reverted ? 'Recovered' : 'Hello');
       }
     } finally {
-      await events.body?.cancel();
-      const drained = data.stop();
-      helper.stop(true);
-      await Promise.all([agents.stop(), drained]);
+      if (!stopped) {
+        await events.body?.cancel();
+        const drained = data.stop();
+        helper.stop(true);
+        await Promise.all([agents.stop(), drained]);
+      }
     }
     const open = agents.deps.open;
     agents = fixtureService();

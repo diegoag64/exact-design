@@ -31,7 +31,7 @@ export type AgentModel={id:string;label:string};
 export type AgentProvider={
   id:string;name:string;
   /** Whether the program can answer, and what to run in a terminal when it can't. */
-  status():Promise<{ready:boolean;problem:string;command:string;models:AgentModel[]}>;
+  status(signal?:AbortSignal):Promise<{ready:boolean;problem:string;command:string;models:AgentModel[]}>;
   open(start:AgentStart):Promise<AgentLine>;
 };
 
@@ -48,9 +48,11 @@ export function agentEnvironment(){
 }
 export async function output(args:string[],timeout=15000,signal?:AbortSignal){
   signal?.throwIfAborted();
-  const run=Bun.spawn(args,{signal,env:agentEnvironment(),cwd:tmpdir(),stdin:'ignore',stdout:'pipe',stderr:'pipe'}),timer=setTimeout(()=>run.kill(),timeout);
+  const run=Bun.spawn(args,{env:agentEnvironment(),cwd:tmpdir(),stdin:'ignore',stdout:'pipe',stderr:'pipe'});
+  const cancel=()=>run.kill(9),timer=setTimeout(cancel,timeout);
+  signal?.addEventListener('abort',cancel);
   try{const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);return {out,err,code};}
-  finally{clearTimeout(timer);}
+  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 
 /** A program that exchanges one JSON object a line, in an empty folder of its own. */
@@ -80,6 +82,7 @@ export class JsonProcess{
     if(!this.ended){this.ended=true;this.closed(this.errors.trim().split('\n').at(-1)?.slice(0,300)??'');}
   }
   write(message:object){if(this.ended||!this.child)return;try{this.child.stdin.write(JSON.stringify(message)+'\n');this.child.stdin.flush();}catch{/* closing */}}
+  async shutdown(){this.stop();await this.child?.exited;}
   stop(){
     if(this.ended)return;this.ended=true;
     if(!this.child)return;

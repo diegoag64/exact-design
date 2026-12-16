@@ -1,13 +1,13 @@
 import {test,expect,afterAll} from 'bun:test';
-import {mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
+import {chmod,mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {appFile,diffLines,mergeChanges,packChange,swapChanges,unpackChange,writeChanges} from '../tools/change-set';
 import {instructions,runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
-import {CodexLine,serversOff} from '../tools/agent-codex';
+import {codex,CodexLine,serversOff} from '../tools/agent-codex';
 import {ClaudeLine,toolServer} from '../tools/agent-claude';
-import {agentEnvironment,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
+import {agentEnvironment,findProgram,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
 import {AgentService,openApp,type AgentChat,type OpenedApp} from '../tools/agent-chat';
 import {fixtureService} from '../tools/agent-fixture';
 import {builds,type Build} from '../tools/exact3-inspection';
@@ -21,6 +21,64 @@ async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\
   for(const [f,t]of Object.entries(files))await writeFile(join(dir,f),t);
   return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
 }
+
+test('quitting joins the drawer check even after the chat stream disconnects',async()=>{
+  const events:string[]=[],release=Promise.withResolvers<void>();
+  const service=new AgentService({providers:[{
+    id:'fake',name:'Fake',async open(){throw Error('unused');},
+    async status(signal){
+      events.push('login');
+      signal?.addEventListener('abort',()=>events.push('cancel'));
+      await release.promise;
+      events.push(signal?.aborted?'closed':'spawn');
+      return {ready:false,models:[],command:'',problem:''};
+    },
+  }]});
+  const project='http://127.0.0.1:5274';
+  const stream=service.stream({project},new Request(project));
+  await stream.body!.cancel();
+  const stopped=service.stop().then(()=>events.push('stopped'));
+  await Bun.sleep(5);release.resolve();
+  await stopped;
+  await service.check();
+  expect(events).toEqual(['login','cancel','closed','stopped']);
+});
+
+for(const phase of ['login','initialize','model/list'])test(`shutdown waits for the model discovery subprocess to exit during ${phase}`,async()=>{
+  const {dir}=await app({});
+  const program=join(dir,'codex'),pid=join(dir,'pid');
+  await writeFile(program,`#!${process.execPath}
+    const phase=${JSON.stringify(phase)};
+    const pause=()=>Bun.write(${JSON.stringify(pid)},String(process.pid));
+    setTimeout(()=>process.exit(1),5000);
+    if(process.argv.includes('login')){
+      if(phase==='login')pause();
+      else{console.log('Logged in using ChatGPT');process.exit(0);}
+    }else{
+      let input='';
+      process.stdin.on('data',chunk=>{
+        input+=chunk;
+        if(input.includes(phase))pause();
+        else if(input.includes('initialize'))console.log(JSON.stringify({id:1,result:{}}));
+      });
+    }
+  `);
+  await chmod(program,0o700);
+  const service=new AgentService({providers:[codex]});
+  const path=process.env.PATH;
+  try{
+    process.env.PATH=dir;
+    expect(findProgram('codex')).toBe(program);
+    void service.check();
+  }finally{process.env.PATH=path;}
+  try{
+    for(let n=0;n<200&&!existsSync(pid);n++)await Bun.sleep(10);
+    expect(existsSync(pid)).toBe(true);
+  }finally{await service.stop();}
+  const child=Number(await readFile(pid,'utf8'));
+  expect(child).toBeGreaterThan(0);
+  expect(()=>process.kill(child,0)).toThrow(/ESRCH|No such process/i);
+});
 
 test('shutdown drains a two-file revert before closing the chat',async()=>{
   const a=await app({'app.contract':'new','app.forma':'new'});

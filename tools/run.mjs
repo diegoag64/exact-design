@@ -18,10 +18,12 @@ try {
   if(helper){
     helper.stop(true);
     try{
-      const {stopSimulators}=await import('./expo-sessions.ts');
-      await stopSimulators();
+      const results=await Promise.allSettled([
+        import('./agent-chat.ts').then(m=>m.stopAgents()),
+        import('./expo-sessions.ts').then(m=>m.stopSimulators()),
+      ]);
+      for(const result of results)if(result.status==='rejected')throw result.reason;
     }finally{
-      await (await import('./agent-chat.ts')).stopAgents();
       (await import('./element-bridge.ts')).stopElementBridges();
     }
   }

@@ -65,10 +65,10 @@ export class ClaudeLine implements AgentLine{
 }
 export const claude:AgentProvider={
   id:'claude',name:'Claude',
-  async status(){
+  async status(signal){
     const program=findProgram('claude');
     if(!program)return {ready:false,problem:'Claude Code isn’t installed.',command:'npm install -g @anthropic-ai/claude-code',models:[]};
-    const {out}=await output([program,'auth','status']);
+    const {out}=await output([program,'auth','status'],15000,signal);
     let signedIn=false;try{signedIn=JSON.parse(out).loggedIn===true;}catch{/* an answer this version does not know */}
     if(!signedIn)return {ready:false,problem:'Claude Code isn’t signed in.',command:'claude auth login',models:[]};
     return {ready:true,problem:'',command:'',models:[{id:'sonnet',label:'Claude Sonnet'},{id:'opus',label:'Claude Opus'},{id:'haiku',label:'Claude Haiku'}]};
