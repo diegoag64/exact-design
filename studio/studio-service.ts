@@ -1,4 +1,4 @@
-import {draftChanges,workspaceChanges} from './design-history';
+import {draftChanges,workspaceChanges,type HistoryEntry} from './design-history';
 import type { Args, Result, Source, Storage } from './app.contract.d.ts';
 import { validSource, validDevice, type DeviceSize } from './workspace';
 import {draftBucket} from './draft-storage';
@@ -15,7 +15,13 @@ type Operations = {
   [K in Source]: (args: Args<K>, storage: Storage) => Result<K> | Promise<Result<K>>;
 };
 
-export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch): Operations {
+type AnswerRecord=Pick<HistoryEntry,'time'|'label'|'target'|'changes'|'ref'|'kept'>;
+type SendChat=(body:object,recover:(record:AnswerRecord)=>Promise<void>)=>Promise<{ok:boolean;error:string;text:string}>;
+function saveAnswer(ws:ProjectWorkspace,storage:Storage,url:string,item:AnswerRecord){
+  return ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref:typeof item.ref==='string'?item.ref:'',kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
+}
+
+export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat): Operations {
   const catalog=deviceOptions();
   // One page holds one store: each project it opens keeps its own editor, undo history, drafts and timeline. Requests name
   // the project they were sent for, so a reply that arrives after the page switched projects still lands in its own.
@@ -270,7 +276,10 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
           change=ws.history.entries.find(e=>e.id===id&&e.kind==='ai')?.kept??'';
           if(!url||!change)return {op,ok:false,error:url?'The timeline didn’t keep this change’s code, so it can’t be reverted from here.':'Connect this project’s app first.',text:''};
         }
-        const r=await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity}),exactTimeout:60000})).json();
+        const body=timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity};
+        const r=sendChat&&op==='send'
+          ?await sendChat(body,item=>saveAnswer(ws,storage,url,item))
+          :await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),exactTimeout:60000})).json();
         // The code has changed by now, so a timeline that can't be saved is reported as that.
         if(timeline&&r.ok&&!await ws.history.mark(storage.fs,{id},op==='revert'?'reverted':'applied').then(()=>true,()=>false))return {op,ok:false,error:`The change was ${op==='revert'?'reverted':'reapplied'}, but the timeline couldn’t be saved.`,text:''};
         return {op,ok:!!r.ok,error:String(r.error??''),text:String(r.text??'')};
@@ -286,7 +295,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const records=r.records??[];
         for(const item of records){
           const ref=typeof item.ref==='string'?item.ref:'';
-          if(item.kind==='ai')await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref,kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
+          if(item.kind==='ai')await saveAnswer(ws,storage,url,item);
           else if(ref)await ws.history.mark(storage.fs,{ref},item.kind==='ai-undo'?'reverted':'applied');
         }
         // The helper keeps each record until the timeline has it.

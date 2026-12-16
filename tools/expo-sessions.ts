@@ -110,7 +110,7 @@ export class AppSession {
   private unwatch(){clearInterval(this.watch);this.watch=undefined;}
   // A simulator:start already sent to Expo can return its ID after Studio quits.
   async shutdown(){
-    // The legacy launcher drains Expo before it stops the native build queue.
+    // Close admission before waiting for a build or EAS response.
     this.closing=true;
     try{await this.tail;}finally{await this.stopSession();}
   }
@@ -138,7 +138,13 @@ export class AppSession {
       if(this.closing)return;
       this.service.checkRunning();if(!bundle)throw new Error('Expo Simulators are stopping.');
       // One session per app: reuse it on the same device while Expo still runs it.
-      if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){const old=this.session;this.session=undefined;this.unwatch();if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});}
+      if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){
+        // A failed status request isn't proof that Expo stopped this device.
+        // Leave its ID for shutdown even if quit arrived during simulator:get.
+        if(this.closing||this.service.stopping)return;
+        const old=this.session;this.session=undefined;this.unwatch();
+        if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});
+      }
       if(!this.session){
         if(this.closing)return;
         this.service.checkRunning();
@@ -174,10 +180,19 @@ export class AppSession {
 
 export class ExpoSessions {
   private apps=new Map<string,Promise<AppSession>>();
+  private closing=false;
   constructor(readonly service:NativePreviews=nativePreviews,readonly run:Eas=eas){}
-  async project(project:string){const app=await this.service.project(project);let s=this.apps.get(app.dir);if(!s){s=AppSession.open(app,this.service,this.run);this.apps.set(app.dir,s);}return s;}
+  async project(project:string){
+    if(this.closing)throw new Error('Expo Simulators are stopping.');
+    const app=await this.service.project(project);
+    if(this.closing)throw new Error('Expo Simulators are stopping.');
+    let s=this.apps.get(app.dir);
+    if(!s){s=AppSession.open(app,this.service,this.run);this.apps.set(app.dir,s);}
+    return s;
+  }
   /** Stops every running session, so none keeps costing after the studio closes. */
   async stop(){
+    this.closing=true;
     const results=await Promise.allSettled([...this.apps.values()].map(p=>p.then(s=>s.shutdown())));
     if(results.some(r=>r.status==='rejected'))throw new Error('Could not confirm Expo shutdown. Check running simulators on expo.dev.');
   }
@@ -210,7 +225,11 @@ export async function expoSetup(body:unknown,service=sessions){
   const b=body as any;if(!b||typeof b.project!=='string'||typeof b.token!=='string')return {ok:false,error:'Invalid Expo Simulators setup.',account:''};
   try{return await (await service.project(b.project)).setup(b.token);}catch(e){return {ok:false,error:message(e),account:''};}
 }
-export async function stopExpoSessions(){await sessions.stop();}
+/** Expo builds share the native capture queue. Cancel that queue before draining Expo. */
+export async function stopSimulators(manager=sessions){
+  const results=await Promise.allSettled([manager.stop(),manager.service.stop()]);
+  for(const result of results)if(result.status==='rejected')throw result.reason;
+}
 /** `GET /expo/open?project&key&device&route`: starts testing the screen and answers with the tab that becomes the simulator. */
 export async function expoOpen(url:URL,service=sessions):Promise<Response>{
   if(!keyed(url.searchParams.get('key')))return new Response('Open this from the studio.',{status:403});

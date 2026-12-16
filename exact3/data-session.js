@@ -5,7 +5,7 @@ import { request, subscribe } from './transport';
 // Restore argument order from Contract declarations on both hosts.
 export function dataSession(options) {
   const { helper, sources, storage, send, signal } = options;
-  const operations = createStudioService(helper, () => request);
+  const operations = createStudioService(helper, () => request, options.sendChat);
   const streams = new Map();
   signal.addEventListener('abort', () => {
     for (const stream of streams.values()) stream.controller.abort();

@@ -196,6 +196,8 @@ While the model works, you can send the next message, which waits its turn, or s
 
 Every answer that changed the app is also one entry in the [timeline](#inspect-the-timeline). The entry outlasts the conversation: after **New chat**, or after `bun run dev` restarts, select it there and click **Revert** to take the change back.
 
+If you quit Exact3 Mac Studio mid-answer, let the launcher finish closing. It records saved edits in the original project’s timeline so you can revert them after reopening. Force-quitting the launcher can interrupt that step.
+
 The number beside the send button is the tokens this conversation has used. Point at it for the breakdown. Text the model rereads from its cache costs much less and is listed apart. With Claude, the breakdown also estimates what the chat would cost at API prices. Codex doesn't report a price.
 
 Apply or discard your own design changes before asking, so both edits don't touch the same code. For the paired Exact3 app, chat can edit top-level `.contract` and `.forma` files and read `app.ts`. The original SDK also allows edits to `app.ts`. It can't run commands, open other files or browse the web. Your messages and the source it reads go to the provider of the model you choose. The conversation lasts until the studio's helper stops; its changes stay in the timeline.

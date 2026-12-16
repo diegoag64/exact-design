@@ -3,10 +3,11 @@ import {mkdtemp,mkdir,writeFile,readFile,stat} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {AppSession,easError,expoOpen,expoRequest,expoStatus,sessionStatus,type Eas} from '../tools/expo-sessions';
+import {AppSession,ExpoSessions,easError,expoOpen,expoRequest,expoStatus,sessionStatus,stopSimulators,type Eas} from '../tools/expo-sessions';
+import {NativePreviews} from '../tools/native-previews';
 
 /** A session over a fake build and a fake EAS CLI that records each command and the token it ran with. */
-async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;onStart?:()=>Promise<void>;onBuild?:()=>Promise<void>}={}){
+async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;onStart?:()=>Promise<void>;onBuild?:()=>Promise<void>;onGet?:()=>Promise<void>}={}){
   const root=await mkdtemp(join(tmpdir(),'expo-sessions-')),appDir=join(root,'app'),cache=join(root,'cache'),bundle=join(root,'build','Ember.app');
   await mkdir(appDir,{recursive:true});await mkdir(bundle,{recursive:true});await mkdir(cache,{recursive:true});
   await writeFile(join(appDir,'app.json'),JSON.stringify({name:'Ember',app:{id:'dev.exactdesign.ember'},protocol_handlers:[{protocol:'web+ember',url:'/open?u=%s'}]}));
@@ -14,6 +15,7 @@ async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;on
   const calls:string[][]=[],tokens:string[]=[];let signature='s1',builds=0,alive=options.alive??true,getFails=false;
   const run:Eas=async(args,{token})=>{calls.push(args);tokens.push(token);
     if(args[0]==='simulator:start')await options.onStart?.();
+    if(args[0]==='simulator:get')await options.onGet?.();
     if(args[0]==='whoami'){if(options.whoami===undefined)return 'fixture-team (authenticated using EXPO_TOKEN)\nme@example.com\n';throw new Error(options.whoami);}
     if(args[0]==='init')return 'Creating…\n{"status":"created","projectId":"0657a9ef-78f2-4956-86be-071dc82383dc","owner":"fixture-team","slug":"exact-design-ember"}';
     if(args[0]==='simulator:start')return JSON.stringify({id:`session-${calls.filter(c=>c[0]==='simulator:start').length}`,deviceRunSessionUrl:'https://expo.dev/accounts/fixture-team/projects/exact-design-ember/simulator-sessions/x',remoteConfig:{webPreviewUrl:'https://expo.dev/accounts/fixture-team/projects/exact-design-ember/simulator-sessions/x/preview',agentDeviceRemoteSessionToken:'secret'}});
@@ -26,6 +28,68 @@ async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;on
   return {session,calls,tokens,cache,setSignature:(s:string)=>{signature=s;},builds:()=>builds,setAlive:(a:boolean)=>{alive=a;},setGetFails:(f:boolean)=>{getFails=f;}};
 }
 const commands=(calls:string[][])=>calls.map(c=>c.slice(0,2).join(' '));
+
+test('shutdown cancels captures queued ahead of an Expo build',async()=>{
+  const h=await harness(),native=new NativePreviews();
+  native.target.stop=async()=>{};
+  native.target.available=async()=>{};
+  native.readiness.close=async()=>{};
+  native.project=async()=>h.session.app;
+  const manager=new ExpoSessions(native,h.session.run),session=await manager.project('a');
+  await session.setup('expo_token');
+  const release=Promise.withResolvers<void>(),queued=Promise.withResolvers<void>();
+  let steps=0;
+  const capture=native.enqueue(async()=>{
+    steps++;await release.promise;
+    if(!native.stopping)steps++;
+  });
+  void native.enqueue(async()=>{steps++;});
+  const enqueue=native.enqueue.bind(native);
+  native.enqueue=job=>{queued.resolve();return enqueue(job);};
+  void session.start('run','test','native-iphone-17','/');
+  await queued.promise;
+  const stopped=stopSimulators(manager);
+  release.resolve();await Promise.all([capture,stopped]);
+  expect(steps).toBe(1);
+  expect(h.builds()).toBe(0);
+});
+
+test('shutdown rejects a second project whose lookup finishes after the session snapshot',async()=>{
+  const lookup=Promise.withResolvers<void>(),started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+  const a=await harness({onStart:()=>{started.resolve();return release.promise;}});
+  const b=await harness();
+  const native=Object.assign(a.session.service,{project:async(id:string)=>{
+    if(id==='a')return a.session.app;
+    await lookup.promise;return b.session.app;
+  }});
+  const manager=new ExpoSessions(native,a.session.run);
+  const first=await manager.project('a');
+  await first.setup('expo_token');
+  void first.start('first','test','native-iphone-17','/');
+  await started.promise;
+  const second=manager.project('b');
+  const stopping=manager.stop();
+  lookup.resolve();
+  try{
+    await expect(second).rejects.toThrow('stopping');
+    await expect(manager.project('a')).rejects.toThrow('stopping');
+  }finally{release.resolve();await stopping;}
+  expect(a.calls.filter(c=>c[0]==='simulator:stop')).toEqual([['simulator:stop','--id','session-1']]);
+});
+
+test('a failed reuse check during quit still stops the existing simulator',async()=>{
+  const checking=Promise.withResolvers<void>(),reply=Promise.withResolvers<void>();
+  const h=await harness({onGet:()=>{checking.resolve();return reply.promise;}});
+  await h.session.setup('expo_token');
+  await h.session.start('first','test','native-iphone-17','/');
+  h.calls.length=0;h.setGetFails(true);
+  void h.session.start('again','test','native-iphone-17','/');
+  await checking.promise;
+  const stopped=h.session.shutdown();
+  reply.resolve();await stopped;
+  expect(commands(h.calls)).toEqual(['simulator:get --id','simulator:stop --id']);
+  expect(h.calls[1]![2]).toBe('session-1');
+});
 
 test('quitting during a build never starts a cloud simulator, even before native previews stop',async()=>{
   const building=Promise.withResolvers<void>(),finish=Promise.withResolvers<void>();

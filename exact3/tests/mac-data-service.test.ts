@@ -3,9 +3,64 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { startDiscoveryServer } from '../../tools/discovery-server';
+import { fixtureService } from '../../tools/agent-fixture';
+import type { AgentStart } from '../../tools/agent-provider';
 import { startMacData } from '../mac-data';
 import { macPreviewProjects } from '../mac-workspace';
 import { bridgePort, ElementBridge, stopElementBridges } from '../../tools/element-bridge';
+
+test('quit preserves a chat save for Timeline Revert after both services restart', async () => {
+  const root = await mkdtemp(resolve(tmpdir(), 'mac-chat-recovery-'));
+  const ready = Promise.withResolvers<AgentStart>();
+  let agents = fixtureService([{
+    id: 'fake', name: 'Fake', status: async () => ({ ready: true, models: [], command: '', problem: '' }),
+    async open(start) {
+      return { send() { ready.resolve(start); }, interrupt() {}, stop() {} };
+    },
+  }]);
+  const url = 'http://127.0.0.1:5274';
+  let key = '', source = '';
+  for (const reopen of [false, true]) {
+    const helper = startDiscoveryServer(0, null, agents);
+    const data = await startMacData(root, helper.url.origin, async () => agents);
+    const headers = { 'x-studio-session': data.token };
+    const signal = AbortSignal.timeout(5000);
+    const endpoint = data.origin + '/_studio/';
+    const events = await fetch(endpoint + 'changes', { headers, signal });
+    const post = async (name: string, body: object) => (await fetch(endpoint + name, {
+      method: 'POST', headers, body: JSON.stringify(body), signal,
+    })).json();
+    try {
+      const doc = await post('document', { since: 10, key });
+      key = doc.projectKey;
+      const act = (op: string, id = '') => post('chatAct', { key, url, op, text: 'change', context: '', model: 'fake/local', id });
+      if (!reopen) {
+        expect((await act('send')).ok).toBe(true);
+        const turn = await ready.promise;
+        const result = await turn.call('edit_source', { summary: 'Rename heading',
+          edits: [{ file: 'app.contract', old: 'Hello', new: 'Recovered' }] });
+        expect(result.error).toBeFalsy();
+        source = resolve(agents.chat(url).app!.dir, 'app.contract');
+        expect(await Bun.file(source).text()).toContain('Recovered');
+        // Quit before the provider emits done or the UI requests chatRecord.
+      } else {
+        const entries = (await post('history', { key })).entries.filter((e: any) => e.kind === 'ai');
+        expect(entries).toHaveLength(1);
+        expect(entries[0].revertable).toBe(true);
+        expect((await act('revert', entries[0].id)).ok).toBe(true);
+        expect(await Bun.file(source).text()).toContain('Hello');
+      }
+    } finally {
+      await events.body?.cancel();
+      data.stop();
+      helper.stop(true);
+      await agents.stop();
+    }
+    const open = agents.deps.open;
+    agents = fixtureService();
+    agents.deps.open = open;
+  }
+}, 12000);
 
 test('native discovery and canvas share a private bridge while web owns its usual port', async () => {
   const app = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {

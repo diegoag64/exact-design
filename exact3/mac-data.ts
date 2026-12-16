@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { dataSession } from './data-session';
 import { metadata } from './validate';
+import { agentService, type AgentService } from '../tools/agent-chat';
 
 type Endpoint = { origin: string; token: string };
 
@@ -57,7 +58,7 @@ function diskStorage(root: string) {
 
 // One private listener per launched editor. The control stream owns the
 // session, including cancellation of helper subscriptions on unmount.
-export async function startMacData(root: string, helper: string) {
+export async function startMacData(root: string, helper: string, agents = agentService) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const storage = diskStorage(root);
   const formatReplies = await replyFormatter();
@@ -76,7 +77,10 @@ export async function startMacData(root: string, helper: string) {
         const stream = new ReadableStream({
           start(output) {
             const send = (_: string, channel: string) => output.enqueue(channel + '\n');
-            const dispatch = dataSession({ storage, helper, sources, signal: controller.signal, send });
+            // Both services run in this process. Keep a writer for the originating
+            // workspace so shutdown can record edits after the window closes.
+            const sendChat = async (...args: Parameters<AgentService['action']>) => (await agents()).action(...args);
+            const dispatch = dataSession({ storage, helper, sources, signal: controller.signal, send, sendChat });
             const heartbeat = setInterval(() => send('message', 'ping'), 15000);
             active = { dispatch, close() {
               clearInterval(heartbeat);

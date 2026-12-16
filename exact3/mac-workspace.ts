@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { startDiscoveryServer } from '../tools/discovery-server';
 import { bridgeFor, stopElementBridges } from '../tools/element-bridge';
 import { localPreview, projectUrl } from '../studio/project';
-import { stopExpoSessions } from '../tools/expo-sessions';
-import { nativePreviews, stopNativePreviews } from '../tools/native-previews';
+import { stopSimulators } from '../tools/expo-sessions';
+import { nativePreviews } from '../tools/native-previews';
 import { stopAgents } from '../tools/agent-chat';
 import { stageMacStudio } from './mac-previews';
 import { stageMacData, startMacData } from './mac-data';
@@ -68,9 +68,7 @@ export async function runMacWorkspace(testing: boolean, projects: string[]) {
     data?.stop();
     helper.stop(true);
     try {
-      stopAgents();
-      // Stop accepting capture jobs while Expo drains outstanding starts.
-      const results = await Promise.allSettled([stopNativePreviews(), stopExpoSessions()]);
+      const results = await Promise.allSettled([stopAgents(), stopSimulators()]);
       for (const result of results) if (result.status === 'rejected') throw result.reason;
     } finally {
       stopElementBridges();
