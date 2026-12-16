@@ -35,7 +35,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
   const checks=new Map<string,{url:string;app:LiveApp;asked:number}>();
   let checksAsked=0;
   let status = ''; let resizing = false;
-  let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string;notice:string;data:TestDataView}|undefined;
+  let discoveryCache: {owner:string;revision:number;routes:DiscoveredScreen[];error:string;notice:string;statesAvailable:boolean;data:TestDataView}|undefined;
   const previewBridges=new Map<string,string>();
   // Frame ids reach the helper scoped to this page and project, so two studio pages showing view-1, or two projects
   // in one page, never share a frame's readiness, size or editing state. The scope comes from the page's start time;
@@ -70,7 +70,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
     const data=testDataView(body.testData,body.routes);
     // A helper started before this studio was built lists states without their test data, so say how to get it.
     const notice=typeof body.notice==='string'&&body.notice?body.notice:routes.some(r=>r.state)&&!data.shared.reported?'Restart bun run dev to read this app’s test data: the helper is older than the studio.':'';
-    return discoveryCache={owner,revision,routes,error:body.error,notice,data};
+    return discoveryCache={owner,revision,routes,error:body.error,notice,statesAvailable:body.statesAvailable===true,data};
   }
   /** Which app answers at `url`. The helper verifies the local folder in tools/project-identity.ts. */
   async function identify(url:string):Promise<LiveApp>{
@@ -123,6 +123,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
       drawing: JSON.stringify({...document,views:shown, screens:[...screens.values()], active: editor.active}),
       projectKey: ws.key, projectName: document.project.name, projectUrl: document.project.url, projectVerified: !!document.project.identity,
       connectionState: linked.state, liveName: linked.liveName,
+      removedProjects: store.archived.map(r=>({key:r.key,name:r.name,url:r.url,current:r.key===ws.key})),
       projects: store.records.filter(r=>r.key===ws.key||!store.pristine.has(r.key)).map(r=>({key:r.key,name:r.name,url:r.url,current:r.key===ws.key})),
       cameraX: camera?.x??0, cameraY: camera?.y??0, cameraZoom: camera?.zoom??0,
       route: editor.screen.route,
@@ -399,7 +400,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const previewOrigin=projectUrl(owner);
         const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
         // Screens whose route the app no longer lists are flagged instead of loading its not-found page.
-        const missing=result.error?[]:missingRoutes(existing,result.routes);
+        const missing=result.error?[]:missingRoutes(existing,result.routes,result.statesAvailable);
         return {owner,routes:result.routes.map((route,i)=>({...route,added:added.has(route.route),covered:covered.has(route.route),
           // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
           // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one. Onboarding
@@ -487,11 +488,14 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
             const routes=new Set(show.split('\n')),listed=found!.routes.filter(r=>!r.dynamic),chosen=listed.filter(r=>routes.has(r.route)).map(r=>({name:r.name,route:r.route}));
             const start=JSON.stringify(target.editor.document);
             if(layout){
-              const [mode,...removed]=decision.split('\n');
-              const missing=missingRoutes(ws.editor.document.screens.map(s=>s.route),found!.routes);
-              if(!['keep','fresh'].includes(mode)||chosen.length!==routes.size||missing.join('\n')!==removed.join('\n'))
+              // Only routes offered in the dialog can be treated as intentionally unchecked.
+              const [mode,...reviewed]=decision.split('\n');
+              const missing=missingRoutes(ws.editor.document.screens.map(s=>s.route),found!.routes,found!.statesAvailable);
+              const offered=listed.map(r=>r.route);
+              const current=offered.join('\n')+'\n\n'+missing.join('\n');
+              if(!['keep','fresh'].includes(mode)||chosen.length!==routes.size||current!==reviewed.join('\n'))
                 return reply(ws,false,'The route list changed. Refresh screens and review the changes.');
-              ws.editor.restoreLayout(chosen,[...listed.map(r=>r.route),...missing],devices,mode==='fresh');
+              ws.editor.restoreLayout(chosen,[...offered,...missing],devices,mode==='fresh');
             }
             else if(!fresh&&target.editor.document.project.url===projectUrl(url))target.editor.review(chosen,listed.map(r=>r.route),devices);
             else target.editor.onboard(name||result.live.name,url,chosen,devices,identity);
@@ -515,7 +519,12 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         }
         else if(op==='remove-missing') {
           // Screens whose routes the app no longer serves, in one undo step. A workspace keeps at least one screen.
+          discoveryCache=undefined;
+          const found=await discoverProject(ws.record.url,0);
           const routes=new Set(value.split(/\s+/).filter(Boolean));
+          const missing=new Set(missingRoutes([...routes],found.routes,found.statesAvailable));
+          if(found.error||missing.size!==routes.size||!await ownApp(ws))
+            return reply(ws,false,'The route list changed. Refresh screens and review the changes.');
           ws.editor.change(d=>{const gone=new Set(d.screens.filter(s=>s.route&&routes.has(s.route)).map(s=>s.id));if(!gone.size||gone.size===d.screens.length)return;d.screens=d.screens.filter(s=>!gone.has(s.id));d.views=d.views.filter(v=>!gone.has(v.screenId));});
         }
         else return reply(ws,false,'Unknown library action.');

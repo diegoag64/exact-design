@@ -2262,6 +2262,14 @@ test "saved project layout can start fresh and removal waits for confirmation"
   clock data
   expect state doc.projectUrl == ""
   expect state doc.projects.length == 1
+  expect state doc.removedProjects.length == 1
+  tap "project-connection"
+  tap "removed-project-0"
+  clock data
+  clock settle
+  expect state doc.projectName == "Saved"
+  expect state doc.groups.length == 2
+  expect state doc.removedProjects.0.current == true
   // The following chat fixture has no verified folder.
   request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
 

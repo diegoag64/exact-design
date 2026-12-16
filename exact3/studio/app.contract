@@ -233,6 +233,7 @@ type Document = {
   connectionState: string,
   liveName: string,
   projects: ProjectEntry[],
+  removedProjects: ProjectEntry[],
   cameraX: number,
   cameraY: number,
   cameraZoom: number,
@@ -1597,7 +1598,9 @@ component Studio:
     if !onboardReview:
       startBoot()
       startTidy()
-    send libraryChanged = library(doc.projectKey, (onboardReview ? "layout" : "onboard"), onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), (onboardReview ? (freshLayout ? "fresh" : "keep") + "\n" + onboarding.missing.join("\n") : ""), time.epochAtZero + performanceNow())
+    // Keep the offered routes and the missing routes separate, even when nothing is missing.
+    let reviewed = onboardRoutes.map(r => r.route).join("\n") + "\n\n" + onboarding.missing.join("\n")
+    send libraryChanged = library(doc.projectKey, (onboardReview ? "layout" : "onboard"), onboardName, onboardUrl, onboardPicked.map(d => `${d.name}=${d.width}x${d.height}`).join("\n"), onboardChosen.map(r => r.route).join("\n"), (onboardReview ? (freshLayout ? "fresh" : "keep") + "\n" + reviewed : ""), time.epochAtZero + performanceNow())
   // Devices: the sizes every screen of this workspace uses, changed in one place.
   state deviceToAdd = ""
   derive addableDevices = doc.devices.filter(d => doc.workspaceDevices.filter(w => w.name == d.name).length == 0)
@@ -2276,6 +2279,22 @@ component Studio:
               testId=`project-${i}`,
               press=openProject(p.key)
             )
+          if doc.removedProjects.length > 0:
+            MenuDivider()
+            text "Removed projects" class=CaptionText
+              font-weight=600
+              color="ink.secondary"
+              padding="4px 8px 6px"
+            for p, i in doc.removedProjects key=p.key:
+              MenuChoice(
+                label=p.name,
+                detail=(p.url == "" ? p.key : hostOf(p.url)),
+                icon="",
+                checked=p.current,
+                menu="project-menu",
+                testId=`removed-project-${i}`,
+                press=openProject(p.key)
+              )
         MenuDivider()
         MenuItem(
           label="Project settings…",
@@ -4602,10 +4621,11 @@ component Studio:
                 if entry.name == "project" && projectMode == "remove":
                   text `Remove “${doc.projectName}” from Projects?` class=HeadingText
                     color="ink.primary"
-                  text "Save this workspace link first. Your screens, drafts and Timeline stay in local storage and remain accessible through the link. Removing the project leaves app files unchanged." class=BodyText
+                  text "Your screens, drafts and Timeline stay on this device. Open the project menu and choose this workspace under Removed projects to return to it. App files stay unchanged." class=BodyText
                     color="ink.secondary"
-                  text `/?project=${doc.projectKey}` class=MonoText
-                    color="ink.primary"
+                  if !onMac:
+                    text `/?project=${doc.projectKey}` class=MonoText
+                      color="ink.primary"
                   if libraryError != "":
                     text libraryError role="alert" class=CaptionText
                       color="ink.danger"
@@ -4787,7 +4807,7 @@ component Studio:
                   button press=removeProject class=SecondaryButton data-look="secondary" color="ink.danger" disabled=pending(libraryChanged) testId="confirm-remove-project":
                     text "Remove from list"
                 elif entry.name == "project":
-                  if projectMode == "edit":
+                  if projectMode == "edit" && doc.removedProjects.filter(p => p.current).length == 0:
                     button press=askRemoveProject class=SecondaryButton data-look="secondary" color="ink.danger" disabled=pending(libraryChanged) testId="remove-project":
                       text "Remove…"
                   if doc.projectUrl != "" && projectMode != "new":

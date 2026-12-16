@@ -43,12 +43,13 @@ export function routeServed(route: string, pattern: string): boolean {
 }
 
 /** A named fixture disappears independently of the live path it uses. */
-export function missingRoutes(existing:string[],routes:DiscoveredScreen[]){
+export function missingRoutes(existing:string[],routes:DiscoveredScreen[],statesAvailable=true){
   const fixtures=new Set(routes.filter(r=>r.state).map(r=>r.route));
   const live=routes.filter(r=>!r.state);
   return [...new Set(existing)].filter(route=>{
     if(!route)return false;
-    if(new URLSearchParams(route.split('#')[0].split('?')[1]).has('__ed_state'))return !fixtures.has(route);
+    // A failed read or unknown app folder cannot establish that a fixture was removed.
+    if(new URLSearchParams(route.split('#')[0].split('?')[1]).has('__ed_state'))return statesAvailable&&!fixtures.has(route);
     return !live.some(r=>routeServed(route,r.route));
   });
 }

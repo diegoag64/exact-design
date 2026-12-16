@@ -55,8 +55,10 @@ export type Intent='setup'|'connect'|'new';
  *  the untouched starter: any other unconnected workspace holds work, so connecting an app to it is a choice. */
 export function resolveConnection(records:ProjectRecord[],current:ProjectRecord|null,url:string,live:LiveApp,intent:Intent,decision:''|'adopt'|'new'|'separate',pristine=false):Resolution{
   const address=projectUrl(url);
-  // A verified app has one project: asking for a new workspace opens that one when it exists.
-  const known=live.state==='verified'?records.find(r=>r.identity===live.identity):undefined;
+  // Settings belong to the open workspace, even when it was reopened from
+  // Removed projects. New connections and setup links only search the active list.
+  const editingOwn=intent==='connect'&&current?.identity&&current.identity===live.identity;
+  const known=live.state==='verified'?(editingOwn?current:records.find(r=>r.identity===live.identity)):undefined;
   if(known){
     // Once the move is confirmed both records can have the same URL. Reopening the
     // app at its saved address must not ask about the paused project every time.
@@ -129,6 +131,7 @@ function parseRegistry(text:string):{projects:ProjectRecord[];last:string}{
  *  read again before each write and merged by key. */
 export class ProjectStore {
   records:ProjectRecord[]=[];
+  archived:ProjectRecord[]=[];
   private removed=new Set<string>();
   last='';
   readonly workspaces=new Map<string,ProjectWorkspace>();
@@ -160,14 +163,14 @@ export class ProjectStore {
     catch(e){if((e as {code?:string}).code!=='ENOENT')throw e;}
     const known=folders??listed.map(r=>r.key);
     const keys=[...new Set([...listed.map(r=>r.key).filter(k=>known.includes(k)),...known,...this.workspaces.keys()])];
-    const records:ProjectRecord[]=[];
+    const records:ProjectRecord[]=[],archived:ProjectRecord[]=[];
     for(const key of keys){
-      if(this.removed.has(key))continue;
       const ws=this.workspaces.get(key);
       const record=ws?.record??await this.folderRecord(fs,key)??listed.find(r=>r.key===key);
       if(ws){if(ws.editor.isPristine())this.pristine.add(key);else this.pristine.delete(key);}
-      if(record)records.push(record);
+      if(record)(this.removed.has(key)?archived:records).push(record);
     }
+    this.archived=archived;
     this.records=records;
     if(last&&this.find(last))this.last=last;
     else if(!this.find(this.last))this.last='';
@@ -242,6 +245,7 @@ export class ProjectStore {
     await fs.mkdir(REMOVED_DIR);
     await fs.atomicWriteFile(REMOVED_DIR+'/'+key,new TextEncoder().encode('1'));
     this.removed.add(key);
+    this.archived.push(this.find(key)!);
     this.records=this.records.filter(r=>r.key!==key);
     this.last=target.key;
     await this.writeList(fs);

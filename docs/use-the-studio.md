@@ -44,7 +44,7 @@ Each app you connect is a project with its own workspace: its screens, layout, c
 - Click the project name above Screens to open the project menu. Choose a project to switch to it. The project you leave keeps its camera and everything else. The canvas shows **Loading screens** while the project's previews load, then shows them together.
 - **Connect another app…** opens a new app in its own workspace, starting with onboarding. A setup link for another app does the same.
 - **Project settings…** renames the shown project or changes its address. Entering the address of an app that already has a project opens that project instead.
-- To hide the current project, choose **Project settings…** → **Remove…**. Save its workspace link before confirming. **Remove from list** keeps the workspace, drafts and Timeline on this profile. The link still opens that workspace without putting it back in the menu. Connecting the app again creates a separate workspace.
+- To hide the current project, choose **Project settings…** → **Remove…**. On Mac and web, **Remove from list** keeps the original workspace, drafts and Timeline on this profile. Choose it under **Removed projects** in the project menu to reopen it. It stays in that section. On web, its original workspace link also works. Connecting the app again creates a separate workspace.
 - **Review screens and devices…** checks the running app again. Saved screens and devices start selected. Check new routes or leave out screens you no longer need. Review lists missing routes and marks devices you add, remove or resize.
 - Choose **Keep layout** to preserve manual positions and the current arrangement mode, or **Fresh layout** to show all chosen screens in one column with their devices side by side. **Apply** removes missing routes and applies the changes in one undo step. Drawn screens and concrete paths that still match a dynamic route stay in the workspace. Drafts and Timeline stay saved. Close the dialog to leave everything as it was.
 - Each tab's address names its project (`/?project=…`). Open two tabs to work on two apps side by side; reloading a tab keeps its project. A tab opened without one shows the project you opened last.
@@ -54,6 +54,8 @@ Studio uses the verified project folder to distinguish apps that reuse the same 
 If another saved app moves to your project’s address, Studio shows the address and both project names. Choose **Open saved workspace** to switch to that app with its own screens and drafts, or close the dialog to leave both projects unchanged. For a setup link, choose **Open saved** or **Cancel**. When reopening an unverified project, choose **Confirm** only if you recognize the running app. If it already has a saved workspace, Studio asks before switching to it.
 
 While another app answers at a project's address, its route list is not offered: **Add all** and **Remove** wait until the project's own app is back.
+
+If the list of screens changes while you review it, refresh the list and check your choices again before applying. If Studio can’t read the app’s preview states, it keeps saved fixture screens until it can verify which ones are missing.
 
 When the app no longer lists a screen's route, the Screens panel marks that screen and the canvas shows why instead of the app's not-found page. Click **Remove** in the panel to delete those screens in one undo step, or add the route back to your app.
 
