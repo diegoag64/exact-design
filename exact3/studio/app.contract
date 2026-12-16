@@ -761,7 +761,8 @@ component Studio:
   // Read again when editing ends, since finishing saves the session's drafts without applying them.
   resource savedDrafts = savedDrafts(((nativeOpen || chatOpen || timelineOpen) && !editing ? doc.projectKey : "")) when dataReady as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
-  derive nativeBusy = native.state == "working" || native.state == "unavailable"
+  derive nativeUnsupported = native.state == "unsupported"
+  derive nativeBusy = nativeUnsupported || pending(native) || native.state == "working" || native.state == "unavailable"
   action toggleNative:
     nativeOpen = !nativeOpen
     chatOpen = false
@@ -891,7 +892,7 @@ component Studio:
   state expoRun = ""
   state expoAction = "test"
   state expoToken = ""
-  resource expo = expo((nativeOpen ? doc.projectUrl : ""), nativeDevice, doc.route, expoRun, expoAction) when dataReady as shape ExpoStatus else empty()
+  resource expo = expo((nativeOpen && !nativeUnsupported ? doc.projectUrl : ""), nativeDevice, doc.route, expoRun, expoAction) when dataReady as shape ExpoStatus else empty()
   mutation expoSaved as shape ExpoReply refreshes expo then afterExpoSetup
   state expoSetupError = ""
   derive expoWorking = expo.state == "working"
@@ -1490,8 +1491,8 @@ component Studio:
   // The dialog fits the window; the preview shows the whole device frame, scaled to fit its pane in both directions,
   // since an app's own overscroll setting can keep a wheel over the preview from scrolling the pane.
   derive onboardDialogHeight = min(640, max(360, viewport.height - 40))
-  derive onboardPaneHeight = max(120, onboardDialogHeight - 216)
-  derive onboardScale = min(300 / onboardFrame.width, onboardPaneHeight / onboardFrame.height)
+  derive onboardPaneHeight = onboardNarrow ? max(64, round((onboardDialogHeight - 216) * 0.45)) : max(120, onboardDialogHeight - 216)
+  derive onboardScale = min(min(300, viewport.width - 80) / onboardFrame.width, onboardPaneHeight / onboardFrame.height)
   // The preview shows the focused screen at the narrowest chosen device.
   derive onboardFrame = match first(onboardPicked) { case some(d) => d, case none => ChosenDevice(name="iPhone Pro Max", slug="iphone-pro-max", kind="phone", width=440, height=956, chosen=false) }
   action openOnboarding(url: string, name: string, viewports: string):
@@ -1673,7 +1674,7 @@ component Studio:
   action fitSize:
     sizeFitted = sizeBounds
     let z = fitScale(scene.maxX - scene.minX, scene.maxY - scene.minY, fitRoomX, fitRoomY)
-    glideTo(48 - scene.minX * z, 64 - scene.minY * z, z)
+    glideTo(48 - scene.minX * z, fitTop - scene.minY * z, z)
   task followSize when sizeFit && sizeFitted != sizeBounds && cameraProject == doc.projectKey && !pending(changed) && !pending(doc) && !pending(renderedScene):
     after(1, fitSize)
   // After a bulk add, enable row layout and keep the camera fitted during initial loading.
@@ -2029,14 +2030,16 @@ component Studio:
     zoom = max(0.01, wasCameraZoom - 0.1)
   // The open chat covers the canvas's right edge, so fitted screens stay beside it.
   derive fitRoomX = canvasWidth - 96 - (chatOpen && doc.projectUrl != "" && canvasWidth >= 840 ? 360 : 0)
-  derive fitRoomY = viewport.height - 220 - (timelineOpen ? (historySelected == "" ? 96 : 240) : 0)
+  // Leave room for the title below the floating project and action bars.
+  derive fitTop = leftOpen && rightOpen ? 64 : 80
+  derive fitRoomY = viewport.height - fitTop - 156 - (timelineOpen ? (historySelected == "" ? 96 : 240) : 0)
   action fitBounds(x: number, y: number, right: number, bottom: number):
     panning = false
     sizeFit = false
     let z = fitScale(right - x, bottom - y, fitRoomX, fitRoomY)
     zoom = z
     px = 48 - x * z
-    py = 64 - y * z
+    py = fitTop - y * z
   action fitSelection:
     if !editing && !doc.frameSelected:
       match first(doc.layers.filter(n => n.id == doc.selected)):
@@ -2070,7 +2073,7 @@ component Studio:
     sizeFit = false
     addingViewport = false
     send changed = edit(doc.projectKey, "select", id, "", 0, 0, time.epochAtZero + performanceNow())
-    glideTo(canvasCenterX - (x + w / 2) * zoom, 64 - y * zoom, zoom)
+    glideTo(canvasCenterX - (x + w / 2) * zoom, fitTop - y * zoom, zoom)
   action focusScreen(id: string):
     match first(scene.groups.filter(g => g.id == id)):
       some(group):
@@ -2507,6 +2510,7 @@ component Studio:
                     name=(doc.projectName == "" ? doc.name : doc.projectName),
                     subtitle=(doc.projectUrl == "" ? "No project connected" : doc.projectUrl),
                     compact=false,
+                    minimal=false,
                     open=true,
                     disabled=false,
                     toggle=toggleLeft
@@ -3031,6 +3035,7 @@ component Studio:
                         name=(doc.projectName == "" ? doc.name : doc.projectName),
                         subtitle="",
                         compact=true,
+                        minimal=(rightOpen && viewport.width < inspectorWidth() + 180),
                         open=false,
                         disabled=false,
                         toggle=toggleLeft
@@ -3111,7 +3116,7 @@ component Studio:
                         testId="native-close",
                         press=toggleNative
                       )
-                    column flex-shrink=0 gap=8 padding="12px 12px 12px 12px" border-bottom="1px solid line.subtle":
+                    column display=(nativeUnsupported ? "none" : "flex") flex-shrink=0 gap=8 padding=12 border-bottom="1px solid line.subtle":
                       row gap=8 align-items="baseline" min-width=0:
                         text doc.screenName class=BodyText
                           font-weight=500
@@ -3144,7 +3149,12 @@ component Studio:
                           button press=chooseNativeAppearance("dark") class=(nativeAppearance == "dark" ? SegmentOn : Segment) data-look="segment" aria-pressed=(nativeAppearance == "dark") aria-label="Dark appearance" testId="native-dark":
                             text "Dark"
                     column position="relative" flex=1 min-height=0 align-items="center" justify-content="center" padding=16 overflow="hidden" background-color="surface.canvas":
-                      if doc.route == "":
+                      if nativeUnsupported:
+                        column align-items="center" gap=8 max-width=232 color="ink.secondary" role="status" testId="native-unsupported":
+                          Icon(name="smartphone", size=24)
+                          text "Web preview only" class=BodyText font-weight=600 color="ink.primary"
+                          text native.error class=CaptionText text-align="center"
+                      elif doc.route == "":
                         column align-items="center" gap=8 max-width=220 color="ink.secondary" testId="native-no-route":
                           Icon(name="route", size=24)
                           text "This screen has no route" class=BodyText
@@ -3163,7 +3173,7 @@ component Studio:
                         )
                       if native.state == "working" && native.steps.length > 0:
                         NativeProgress(status=native, still=still)
-                    column flex-shrink=0 gap=8 padding=12 border-top="1px solid line.subtle":
+                    column display=(nativeUnsupported ? "none" : "flex") flex-shrink=0 gap=8 padding=12 border-top="1px solid line.subtle":
                       if nativeDrafts > 0:
                         row gap=8 align-items="flex-start" padding="6px 8px" border-radius="radius.control" background-color="surface.notice" color="ink.secondary" testId="native-drafts":
                           column flex-shrink=0 padding-top=1:
@@ -3178,7 +3188,7 @@ component Studio:
                           text (nativeShot.shot == "" ? "Capture" : "Refresh")
                         button press=refreshNative disabled=nativeBusy class=SecondaryButton data-look="secondary" flex=1 aria-label="Refresh all native screens" hatch="control" data-tip="Refresh all screens · Capture every connected screen whose preview is missing or stale" testId="native-refresh-all":
                           text "Refresh all"
-                      if nativeFrameError != "":
+                      if !nativeUnsupported && nativeFrameError != "":
                         row gap=6 align-items="flex-start" color="ink.danger":
                           Icon(name="circle-alert", size=14)
                           text nativeFrameError role="alert"
@@ -3198,7 +3208,7 @@ component Studio:
                             class=CaptionText
                             color="ink.primary"
                             testId="native-progress"
-                    column flex-shrink=0 gap=8 padding=12 border-top="1px solid line.subtle" testId="expo-section":
+                    column display=(nativeUnsupported ? "none" : "flex") flex-shrink=0 gap=8 padding=12 border-top="1px solid line.subtle" testId="expo-section":
                       row gap=8 align-items="center" min-height=24:
                         row width=20 height=20 flex-shrink=0 border-radius=5 align-items="center" justify-content="center" background-color="ink.primary" color="surface.panel" aria-hidden=true:
                           ExpoMark(size=12)
@@ -4805,8 +4815,8 @@ component Studio:
                       testId="onboarding-error"
                 else:
                   if onboardTab == "screens":
-                    row flex=1 min-height=0 gap=16 padding=16:
-                      column flex=1 min-width=0 gap=8:
+                    row flex=1 min-height=0 gap=16 padding=16 flex-direction=(onboardNarrow ? "column" : "row"):
+                      column flex=1 min-width=0 min-height=0 gap=8:
                         if onboarding.notice != "":
                           row gap=8 align-items="flex-start" color="ink.secondary":
                             Icon(name="circle-alert", size=14)
@@ -4861,7 +4871,7 @@ component Studio:
                         if onboardPatterns > 0:
                           text `${onboardPatterns} more routes need a concrete path, such as /notes/7. Add them later with Add screen.` class=CaptionText
                             color="ink.muted"
-                      column width=300 flex-shrink=0 gap=8 min-height=0:
+                      column width=(onboardNarrow ? "100%" : "300px") flex-shrink=0 gap=8 min-height=0:
                         for shown in onboardShown key=shown.route:
                           row gap=6 align-items="center" color="ink.secondary":
                             Icon(name=kindIcon(onboardFrame.kind), size=14)
@@ -4872,7 +4882,7 @@ component Studio:
                               white-space="nowrap"
                               text-overflow="ellipsis"
                               testId="onboarding-preview-label"
-                        column width=300 height=onboardPaneHeight align-items="center" flex-shrink=0:
+                        column width="100%" height=onboardPaneHeight align-items="center" flex-shrink=0:
                           if onboarding.previewHelp != "":
                             ModuleNotice(reason=onboarding.previewHelp)
                           else:
@@ -5276,15 +5286,16 @@ component FileHeader:
     name: string
     subtitle: string
     compact: bool
+    minimal: bool
     open: bool
     disabled: bool
     toggle: action
   view:
     row height=(compact ? 40 : 48) flex-shrink=0 box-sizing="border-box" align-items="center" gap=2 padding=(compact ? "0 4px" : "0 8px") border-bottom=(compact ? "none" : "1px solid line.subtle"):
-      button popovertarget="project-menu" disabled=disabled class=TreeRow data-look="wash" display="flex" align-items="center" gap=8 flex=1 min-width=0 height=(compact ? 32 : 36) padding="0 6px" border-width=0 background-color="transparent" color="ink.primary" text-align="left" aria-label="Projects" aria-haspopup="menu" hatch="control" data-tip=(subtitle == "" ? "Projects · Switch projects or change this one" : `Projects · ${subtitle}`) testId="project-connection":
+      button popovertarget="project-menu" disabled=disabled class=TreeRow data-look="wash" display="flex" align-items="center" gap=8 flex=1 min-width=0 height=(compact ? 32 : 36) padding="0 6px" border-width=0 background-color="transparent" color="ink.primary" text-align="left" aria-label=(minimal ? `Projects · ${name}` : "Projects") aria-haspopup="menu" hatch="control" data-tip=(subtitle == "" ? "Projects · Switch projects or change this one" : `Projects · ${subtitle}`) testId="project-connection":
         row width=22 height=22 flex-shrink=0 border-radius=6 align-items="center" justify-content="center" background-color="surface.action" color="ink.on-action" aria-hidden=true:
           Icon(name="layers", size=13)
-        column flex=1 min-width=0 gap=0:
+        column flex=1 min-width=0 gap=0 display=(minimal ? "none" : "flex"):
           row align-items="center" gap=4 min-width=0:
             text name testId="document-name"
               class=BodyText

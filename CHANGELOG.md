@@ -122,6 +122,10 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- On narrow screens, Studio keeps the screen list above the setup preview and uses an icon for the project menu when the inspector leaves too little room for the name.
+- Web Studio hides canvas titles and dimensions that would cover nearby frames. Fit leaves room for floating controls.
+- Native preview explains when a web build cannot run on iOS and hides unavailable capture and Expo actions.
+
 - Exact3 Studio spaces the bottom toolbar icons evenly and moves zoom controls above the toolbar when the canvas is narrow.
 
 - The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when space is tight. Chat and Native preview leave room for both bars.

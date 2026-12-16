@@ -255,6 +255,14 @@ export async function studioInteractions(browser, studio) {
       const box = document.getElementById('studio-menu').getBoundingClientRect();
       return box.right === 990 && box.bottom === 600;
     });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('toggle-inspector').click();
+    await page.getByTestId('inspector-panel').waitFor();
+    await checkTarget(page.getByTestId('project-connection'));
+    assert.equal(await page.getByTestId('document-name').isVisible(), false);
+    await page.getByTestId('project-connection').click();
+    await page.getByTestId('project-menu').waitFor();
   } finally {
     await page.close();
   }

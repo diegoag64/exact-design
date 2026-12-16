@@ -146,6 +146,10 @@ Icons use a 24-unit viewBox, a 1.75-unit stroke, and a 16px box; tree glyphs use
 
 ## Canvas interaction
 
+In web Studio, titles and dimension badges keep their screen size as frames zoom. Leave 20 CSS pixels above a frame for its title. Hide a title if the frame above crowds it, and hide the selected frame’s badge when it would cover another frame or its title. Fit leaves extra space under floating headers.
+
+Below 700 pixels, stack the setup preview under the scrollable list of screens. When the open inspector leaves less than 180 pixels for the floating header, keep the project icon and include the project name in its accessible label.
+
 The [Mac toolbar adapter](../exact3/mac-toolbar.ts) centers the tool group in a full-width row because the web module supplies the centering transform only in browsers. Empty space passes pointer input to the canvas. Zoom stays at the right edge and moves up when the visible canvas is narrower than 800 points. Chat and Native preview use the same breakpoint for their bottom inset and preview sizing. At 1100 points with both panels open, check that Send and Stop clear the zoom bar.
 
 Live previews come from another origin, so the browser composites each one apart from the canvas and snaps it to device pixels on its own. Each frame's position is rounded to whole pixels, and nothing is painted behind a live preview: a colour there would show as a hairline at the frame's edges at some zoom levels. The preview proxy gives a page without a background of its own the browser's default `Canvas` colour, as a tab would. Blank screens keep their paper.

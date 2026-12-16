@@ -215,6 +215,12 @@ async function connection() {
       await guest.evaluate(() => window.testPreviewPort.postMessage('exact-design:preview-shown'));
       await page.waitForFunction(() => window.testPreviewReply === 'exact-design:preview-shown');
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkTarget(get('onboarding-pick-0'));
+    const row = await get('onboarding-screen-0').boundingBox();
+    const previewLabel = await get('onboarding-preview-label').boundingBox();
+    assert.ok(row.width > 200 && row.y + row.height < previewLabel.y, 'Screen list must stay usable above the preview');
+    await page.setViewportSize({ width: 1440, height: 900 });
     await get('onboarding-finish').click();
     await get('edit-app').waitFor();
     const views = page.locator('iframe[src*="/?__ed_frame="]');

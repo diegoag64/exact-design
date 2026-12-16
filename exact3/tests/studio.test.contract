@@ -1037,7 +1037,8 @@ test "sidebar screen clicks pan smoothly to the screen top without changing zoom
   tap "group-screen-1"
   clock +300
   expect state cameraX == 294
-  expect state cameraY == 64
+  // The collapsed inspector leaves a floating action bar above the frame title.
+  expect state cameraY == 80
   expect state zoom == 0.85
 
 test "screen centering respects reduced motion and overlay sidebars"

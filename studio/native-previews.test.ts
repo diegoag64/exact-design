@@ -1,3 +1,4 @@
+import {builds as webBuilds, type Build} from '../tools/exact3-inspection';
 import {test,expect,afterEach} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {mkdtemp,writeFile,mkdir,rm,readFile} from 'node:fs/promises';
@@ -526,4 +527,20 @@ test('earlier iOS build output in the checkout makes a build warm: 10 GB is enou
   const warm=await fixture({service:{free:async()=>15*1024**3}});await mkdir(join(warm.appDir,'target','aarch64-apple-ios-sim'),{recursive:true});
   const seen:string[]=[];warm.app.subscribe(()=>seen.push(warm.app.message));await warm.app.start('a',frames);
   expect(seen).toContain('Building Ember for iOS…');expect(seen.some(m=>m.includes('first build'))).toBe(false);expect(warm.app.snapshot(frames).state).toBe('idle');
+});
+
+test('web-only projects report unsupported before a capture is requested', async () => {
+  const project = 'http://127.0.0.1:5974';
+  const abort = new AbortController();
+  webBuilds.set(project, {} as Build);
+  try {
+    const response = nativeScreens({project, frames, run: ''}, new Request('http://127.0.0.1:5975/native', {signal: abort.signal}));
+    const {value} = await response.body!.getReader().read();
+    const snapshot = JSON.parse(new TextDecoder().decode(value).slice(6));
+    expect(snapshot.state).toBe('unsupported');
+    expect(snapshot.error).toContain('simulator build');
+  } finally {
+    abort.abort();
+    webBuilds.delete(project);
+  }
 });

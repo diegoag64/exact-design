@@ -133,7 +133,7 @@ export class NativePreviews {
   }
   versions(){return this.version??=Promise.all([this.run(['git','-C',sdk,'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
   async project(project:string){
-    if(exact3Builds.has(project))throw new Error('This Exact3 web build has no iOS data host. Native previews require a simulator build of this app.');
+    if(exact3Builds.has(project))throw new WebOnlyProject('Connect a simulator build of this app to use iOS capture or Expo Simulators.');
     if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');
     // A restarted server can reuse an address and the same manifest. Never
     // use the address cache for captures or Expo in the separate Mac helper.
@@ -353,14 +353,16 @@ export function nativeRequest(body:unknown):{project:string;run:string;capture:s
   const frames=b.frames.map((f:any)=>{if(!f||typeof f.id!=='string'||f.id.length>100||typeof f.device!=='string'||!nativeDevice(f.device)||typeof f.route!=='string'||screenRoute(f.route)!==f.route||(f.appearance!==undefined&&f.appearance!=='light'&&f.appearance!=='dark'))throw new Error('Invalid native preview frame.');return {id:f.id,device:f.device,route:f.route,appearance:f.appearance??'light'};});
   return {project:b.project,run:b.run,capture:b.capture??[],frames};
 }
+class WebOnlyProject extends Error {}
+
 export function nativeScreens(body:unknown,request:Request):Response{
-  let app:AppPreviews|undefined,frames:NativeFrame[]=[],error='',closed=false,last='',unsubscribe=()=>{},poll:ReturnType<typeof setInterval>,keep:ReturnType<typeof setInterval>,controller:ReadableStreamDefaultController<Uint8Array>;
+  let app:AppPreviews|undefined,frames:NativeFrame[]=[],error='',unsupported=false,closed=false,last='',unsubscribe=()=>{},poll:ReturnType<typeof setInterval>,keep:ReturnType<typeof setInterval>,controller:ReadableStreamDefaultController<Uint8Array>;
   const origin=`http://127.0.0.1:${new URL(request.url).port||80}`;
-  const publish=()=>{if(closed)return;const snapshot=error?{state:'error',phase:'',message:error,error,done:0,total:frames.length,steps:[],progress:-1,elapsed:0,estimate:0,frames:frames.map(f=>({id:f.id,state:'error',shot:'',width:0,height:0,capturedAt:0,error}))}:app?.snapshot(frames,origin);if(!snapshot)return;const text=JSON.stringify(snapshot);if(text!==last){last=text;controller.enqueue(new TextEncoder().encode(`data: ${text}\n\n`));}};
+  const publish=()=>{if(closed)return;const snapshot=error?{state:unsupported?'unsupported':'error',phase:'',message:error,error,done:0,total:frames.length,steps:[],progress:-1,elapsed:0,estimate:0,frames:frames.map(f=>({id:f.id,state:'error',shot:'',width:0,height:0,capturedAt:0,error}))}:app?.snapshot(frames,origin);if(!snapshot)return;const text=JSON.stringify(snapshot);if(text!==last){last=text;controller.enqueue(new TextEncoder().encode(`data: ${text}\n\n`));}};
   const close=()=>{if(closed)return;closed=true;clearInterval(poll);clearInterval(keep);unsubscribe();request.signal.removeEventListener('abort',close);try{controller.close();}catch{}};
   const stream=new ReadableStream<Uint8Array>({start(c){controller=c;request.signal.addEventListener('abort',close,{once:true});if(request.signal.aborted){close();return;}
     keep=setInterval(()=>{if(!closed)controller.enqueue(new TextEncoder().encode(': keepalive\n\n'));},15000);keep.unref();
-    void(async()=>{try{const b=nativeRequest(body);frames=b.frames;app=await service.project(b.project);if(closed)return;unsubscribe=app.subscribe(publish);if(b.run)void app.start(b.run,frames,b.capture);else {try{await service.target.available();await app.refresh();}catch(e){app.state='unavailable';app.error=message(e);}}if(closed)return;publish();let checking=false;poll=setInterval(async()=>{if(checking)return;checking=true;try{await app!.refresh();}catch{}finally{checking=false;}},2000);poll.unref();}catch(e){error=message(e);publish();}})();
+    void(async()=>{try{const b=nativeRequest(body);frames=b.frames;app=await service.project(b.project);if(closed)return;unsubscribe=app.subscribe(publish);if(b.run)void app.start(b.run,frames,b.capture);else {try{await service.target.available();await app.refresh();}catch(e){app.state='unavailable';app.error=message(e);}}if(closed)return;publish();let checking=false;poll=setInterval(async()=>{if(checking)return;checking=true;try{await app!.refresh();}catch{}finally{checking=false;}},2000);poll.unref();}catch(e){unsupported=e instanceof WebOnlyProject;error=message(e);publish();}})();
   },cancel:close});return new Response(stream,{headers:{'content-type':'text/event-stream','cache-control':'no-store'}});
 }
 export async function stopNativePreviews(){await service.stop();}
