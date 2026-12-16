@@ -231,6 +231,10 @@ Requests that need the person's decision before an app is tied to saved work, an
 
 Frames whose screen cannot load (a route the app no longer lists, or a project whose address another app answers) draw a dashed `surface.panel` placeholder with the reason instead of the app's not-found page. While the app's server isn't running, frames draw the same placeholder empty, and the connection notice gives the reason once. The Screens panel marks such screens with `circle-alert` in `ink.danger`, and a `surface.notice` row above the list counts them with **Remove**.
 
+## Dropdown placement
+
+In web Studio, keep button popovers 4px from the button, centered on it with at least 8px of horizontal clearance from the window edges. Open on the side with more vertical space and scroll long menus internally. The browser uses the opening button as the anchor, including when the user opens it with the keyboard.
+
 ## Context menus
 
 Canvas and tree rows share the `studio-menu` popover. Right-clicking a tree row first selects that row. Canvas hit testing uses the camera coordinates. App inspection offers parent selection, draft undo, finish editing, viewport navigation, and panel actions. Local screens additionally offer duplication, viewport variants, and deletion. Unsupported source restructuring commands are omitted.

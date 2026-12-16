@@ -122,6 +122,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Web Studio opens the Single column and Collage menu beside the Tidy up arrow. Other dropdowns stay next to their buttons and flip above them when there is more room.
+
 - Exact3 Studio spaces the bottom toolbar icons evenly and moves zoom controls above the toolbar when the canvas is narrow.
 
 - The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when space is tight. Chat and Native preview leave room for both bars.
