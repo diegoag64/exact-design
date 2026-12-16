@@ -35,22 +35,23 @@ export async function runMacWorkspace(testing: boolean, projects: string[]) {
   await mkdir(out, { recursive: true, mode: 0o700 });
   // This process cannot see the web launcher's registry of web-only builds.
   nativePreviews.options.requireVerifiedFolder = true;
-  const helper = startDiscoveryServer(0, null);
+  const fixture = testing ? (await import('./tests/mac-workspace')).workspaceFixture() : undefined;
+  const helper = startDiscoveryServer(0, null, fixture?.service);
   let data: Awaited<ReturnType<typeof startMacData>> | undefined;
   try {
     console.log('Native Studio workspace:', dataRoot);
     await stageMacStudio(resolve(import.meta.dir, 'studio'), cwd, macPreviewProjects(projects));
-    data = await startMacData(dataRoot, helper.url.origin);
+    data = await startMacData(dataRoot, helper.url.origin, fixture && (async () => fixture.service));
     await stageMacData(cwd, data);
+    await fixture?.stageTranscriptProbe(cwd);
     const build = Bun.spawn([cli, 'build', 'macos', '--out', out], {
       cwd, env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_DEV_DEBUG: '0' },
       stdout: 'inherit', stderr: 'inherit',
     });
     if (await build.exited) throw Error('Native Studio build failed');
     const executable = resolve(out, 'ExactDesign.app/Contents/MacOS/ExactDesign');
-    if (testing) {
-      const { testWorkspace } = await import('./tests/mac-workspace');
-      await testWorkspace(executable, dir);
+    if (fixture) {
+      await fixture.run(executable, dir, helper.url.origin);
     } else {
       const app = Bun.spawn([executable], { stdout: 'inherit', stderr: 'inherit' });
       const quit = () => { if (app.exitCode === null) app.kill(); };
@@ -68,7 +69,7 @@ export async function runMacWorkspace(testing: boolean, projects: string[]) {
     const drained = data?.stop();
     helper.stop(true);
     try {
-      const results = await Promise.allSettled([stopAgents(), stopSimulators(), drained]);
+      const results = await Promise.allSettled([stopAgents(), fixture?.service.stop(), stopSimulators(), drained]);
       for (const result of results) if (result.status === 'rejected') throw result.reason;
     } finally {
       stopElementBridges();
