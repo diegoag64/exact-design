@@ -20,3 +20,36 @@ export function macControlStyles(source: string) {
   }
   return lines.join('\n');
 }
+
+// Web uses :popover-open and showModal(). AppKit owns popover visibility,
+// but still needs layout for their contents. Preview is an in-window layer.
+export function macMenu(source: string) {
+  // AppKit shadows the popover itself. A second, detached shadow would
+  // remain at the origin behind navigation sheets after dismissal.
+  const menu = /^style Menu:\n  display="none"(\n(?:  .+\n)+?)  box-shadow="shadow.menu"$/m;
+  if (!menu.test(source)) throw Error('Unexpected Studio menu style');
+  return source.replace(menu, 'style Menu:\n  display="flex"$1');
+}
+
+export function macDrawer(source: string) {
+  // AppKit supports labelled groups but refuses complementary landmarks.
+  return source.replaceAll('role="complementary"', 'role="group"');
+}
+
+export function macEditorControls(source: string) {
+  const editor = /(testId="editor-workspace" .*\n +row) flex=1/;
+  const dialog = /dialog testId="studio-preview" (aria-label=`[^`]+`) close=closePreview width=/;
+  const close = '  action closePreview:';
+  if (!editor.test(source) || !dialog.test(source) || !source.includes(close))
+    throw Error('Unexpected Studio preview layout');
+  return source
+    // Leave space for the icon and the full System label at AppKit font metrics.
+    .replace(/(id="appearance-menu" .+?class=Menu) width=248/, '$1 width=280')
+    .replace(editor, '$1 inert=preview flex=1')
+    .replace(dialog, 'column position="absolute" inset=0 z-index=10 testId="studio-preview" $1 keydown=previewKey width=')
+    .replace(close, `  action previewKey(key: string):
+    if key == "Escape":
+      preventDefault()
+      closePreview()
+${close}`);
+}
