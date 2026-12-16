@@ -50,6 +50,31 @@ preview.display(source, title: "Zoomed", viewport: phone)
 checkViewport(phone)
 first.evaluateJavaScript("document.querySelector('button').click()")
 waitFor("scripted button") { first.title == "Clicked" }
+// A temporary 1688px viewport would clamp both scroll positions to 512.
+@MainActor func checkScroll() {
+  var offsets: [Int]?
+  first.evaluateJavaScript("[window.scrollY, document.querySelector('main').scrollTop]") { value, _ in
+    offsets = value as? [Int]
+  }
+  waitFor("document and nested scroll offsets") { offsets != nil }
+  precondition(offsets == [1100, 1100], "Zoom changed scroll offsets: \(String(describing: offsets))")
+}
+preview.setFrameSize(phone)
+checkViewport(phone)
+first.evaluateJavaScript("""
+  document.body.style.cssText = 'margin:0;height:2200px';
+  document.body.insertAdjacentHTML('beforeend',
+    '<main style="height:100vh;overflow:auto"><div style="height:2200px"></div></main>');
+  window.scrollTo(0, 1100);
+  document.querySelector('main').scrollTop = 1100;
+  """)
+checkScroll()
+preview.setFrameSize(NSSize(width: 429, height: 928))
+checkViewport(phone, scale: 2)
+checkScroll()
+preview.setFrameSize(phone)
+checkViewport(phone)
+checkScroll()
 // Check fractional zoom, maximum zoom, and the return to a small frame.
 preview.setFrameSize(NSSize(width: 472, height: 1021))
 checkViewport(phone, scale: 2)
@@ -59,6 +84,7 @@ preview.setFrameSize(NSSize(width: 1170, height: 2532))
 checkViewport(phone, scale: 3)
 preview.setFrameSize(NSSize(width: 82, height: 178))
 checkViewport(phone)
+checkScroll()
 preview.display(source, title: "Full size")
 checkViewport(preview.bounds.size)
 for destination in [other + "/escape", "/redirect", "/file.bin"] {

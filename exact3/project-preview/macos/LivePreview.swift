@@ -30,11 +30,14 @@ import WebKit
     // Fractional page zoom can lose a CSS pixel at a breakpoint. Render
     // at the next whole scale and let AppKit handle the remaining reduction.
     let scale = max(1, ceil(max(bounds.width / size.width, bounds.height / size.height)))
-    if web.pageZoom != scale { web.pageZoom = scale }
+    // Increase zoom before growing the backing view, decrease it after
+    // shrinking. A temporarily larger CSS viewport clamps scroll offsets.
+    if web.pageZoom < scale { web.pageZoom = scale }
     surface.frame = bounds
     let page = NSRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
     surface.bounds = page
     web.frame = page
+    if web.pageZoom > scale { web.pageZoom = scale }
   }
 
   func display(_ address: String, title: String, viewport: NSSize? = nil) {
