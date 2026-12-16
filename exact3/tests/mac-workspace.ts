@@ -19,6 +19,14 @@ function command(path: string, op: string, testId?: string, text?: string) {
 }
 
 export async function testWorkspace(executable: string, dir: string) {
+  const script = resolve(dir, 'transcript-end.swift');
+  await Bun.write(script, [
+    await readFile(resolve(import.meta.dir, '../reply-text/macos/TranscriptEnd.swift'), 'utf8'),
+    await readFile(resolve(import.meta.dir, 'transcript-end.swift'), 'utf8'),
+  ].join('\n'));
+  const probe = Bun.spawn(['xcrun', 'swift', '-swift-version', '6', script], { stdout: 'inherit', stderr: 'inherit' });
+  if (await probe.exited) throw Error('Native transcript scrolling failed');
+
   const name = 'Saved Mac screen';
   let zoom = '';
   for (const pass of ['edit', 'reopen', 'recover']) {

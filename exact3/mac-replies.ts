@@ -59,7 +59,7 @@ export async function replyFormatter(path = resolve(target, 'reader.wasm')) {
 export async function stageMacReplies(app: string, name = 'chat.contract') {
   const file = resolve(app, name);
   const source = await readFile(file, 'utf8');
-  const native = source.replace('type ChatEntry = {', 'type ChatEntry = {\n  replyRuns: string,')
+  let native = source.replace('type ChatEntry = {', 'type ChatEntry = {\n  replyRuns: string,')
     .replace(/^( +)studio-reply reply=e\.text$/m, `$1if e.replyRuns != "":
 $1  reply-text(runs=e.replyRuns, source=e.text, width="100%", min-height=20, flex-shrink=0)
 $1else:
@@ -67,8 +67,17 @@ $1  text e.text`);
   if (!native.includes('type ChatEntry = {\n  replyRuns: string,') ||
       !native.includes('if e.replyRuns != "":') || native.includes('studio-reply'))
     throw Error('Cannot adapt Studio replies');
+  // Web sets overflow in the editor stylesheet. AppKit needs it in the
+  // layout, with a marker inside the same scroll target used by Send.
+  if (name === 'chat.contract') {
+    native = native.replace('column id="chat-scroll"', 'scroll id="chat-scroll"')
+      .replace(/^( +)column id="chat-end" height=7$/m, `$&:
+$1  transcript-end(active=(open && !covered), width=1, height=1)`);
+    if (!native.includes('scroll id="chat-scroll"') || !native.includes('transcript-end('))
+      throw Error('Cannot adapt Studio transcript');
+  }
   await cp(resolve(import.meta.dir, 'reply-text'), resolve(app, 'modules/reply-text'), { recursive: true });
-  await writeFile(file, 'use reply-text from "local/reply-text"\n' + native);
+  await writeFile(file, 'use reply-text, transcript-end from "local/reply-text"\n' + native);
   const manifest = resolve(app, 'app.json');
   const config = JSON.parse(await readFile(manifest, 'utf8'));
   config.packages ??= [];

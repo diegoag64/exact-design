@@ -2,3 +2,5 @@ module:
   view reply-text:
     prop runs: string
     prop source: string
+  view transcript-end:
+    prop active: bool
