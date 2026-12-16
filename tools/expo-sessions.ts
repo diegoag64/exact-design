@@ -107,6 +107,10 @@ export class AppSession {
   }
   private watchSession(){this.unwatch();this.watch=setInterval(()=>{void this.check();},this.watchMs);this.watch.unref?.();}
   private unwatch(){clearInterval(this.watch);this.watch=undefined;}
+  // A simulator:start already sent to Expo can return its ID after Studio quits.
+  async shutdown(){
+    try{await this.tail;}finally{await this.stopSession();}
+  }
   async stopSession(){
     this.unwatch();
     const s=this.session;if(!s)return;this.session=undefined;this.publish();
@@ -131,12 +135,14 @@ export class AppSession {
       // One session per app: reuse it on the same device while Expo still runs it.
       if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){const old=this.session;this.session=undefined;this.unwatch();if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});}
       if(!this.session){
+        this.service.checkRunning();
         this.step('session','active','Usually about 30 s');this.message=`Starting a cloud ${name}…`;
         const started=easJson(await this.run(['simulator:start','--platform','ios','--type','agent-device','--device',remote,'--name',`${app.name} from Exact Design`,'--max-duration-minutes',String(MAX_MINUTES),'--max-idle-time-minutes',String(IDLE_MINUTES),'--json','--non-interactive'],{cwd:this.link,token}));
         const url=started.remoteConfig?.webPreviewUrl||(started.deviceRunSessionUrl?`${started.deviceRunSessionUrl}/preview`:'');
         if(typeof started.id!=='string'||!url.startsWith('https://'))throw new Error('Expo did not return the session’s page.');
         this.session={id:started.id,device,url,signature:''};this.watchSession();this.step('session','done','Started');
       }else this.step('session','skipped','Already running');
+      this.service.checkRunning();
       const s=this.session;
       if(s.signature!==signature){
         this.step('upload','active','Packing the app…');this.message='Uploading your app…';
@@ -164,7 +170,10 @@ export class ExpoSessions {
   constructor(readonly service:NativePreviews=nativePreviews,readonly run:Eas=eas){}
   async project(project:string){const app=await this.service.project(project);let s=this.apps.get(app.dir);if(!s){s=AppSession.open(app,this.service,this.run);this.apps.set(app.dir,s);}return s;}
   /** Stops every running session, so none keeps costing after the studio closes. */
-  async stop(){await Promise.all([...this.apps.values()].map(p=>p.then(s=>s.stopSession()).catch(()=>{})));}
+  async stop(){
+    const results=await Promise.allSettled([...this.apps.values()].map(p=>p.then(s=>s.shutdown())));
+    if(results.some(r=>r.status==='rejected'))throw new Error('Could not confirm Expo shutdown. Check running simulators on expo.dev.');
+  }
 }
 const sessions=new ExpoSessions();
 

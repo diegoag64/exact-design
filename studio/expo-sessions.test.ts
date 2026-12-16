@@ -6,13 +6,14 @@ import {join} from 'node:path';
 import {AppSession,easError,expoOpen,expoRequest,expoStatus,sessionStatus,type Eas} from '../tools/expo-sessions';
 
 /** A session over a fake build and a fake EAS CLI that records each command and the token it ran with. */
-async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number}={}){
+async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;onStart?:()=>Promise<void>}={}){
   const root=await mkdtemp(join(tmpdir(),'expo-sessions-')),appDir=join(root,'app'),cache=join(root,'cache'),bundle=join(root,'build','Ember.app');
   await mkdir(appDir,{recursive:true});await mkdir(bundle,{recursive:true});await mkdir(cache,{recursive:true});
   await writeFile(join(appDir,'app.json'),JSON.stringify({name:'Ember',app:{id:'dev.exactdesign.ember'},protocol_handlers:[{protocol:'web+ember',url:'/open?u=%s'}]}));
   await writeFile(join(bundle,'Info.plist'),'plist');
   const calls:string[][]=[],tokens:string[]=[];let signature='s1',builds=0,alive=options.alive??true,getFails=false;
   const run:Eas=async(args,{token})=>{calls.push(args);tokens.push(token);
+    if(args[0]==='simulator:start')await options.onStart?.();
     if(args[0]==='whoami'){if(options.whoami===undefined)return 'fixture-team (authenticated using EXPO_TOKEN)\nme@example.com\n';throw new Error(options.whoami);}
     if(args[0]==='init')return 'Creating…\n{"status":"created","projectId":"0657a9ef-78f2-4956-86be-071dc82383dc","owner":"fixture-team","slug":"exact-design-ember"}';
     if(args[0]==='simulator:start')return JSON.stringify({id:`session-${calls.filter(c=>c[0]==='simulator:start').length}`,deviceRunSessionUrl:'https://expo.dev/accounts/fixture-team/projects/exact-design-ember/simulator-sessions/x',remoteConfig:{webPreviewUrl:'https://expo.dev/accounts/fixture-team/projects/exact-design-ember/simulator-sessions/x/preview',agentDeviceRemoteSessionToken:'secret'}});
@@ -25,6 +26,22 @@ async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number}={
   return {session,calls,tokens,cache,setSignature:(s:string)=>{signature=s;},builds:()=>builds,setAlive:(a:boolean)=>{alive=a;},setGetFails:(f:boolean)=>{getFails=f;}};
 }
 const commands=(calls:string[][])=>calls.map(c=>c.slice(0,2).join(' '));
+
+test('quitting stops a running simulator and one whose start is still in flight',async()=>{
+  for(const pending of [false,true]){
+    const sent=Promise.withResolvers<void>(),reply=Promise.withResolvers<void>();
+    const h=await harness({onStart:()=>{sent.resolve();return reply.promise;}});
+    await h.session.setup('expo_token');
+    const started=h.session.start('run','test','native-iphone-17','/');
+    await sent.promise;
+    if(!pending){reply.resolve();await started;}
+    const stopped=h.session.shutdown();
+    reply.resolve();
+    await stopped;
+    expect(h.calls.filter(c=>c[0]==='simulator:stop')).toEqual([['simulator:stop','--id','session-1']]);
+    expect(h.session.snapshot().running).toBe(false);
+  }
+});
 
 test('setup checks the token with Expo, links a project for the app, and keeps the token private',async()=>{
   const h=await harness();

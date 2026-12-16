@@ -4,6 +4,42 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { startDiscoveryServer } from '../../tools/discovery-server';
 import { startMacData } from '../mac-data';
+import { macPreviewProjects } from '../mac-workspace';
+import { bridgePort, ElementBridge, stopElementBridges } from '../../tools/element-bridge';
+
+test('native discovery and canvas share a private bridge while web owns its usual port', async () => {
+  const app = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+    return new URL(req.url).pathname === '/routes.json'
+      ? Response.json({ routes: [{ name: 'home', pattern: '/' }] }) : new Response(null, { status: 404 });
+  } });
+  const url = app.url.origin;
+  const web = new ElementBridge(url, bridgePort(url));
+  const helper = startDiscoveryServer(0, null);
+  try {
+    expect(() => macPreviewProjects(['https://example.com'])).toThrow();
+    const native = macPreviewProjects([url, url + '/']);
+    expect(native.size).toBe(1);
+    expect(native.get(url)).not.toBe(web.origin);
+    const post = (path: string, body: unknown) => fetch(helper.url.origin + path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(3000),
+    });
+    const discovery = await (await post('/discover', { url })).json();
+    expect(discovery.routes[0].route).toBe('/');
+    expect(discovery.bridge).toBe(native.get(url));
+    const stream = await post('/previews', [{ id: 'home', url: url + '/', width: 390, height: 844, auto: false }]);
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      const { frames } = JSON.parse((await reader.read()).value!.slice('data: '.length));
+      expect(new URL(frames[0].previewSource).origin).toBe(native.get(url));
+    } finally { await reader.cancel(); }
+  } finally {
+    helper.stop(true);
+    stopElementBridges();
+    web.server.stop(true);
+    app.stop(true);
+  }
+});
 
 test('the native helper admits the launcher and rejects browser origins', async () => {
   const helper = startDiscoveryServer(0, null);
