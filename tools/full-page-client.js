@@ -76,6 +76,9 @@ export function fullPage(report){
       // width also releases obsolete scroll regions after responsive changes.
       sheet.disabled=true;
       const scrolls=[...root.querySelectorAll('*')].filter(el=>{
+        // Sampling replaces scrolling with clipping. A flex list may even
+        // collapse to zero after artwork loads. Grow its ancestors anyway.
+        if(el.matches('[data-exact-list][data-ed-list-sample]'))return el.checkVisibility({visibilityProperty:true});
         const css=getComputedStyle(el);
         return ['auto','scroll'].includes(css.overflowY)&&el.clientWidth>=innerWidth*0.45&&el.clientHeight>=minimum*0.3&&el.checkVisibility({visibilityProperty:true});
       });

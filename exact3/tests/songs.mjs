@@ -70,7 +70,11 @@ try {
     await list.waitFor();
     const frame = await (await list.elementHandle()).ownerFrame();
     await frame.waitForFunction(
-      (n) => document.querySelector('[data-testid=songs]')?.clientHeight === 112 * n,
+      (n) => {
+        const list = document.querySelector('[data-testid=songs]');
+        const last = list?.querySelector(`[aria-posinset="${n}"]`);
+        return list?.clientHeight === 112 * n && last && last.getBoundingClientRect().bottom <= innerHeight;
+      },
       rows,
     );
     if (rows < 20) assert.match(await frame.getByTestId('count').innerText(), /20$/);

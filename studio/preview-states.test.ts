@@ -266,6 +266,14 @@ test('only a registered folder whose app matches the project manifest is read',a
   expect(await appFolder('http://127.0.0.1:1',{apps:[notes,copy],request})).toBeNull();
   const found=await previewStatesFor('http://127.0.0.1:1',{apps:[notes],request});
   expect(found.screens.map(s=>s.route)).toEqual(['/?__ed_state=home']);
+  expect(found.notice).toBeUndefined();
+  const external=await appDir({'app.json':app,'preview-states.json':JSON.stringify({
+    blockUnmatchedFetch:true,states:[{id:'home',name:'Home',route:'/'}]})});
+  const limited=await previewStatesFor('http://127.0.0.1:1',{apps:[external],request});
+  expect(limited.notice).toContain('no asset list');
+  expect(limited.error).toBe('');
+  expect(limited.screens).toEqual(found.screens);
+  expect(limited.states[0].blockUnmatchedFetch).toBe(true);
   const broken=await appDir({'app.json':app,'preview-states.json':'{'});
   expect((await previewStatesFor('http://127.0.0.1:1',{apps:[broken],request})).error).toBe('preview-states.json is not valid JSON.');
 });

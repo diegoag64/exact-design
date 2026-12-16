@@ -37,9 +37,9 @@ component Songs:
           else:
             text "No headset paired"
       else:
-        column:
-          text `Discover · ${count}` testId="count"
-          list virtualized=true estimated-item-height=64 listStyle="none" display="block" height=600 overflow-y="auto" testId="songs":
+        column height=620 width="100%":
+          text `Discover · ${count}` height=20 testId="count"
+          list virtualized=true estimated-item-height=64 listStyle="none" display="block" flex=1 min-height=0 width="100%" overflow-y="auto" testId="songs":
             for i in range(count) key=i:
               row height=112 gap=12 testId=`song-${i}`:
                 text (i == 1 ? "No cover" : "♪") width=72

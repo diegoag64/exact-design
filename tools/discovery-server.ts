@@ -111,7 +111,7 @@ export function startDiscoveryServer(port=5275,studioPort: number | null=5273,ag
         // A file that does not read keeps the bridge's last good states and is reported beside the routes.
         const found=await previewStatesFor(project);
         if(!found.error&&localPreview(project))bridgeFor(project).setPreviewStates(found.states);
-        return Response.json({...discovered(routes,found),error:'',statesAvailable:!!found.dir&&!found.error,notice:found.error,bridge:localPreview(project)?bridgeFor(project).origin:''},{headers});
+        return Response.json({...discovered(routes,found),error:'',statesAvailable:!!found.dir&&!found.error,notice:found.error||found.notice||'',bridge:localPreview(project)?bridgeFor(project).origin:''},{headers});
       } catch(e) {
         const message=e instanceof Error ? e.message : '';
         const error=message.includes('manifest') || message.startsWith('Use a ') || message.startsWith('Choose a ') ? message : 'Couldn’t reach the project. Check that its dev server is running, then refresh.';
