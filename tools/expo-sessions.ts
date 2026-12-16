@@ -45,6 +45,7 @@ type Saved={account:string;projectId:string;slug:string};
 export type ExpoSnapshot={open?:string;idleMinutes:number;maxMinutes:number;configured:boolean;account:string;state:string;message:string;error:string;steps:ExpoStep[];elapsed:number;estimate:number;running:boolean;device:string;url:string;stale:boolean};
 
 export class AppSession {
+  private closing=false;
   state='idle';message='';error='';steps:ExpoStep[]=[];estimate=0;saved?:Saved;session?:Session;
   private stepAt=0;private ticker?:ReturnType<typeof setInterval>;private tokens=new Set<string>();private tail=Promise.resolve();private listeners=new Set<()=>void>();
   readonly dir:string;readonly link:string;
@@ -92,7 +93,7 @@ export class AppSession {
   }
   /** Starts one job per new token: test the screen at `route` on `device`, or stop the session. */
   start(token:string,action:'test'|'stop',device:string,route:string){
-    if(!token||this.tokens.has(token)||this.service.stopping)return this.tail;this.tokens.add(token);
+    if(!token||this.tokens.has(token)||this.closing||this.service.stopping)return this.tail;this.tokens.add(token);
     if(action==='test'){this.state='working';this.message='Waiting…';this.error='';this.publish();}
     this.tail=this.tail.then(()=>action==='stop'?this.stopSession().then(()=>{this.state='idle';this.message='Cloud iPhone stopped.';this.error='';this.publish();},e=>{this.state='error';this.error=this.message=message(e);this.publish();}):this.test(device,route));
     return this.tail;
@@ -109,6 +110,8 @@ export class AppSession {
   private unwatch(){clearInterval(this.watch);this.watch=undefined;}
   // A simulator:start already sent to Expo can return its ID after Studio quits.
   async shutdown(){
+    // The legacy launcher drains Expo before it stops the native build queue.
+    this.closing=true;
     try{await this.tail;}finally{await this.stopSession();}
   }
   async stopSession(){
@@ -118,6 +121,7 @@ export class AppSession {
   }
   private async alive(s:Session,token:string){try{return sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status)==='running';}catch{return false;}}
   private async test(device:string,route:string){
+    if(this.closing)return;
     const remote=nativeDevice(device)?.remote,name=nativeDevice(device)?.name.replace(/^Native /,'')??'iPhone';
     this.state='working';this.error='';this.message='Getting your cloud iPhone ready…';this.estimate=0;
     this.steps=[{id:'build',label:'Build your latest code',state:'pending',detail:''},{id:'session',label:`Start a cloud ${name}`,state:'pending',detail:''},{id:'upload',label:'Upload the app',state:'pending',detail:''},{id:'open',label:'Open this screen',state:'pending',detail:''}];
@@ -131,10 +135,12 @@ export class AppSession {
       let bundle='',signature='';
       await this.service.enqueue(async()=>{await this.service.target.available();signature=await this.app.refresh();
         bundle=await this.app.build(app,signature,{message:text=>{this.message=text;this.publish();},step:(state,detail)=>this.step('build',state,detail),estimate:s=>{this.estimate=s;}});});
+      if(this.closing)return;
       this.service.checkRunning();if(!bundle)throw new Error('Expo Simulators are stopping.');
       // One session per app: reuse it on the same device while Expo still runs it.
       if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){const old=this.session;this.session=undefined;this.unwatch();if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});}
       if(!this.session){
+        if(this.closing)return;
         this.service.checkRunning();
         this.step('session','active','Usually about 30 s');this.message=`Starting a cloud ${name}…`;
         const started=easJson(await this.run(['simulator:start','--platform','ios','--type','agent-device','--device',remote,'--name',`${app.name} from Exact Design`,'--max-duration-minutes',String(MAX_MINUTES),'--max-idle-time-minutes',String(IDLE_MINUTES),'--json','--non-interactive'],{cwd:this.link,token}));
@@ -142,6 +148,7 @@ export class AppSession {
         if(typeof started.id!=='string'||!url.startsWith('https://'))throw new Error('Expo did not return the session’s page.');
         this.session={id:started.id,device,url,signature:''};this.watchSession();this.step('session','done','Started');
       }else this.step('session','skipped','Already running');
+      if(this.closing)return;
       this.service.checkRunning();
       const s=this.session;
       if(s.signature!==signature){

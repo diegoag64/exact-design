@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {AppSession,easError,expoOpen,expoRequest,expoStatus,sessionStatus,type Eas} from '../tools/expo-sessions';
 
 /** A session over a fake build and a fake EAS CLI that records each command and the token it ran with. */
-async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;onStart?:()=>Promise<void>}={}){
+async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;onStart?:()=>Promise<void>;onBuild?:()=>Promise<void>}={}){
   const root=await mkdtemp(join(tmpdir(),'expo-sessions-')),appDir=join(root,'app'),cache=join(root,'cache'),bundle=join(root,'build','Ember.app');
   await mkdir(appDir,{recursive:true});await mkdir(bundle,{recursive:true});await mkdir(cache,{recursive:true});
   await writeFile(join(appDir,'app.json'),JSON.stringify({name:'Ember',app:{id:'dev.exactdesign.ember'},protocol_handlers:[{protocol:'web+ember',url:'/open?u=%s'}]}));
@@ -20,12 +20,24 @@ async function harness(options:{whoami?:string;alive?:boolean;watchMs?:number;on
     if(args[0]==='simulator:get'){if(getFails)throw new Error('network down');return JSON.stringify({status:alive?'IN_PROGRESS':'STOPPED'});}
     return '';};
   const app={dir:cache,appDir,get signature(){return signature;},refresh:async()=>signature,subscribe:()=>()=>true,
-    build:async(_app:unknown,sig:string,hooks:any)=>{builds++;hooks.step('done','Built in 1 s');expect(sig).toBe(signature);return bundle;}};
+    build:async(_app:unknown,sig:string,hooks:any)=>{builds++;await options.onBuild?.();hooks.step('done','Built in 1 s');expect(sig).toBe(signature);return bundle;}};
   const service={stopping:false,enqueue:(job:()=>Promise<void>)=>job(),target:{available:async()=>{}},checkRunning(){},now:()=>0};
   const session=new AppSession(app as any,service as any,run,options.watchMs??60000);
   return {session,calls,tokens,cache,setSignature:(s:string)=>{signature=s;},builds:()=>builds,setAlive:(a:boolean)=>{alive=a;},setGetFails:(f:boolean)=>{getFails=f;}};
 }
 const commands=(calls:string[][])=>calls.map(c=>c.slice(0,2).join(' '));
+
+test('quitting during a build never starts a cloud simulator, even before native previews stop',async()=>{
+  const building=Promise.withResolvers<void>(),finish=Promise.withResolvers<void>();
+  const h=await harness({onBuild:()=>{building.resolve();return finish.promise;}});
+  await h.session.setup('expo_token');
+  void h.session.start('run','test','native-iphone-17','/');
+  await building.promise;
+  const stopped=h.session.shutdown();
+  finish.resolve();
+  await stopped;
+  expect(h.calls.some(c=>c[0]==='simulator:start')).toBe(false);
+});
 
 test('quitting stops a running simulator and one whose start is still in flight',async()=>{
   for(const pending of [false,true]){
@@ -38,6 +50,7 @@ test('quitting stops a running simulator and one whose start is still in flight'
     const stopped=h.session.shutdown();
     reply.resolve();
     await stopped;
+    if(pending)expect(h.calls.some(c=>c[0]==='simulator:control')).toBe(false);
     expect(h.calls.filter(c=>c[0]==='simulator:stop')).toEqual([['simulator:stop','--id','session-1']]);
     expect(h.session.snapshot().running).toBe(false);
   }
