@@ -4,6 +4,8 @@ import WebKit
 // Each mounted document gets its own ephemeral browser. The existing bridge
 // injects the inspector and handles commands. No native script handler is exposed.
 @MainActor final class LivePreview: NSView, WKNavigationDelegate {
+  private let surface = NSView()
+  private var viewport: NSSize?
   private var source: String?
   private var port: Int?
   private var hasDocument = false
@@ -17,7 +19,20 @@ import WebKit
     return port
   }
 
-  func display(_ address: String, title: String, zoom: Double) {
+  // Keep WebKit layout at the device size. Page zoom changes font metrics
+  // and cannot recover the original viewport from a rounded canvas frame.
+  override func layout() {
+    super.layout()
+    guard let web = browser else { return }
+    let size = viewport ?? bounds.size
+    guard !bounds.isEmpty else { return }
+    surface.frame = bounds
+    let page = NSRect(origin: .zero, size: size)
+    surface.bounds = page
+    web.frame = page
+  }
+
+  func display(_ address: String, title: String, viewport: NSSize? = nil) {
     if source != address {
       close()
       source = address
@@ -29,20 +44,22 @@ import WebKit
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
-      let web = WKWebView(frame: bounds, configuration: config)
-      web.autoresizingMask = [.width, .height]
+      let web = WKWebView(frame: NSRect(origin: .zero, size: viewport ?? bounds.size), configuration: config)
       web.navigationDelegate = self
-      addSubview(web)
+      addSubview(surface)
+      surface.addSubview(web)
       browser = web
       web.load(URLRequest(url: url))
     }
     browser?.setAccessibilityLabel(title)
-    if zoom > 0 && browser?.pageZoom != CGFloat(zoom) { browser?.pageZoom = zoom }
+    self.viewport = viewport
+    needsLayout = true
   }
 
   func close() {
     browser?.navigationDelegate = nil
     browser?.stopLoading()
+    browser?.removeFromSuperview()
     browser = nil
     hasDocument = false
     port = nil

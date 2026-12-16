@@ -16,7 +16,8 @@ private final class ProjectPreview: LocalProjectPreview_ProjectPreview {
     preview.shown = { [weak self] in
       if !route.isEmpty { try? self?.emitShown(route) }
     }
-    preview.display(props.previewUrl, title: props.frameTitle, zoom: props.magnification)
+    let size = NSSize(width: props.viewportWidth, height: props.viewportHeight)
+    preview.display(props.previewUrl, title: props.frameTitle, viewport: size.width > 0 && size.height > 0 ? size : nil)
   }
 
   override func destroy() {

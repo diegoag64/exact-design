@@ -122,6 +122,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Zooming the Mac Studio canvas now preserves the device’s page layout, so text and navigation labels stay in proportion at low zoom.
+
 - Mac Studio centers the selected frame’s size badge and hides crowded badges and titles until there’s room for them.
 
 - Mac Studio now uses each canvas layer’s text color, font size and corner radius. Text on a white artboard stays readable in dark mode.

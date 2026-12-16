@@ -191,7 +191,7 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     expect(contract).toMatch(/derive nativeFit = .* - \(canvasWidth >= 800 \? 64 : 120\)/);
     expect(contract.match(/project-preview\(/g)).toHaveLength(3);
     expect(contract).toContain('shown=onboardFrameShown');
-    expect(contract).toContain('magnification=zoom');
+    expect(contract).toContain('viewportWidth=width, viewportHeight=height');
     expect(contract).toContain('testId="canvas-preview"');
     expect(contract).not.toMatch(/^ +iframe /m);
     expect(contract).not.toContain('studio-marks');
