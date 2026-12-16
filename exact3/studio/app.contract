@@ -1837,13 +1837,14 @@ component Studio:
           onboardWaiting = true
         if r.ok:
           let reviewing = top(nav).name == "onboard" && onboardReview
-          if editing && (reviewing || (r.project != "" && r.project != doc.projectKey)):
+          let switching = r.project != "" && r.project != doc.projectKey
+          if editing && (reviewing || switching):
             finishEditing()
           connectionRevision = connectionRevision + 1
           let n = top(nav).name != "editor" ? back(nav) : nav
           if r.project != "" && (r.project != linkProject || fromLink):
             // The request opened its app's own workspace: this tab shows it now, and the one it left keeps its camera.
-            if r.project != doc.projectKey:
+            if switching:
               startBoot()
               send cameraSaved = camera(doc.projectKey, px, py, zoom, "")
             nav = replace(n, projectLocation(r.project, collage))
@@ -1861,6 +1862,8 @@ component Studio:
             fittedSignature = ""
             collapsed = [""]
             fitBounds(r.minX, r.minY, r.maxX, r.maxY)
+          if switching:
+            historySelected = ""
       none:
         hand = hand
   state leftPanel = "auto" persist
