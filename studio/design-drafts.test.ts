@@ -6,7 +6,7 @@ import {DesignDraft,applyDesignDraft,bindingTargets,bindingKey,previewValue,type
 import {digest} from '../tools/layout-source';
 import {PreviewChannel} from '../tools/preview-channel';
 import {DraftStorage} from './draft-storage';
-import type {FileSystem} from './app.contract.d.ts';
+import type {FileSystem} from './host';
 const source='component App\n  view\n    column gap=12 padding=8\n      text "Hello" color="#ffffff"\n';
 function patch(property='gap',value='24',file='app.contract',text=source):DesignPatch{
   const lines=text.split('\n'),line=lines.findIndex(l=>l.includes(property+'='))+1,col=lines[line-1].indexOf(property+'=')+1;

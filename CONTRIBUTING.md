@@ -17,7 +17,7 @@ Outside contributors work from a fork. Only the maintainer can push branches to 
 
 1. Fork the repository and clone your fork.
 2. Create a branch from `main`, such as `fix/inspector-spacing`.
-3. Follow the [README setup](README.md#run-locally): install Bun 1.4.2 and Rust through rustup, then run `bun run setup`. On Windows, use [Ubuntu on WSL2](docs/development.md#develop-on-windows-with-wsl2) for setup, development, and checks.
+3. Follow the [README setup](README.md#run-locally): install Bun 1.4.5 and Rust through rustup, then run `bun run setup`. On Windows, use [Ubuntu on WSL2](docs/development.md#develop-on-windows-with-wsl2) for setup, development, and checks.
 4. Make your change and run the checks below.
 5. Push to your fork and open a pull request against `main`.
 
@@ -25,26 +25,17 @@ Keep each pull request focused on one problem. Include everything that fix needs
 
 ## Run checks locally
 
-This repository has no hosted CI. You run the checks and report the results in your pull request. Choose the checks that cover your change:
-
-| Change | Command |
+| Change | Checks |
 | --- | --- |
-| Model, persistence, source adapter, or service | `bun run test` |
-| Studio interaction or state | `bun run test:ui` |
-| Browser input, preview, or app editing | `bun run test:preview` |
-| Studio UI or layout | `bun run verify` and `bun run build` |
-| Ember demo behavior | `bun tools/demo.mjs test web` |
-| Waymark demo behavior | `bun tools/demo.mjs --app waymark test web` |
-| Lumen example behavior | `bun tools/demo.mjs --app lumen test web` |
-| Documentation only | Check links and command names, then `git diff --check` |
+| Shared model, service, storage or source adapter | `bun run test` |
+| Studio or Ember behavior, previews and editing | `bun run test:ui` |
+| UI, layout or publication | `bun run verify` and `bun run build` |
+| Native Studio | `bun run check:exact3:macos` and `bun run test:exact3:macos` |
+| Documentation | Check local links and commands, then run `git diff --check` |
 
-`test:ui` and `verify` use temporary copies and private ports, so your editor can stay running. See [docs/development.md](docs/development.md) for commands, ports, and the source layout.
+The browser suite uses a disposable Ember copy and private ports. Keep live sessions running. Exercise Apply only on scratch sources. Report the checks run, failures and untested behavior. Attribute failures to earlier issues only with evidence.
 
-Before changing studio controls, theme tokens, icons, or canvas interactions, read [docs/studio-design-system.md](docs/studio-design-system.md).
-
-### Performance changes
-
-Measure before and after on the same machine and setup. For canvas navigation, `bun run profile:canvas --variant base=main --variant change=WORKTREE` compares your working tree against `main`; see [Benchmark canvas navigation](docs/development.md#benchmark-canvas-navigation). Report the numbers and how you ran them.
+For performance changes, compare the same workload on the same machine with matching SDK versions and build options.
 
 ## Pull request title
 
@@ -74,8 +65,8 @@ If an AI agent did some or all of the work, name the model and tool at the end o
 - Add notable user-visible changes to [CHANGELOG.md](CHANGELOG.md) under **Unreleased**, grouped under Added, Changed, or Fixed.
 - Update the documentation that your change affects. Keep the root README focused on startup and documentation links.
 - Attach PR proof screenshots and recordings to the pull request. Store intentional README and documentation images under `docs/images/`.
-- Don't edit generated files: `exact.mjs`, the `exact:begin` instruction blocks, and `studio/icons.contract`. After changing the vendored icons, run `bun run icons`.
-- Keep the Exact SDK revision in `tools/setup.mjs` unchanged unless the pull request is an SDK upgrade.
+- Generate `exact3/studio/icons.contract` from the vendored inputs. After changing the vendored icons, run `bun run icons`.
+- Keep the Exact SDK revision in `exact3/sdk.mjs` unchanged unless the pull request is an SDK upgrade.
 
 ## Licensing
 

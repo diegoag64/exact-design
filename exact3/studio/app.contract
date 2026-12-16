@@ -757,7 +757,7 @@ component Studio:
   derive nativeSize = match first(doc.nativeDevices.filter(d => d.slug == nativeDevice)) { case some(d) => d, case none => DeviceOption(name="iPhone 17", slug="native-iphone-17", kind="phone", width=402, height=874, label="", remote="iPhone 17") }
   // Fit the simulator's screen in the drawer: 288px wide inside its padding, and the drawer's height less its header,
   // device controls, actions, the Expo Simulators section and padding (about 302px, plus room for a status or error line).
-  derive nativeFit = min(288 / nativeSize.width, max(120, viewport.height - (rightOpen ? 12 : 64) - (viewport.width >= 1000 ? 64 : 120) - 302 - (expoWorking ? 128 : expo.running ? 44 : 0) - (nativeFrameError != "" || native.state == "working" || nativeDone ? 36 : 0) - (nativeDrafts > 0 ? 52 : 0)) / nativeSize.height)
+  derive nativeFit = min(288 / nativeSize.width, max(120, viewport.height - (rightOpen ? 12 : 64) - (canvasWidth >= 800 ? 64 : 120) - 302 - (expoWorking ? 128 : expo.running ? 44 : 0) - (nativeFrameError != "" || native.state == "working" || nativeDone ? 36 : 0) - (nativeDrafts > 0 ? 52 : 0)) / nativeSize.height)
   // Read again when editing ends, since finishing saves the session's drafts without applying them.
   resource savedDrafts = savedDrafts(((nativeOpen || chatOpen || timelineOpen) && !editing ? doc.projectKey : "")) when dataReady as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
@@ -3080,7 +3080,7 @@ component Studio:
                     summoned=chatMounted,
                     covered=panelOverlay,
                     top=(rightOpen ? 12 : 64),
-                    bottom=(viewport.width >= 1000 ? 64 : 120),
+                    bottom=(canvasWidth >= 800 ? 64 : 120),
                     projectKey=doc.projectKey,
                     projectUrl=doc.projectUrl,
                     screen=doc.screenName,
@@ -3097,7 +3097,7 @@ component Studio:
                     close=toggleChat
                   )
                 if nativeOpen && doc.projectUrl != "":
-                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(viewport.width >= 1000 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") id="native-drawer" role="complementary" aria-label="Native preview" testId="native-drawer":
+                  column class=FloatingBar position="absolute" top=(rightOpen ? 12 : 64) right=12 bottom=(canvasWidth >= 800 ? 64 : 120) width=320 max-width="calc(100% - 24px)" align-items="stretch" padding=0 gap=0 z-index=2 overflow="hidden" display=(panelOverlay ? "none" : "flex") id="native-drawer" role="complementary" aria-label="Native preview" testId="native-drawer":
                     row height=40 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding="0 4px 0 12px" border-bottom="1px solid line.subtle":
                       column color="ink.secondary" flex-shrink=0:
                         Icon(name="smartphone", size=14)
@@ -3446,7 +3446,7 @@ component Studio:
                     testId="toggle-plan",
                     press=togglePlanView
                   )
-                  button popovertarget="plan-menu" class=Tool data-look="tool" width=24 padding=0 margin-left=-2 aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent":
+                  button popovertarget="plan-menu" class=Tool data-look="tool" aria-label="Plan view options" hatch="control" data-tip=`Plan view options · Layout boxes: ${planBoxes ? "on" : "off"} · Readable text: ${planText ? "on" : "off"}` testId="plan-options" color="ink.secondary" background-color="transparent":
                     Icon(name="chevron-down", size=12)
                   ToolbarButton(
                     icon="message-circle",
@@ -3478,7 +3478,7 @@ component Studio:
                     testId="toggle-native",
                     press=toggleNative
                   )
-                row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(viewport.width >= 1000 ? 16 : 72) z-index=2:
+                row class=FloatingBar display=(panelOverlay ? "none" : "flex") position="absolute" right=16 bottom=(canvasWidth >= 800 ? 16 : 72) z-index=2:
                   button popovertarget="appearance-menu" class=SmallTool data-look="tool" aria-label="Appearance" hatch="control" data-tip=`Appearance · Studio: ${themeName(studioTheme)} · Screens: ${themeName(screenTheme)}` testId="appearance" color="ink.secondary" background-color="transparent":
                     Icon(name="sun-moon", size=14)
                   button popovertarget="effects-menu" class=(previewBlur && previewAnimations ? SmallTool : SmallToolSelected) data-look="tool" data-press-tone=(previewBlur && previewAnimations ? "" : "selected") aria-haspopup="dialog" aria-label="Preview effects" hatch="control" data-tip=`Preview effects · Blur: ${previewBlur ? "shown" : "hidden"} · Animations: ${previewAnimations ? "shown" : "hidden"}` testId="preview-effects":
@@ -4576,10 +4576,10 @@ component Studio:
                         flex=1
                         background-color="transparent"
                         padding-left=0
-                        placeholder="http://127.0.0.1:5174"
+                        placeholder="http://127.0.0.1:5274"
                         aria-label="Project URL"
                         testId="project-url"
-                    text "Start the app with EXACT_TOOL_PORT set to this editor's port." class=CaptionText
+                    text "Start Ember with bun run dev or enter a local preview URL." class=CaptionText
                       color="ink.muted"
                   if libraryError != "":
                     row gap=8 align-items="flex-start" color=(dialogChoice == "" ? "ink.danger" : "ink.secondary"):

@@ -41,7 +41,7 @@ body:
       label: Steps to reproduce
       description: The shortest sequence that triggers the problem.
       placeholder: |
-        1. Run `bun run dev` and `bun run demo`.
+        1. Run `bun run dev`.
         2. Open the setup link.
         3. ...
     validations:

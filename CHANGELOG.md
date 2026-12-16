@@ -6,6 +6,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Paste a running `exact dev` URL into web Studio on macOS or Linux to edit a local Exact3 app without restarting Studio. Studio verifies the source folder and checks for a changed server before writing.
+- Open one or more local Exact3 web apps for editing with `bun run dev --project=../my-app` or `bun run mac --project=../my-app`. Repeat `--project` for each folder. Ember remains the web demo when no folder is supplied.
+
 - `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch. Mac and web Studio can preview the same project at once. Mac Studio verifies the project folder before native captures and Expo uploads. Quitting waits for Apply to finish or roll back and preserves saved chat edits and their Undo or Redo state in Timeline. It also cancels queued captures and model discovery, waits for chat providers to exit and stops simulator sessions.
 
 - `bun run build:exact3:macos` builds a signed Studio shell with Lucide icons. It uses an inert data endpoint for local verification.
@@ -51,8 +54,6 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Focus a group in the Layers tree. Hover a layer that holds others and click its focus button, or right-click an element on the canvas or in the tree and choose **Focus in layers**. The tree then shows only that group, indented from the group itself, so deep nesting reads clearly again. A path above the tree goes back to the parent group or to all layers. Selection and preview highlights work as usual. Selecting an element outside the group widens the focus to a group that holds both, and if the group leaves the page, the tree shows its nearest remaining parent.
 - A layout menu beside **Tidy up** in the Screens panel. Choose **Single column** or **Collage**, each described in a line under its name, to arrange the canvas at once; the menu marks the current layout, works from the keyboard, and the studio remembers the choice for later tidies and loading previews. The `layout=collage` address option still selects the collage when a page loads.
 - A collage arrangement for demos: add `layout=collage` to the studio's address, and **Tidy up** and setup links pack screens into columns so the workspace fits one view. Each screen's viewports stay side by side.
-- Waymark, a second demo app: the companion app for an invented adventure game, with painted backdrops, a scrolling realm map, quests, rewards, badges and statistics. Start it with `bun run demo:waymark`. `bun tools/demo.mjs --app <name>` selects a demo, and Ember stays the default.
-- **Lumen**, a finance example app: a personal finance app built with Exact, with Home, Activity, Cards, Budgets and Goals tabs, Send money, Add to a goal, Payment and Account sheets, and a Welcome screen. Its panels use Liquid Glass on iOS 26. Start it with `bun run demo:lumen` and open the printed setup link. Native previews recognize it.
 - **Plan view** in the bottom toolbar (⇧P). Canvas previews become line plans: surfaces as outlines with their corners, text as bars that follow each wrapped line, icons and inline SVGs as their outlines, and photos as crossed boxes. Progress bars and rings keep a light tint so their values stay readable. Lines stay one pixel wide at every zoom. The plan uses paper and graphite in light mode and a blueprint in dark mode, following the screens' theme, and the setting is remembered. Selection, spacing labels and app editing work as usual.
 - Plan view options, in the arrow beside the plan view button. **Layout boxes** (⇧B) outlines the rows, columns and other containers the app never paints. **Readable text** (⇧T) shows the app's own words in place of the bars. Both are remembered.
 - An **Appearance** menu beside the zoom controls sets light or dark for the studio and, separately, for your app in canvas previews. Each can match the system, and both are remembered. Plan view follows the screens' choice.
@@ -72,6 +73,9 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - **Preview effects** beside the zoom controls. Its popup shows or hides backdrop blur and CSS animations in canvas previews, each on its own. Hiding blur lightens panning and zooming on a busy canvas; hiding animations keeps the GPU nearly idle while the canvas is still. Full-screen Preview is unchanged, and both settings are remembered.
 
 ### Changed
+
+- Exact3 is now the only supported SDK. Run `bun run setup` and `bun run dev` to start Studio and Ember together on ports 5273 and 5274. Use `bun run mac` for native Studio.
+- Removed the Exact 2 editor, demo launchers, Waymark, Lumen and the single-workspace importer. Old project servers no longer provide source editing. Existing files are left untouched. Blank screens export Exact3 Slate.
 
 - The Exact3 Mac view probe shows Studio’s progress pulse beside **Toggle live Ember**. The bar stays still with Reduce Motion enabled.
 
@@ -117,6 +121,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 - Below 15% zoom, canvas previews pause looping animations as well as dropping backdrop blur. Each animation waits at its current frame and continues from it once you zoom above 18%, so a zoomed-out canvas no longer keeps the GPU drawing every frame: with 30 Ember previews at rest, the browser's GPU process went from about half a processor core to idle. Animations that end by themselves still finish, and full-screen Preview is unchanged.
 
 ### Fixed
+
+- Exact3 Studio spaces the bottom toolbar icons evenly and moves zoom controls above the toolbar when the canvas is narrow.
 
 - The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when space is tight. Chat and Native preview leave room for both bars.
 

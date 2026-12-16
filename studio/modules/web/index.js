@@ -62,7 +62,6 @@ export function pinScheme(doc,scheme){
   if(was!==next){exact.systemScheme=next;doc.defaultView.dispatchEvent(new Event('resize'));}
 }
 class PreviewEngines {
-  frames=new Map();
   constructor(root){
     this.root=root;// Regions install first: their Escape comes before the selection's.
     this.stopRegions=installPlanRegions(root);this.stopNavigation=installCanvasNavigation(root);this.stopMenus=installMenus(root);this.stopTooltips=installTooltips(root);this.stopNumberFields=installNumberFields(root);
@@ -72,8 +71,6 @@ class PreviewEngines {
     // Holding Shift over the canvas offers a region, so the pointer becomes a crosshair.
     this.paintStyle.textContent=PAINT;
     document.head.append(this.paintStyle);
-    this.observer=new MutationObserver(()=>this.update());
-    this.observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
     // Zoom is read from the frame scale Exact writes, and the effects and plan view settings
     // from the attributes Exact writes on this element, not kept as separate state.
     // `lowDetail` is the level for the zoom at rest. A level change reaches the previews one per frame, so
@@ -93,7 +90,6 @@ class PreviewEngines {
     this.loaded=e=>{
       const frame=previewFrame(e.target);
       if(!frame)return;
-      if(frame!==e.target)this.update();
       if(e.target.closest(FRAME)){this.regions.delete(frame);this.tiers.set(frame,this.lowDetail);this.detail(frame);}
     };
     // Each preview reports its region, drawn from the studio's relay or from its own pointer while editing.
@@ -111,22 +107,7 @@ class PreviewEngines {
     this.alt=e=>{if(e.type==='keydown'&&e.target?.closest?.('input,textarea,select'))return;if(e.type==='blur'?e.target===window:e.key==='Alt')for(const frame of previewFrames(this.root,FRAME+' '))frame.contentWindow?.postMessage({kind:'exact-design:alt',down:e.type==='keydown'},'*');};
     for(const type of ['keydown','keyup','blur'])addEventListener(type,this.alt,true);
     root.addEventListener('load',this.loaded,true);
-    this.update();this.zoomChanged();
-  }
-  update(){
-    if(typeof SharedWorker!=='function')return;
-    const origins=new Set();
-    for(const frame of previewFrames(this.root)){
-      let url;try{url=new URL(frame.src);}catch{continue;}
-      if(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)&&url.searchParams.get('__ed_events')==='project-v2')origins.add(url.origin);
-    }
-    for(const [origin,frame]of this.frames)if(!origins.has(origin)){frame.remove();this.frames.delete(origin);}
-    for(const origin of origins)if(!this.frames.has(origin)){
-      const frame=document.createElement('iframe');
-      frame.hidden=true;frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
-      frame.src=origin+'/__exact_design/engine';frame.title='Project data runtime';
-      document.documentElement.append(frame);this.frames.set(origin,frame);
-    }
+    this.zoomChanged();
   }
   zoomChanged(){
     const zoom=parseFloat(this.root.querySelector(FRAME)?.style.scale);
@@ -192,7 +173,7 @@ class PreviewEngines {
     // A frame the size filter parks is not drawn, so its looping animations wait too.
     frame.contentWindow?.postMessage({kind:DETAIL,...sent,zoom,low:flat||low,paused:low||parked},'*');
   }
-  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.observer.disconnect();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();for(const frame of this.frames.values())frame.remove();this.frames.clear();}
+  close(){for(const type of ['keydown','keyup','blur'])removeEventListener(type,this.alt,true);removeEventListener('message',this.region);cancelAnimationFrame(this.spreading);this.stopNavigation();this.stopRegions();this.stopMenus();this.stopTooltips();this.stopNumberFields();this.zoom.disconnect();pinScheme(document,'');this.root.removeEventListener('load',this.loaded,true);this.paintStyle.remove();clearTimeout(this.holdTimer);this.holdStyle.remove();}
 }
 export function element(context){
   if(context.hatch==='preview-engines'&&!hosts.has(context.element))hosts.set(context.element,new PreviewEngines(context.element));

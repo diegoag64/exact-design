@@ -1,17 +1,17 @@
 import {test,expect} from 'bun:test';
 import {DesignHistory,draftChanges,workspaceChanges} from './design-history';
-import type {FileSystem} from './app.contract.d.ts';
+import type {FileSystem} from './host';
 import {compoundFields,compoundValue} from '../tools/inspector-fields';
 
 test('timeline preserves ordered actor, source and before/after evidence across reloads',async()=>{
   let disk='',fail=false;
   const fs={readFile:async()=>{if(!disk)throw {code:'ENOENT'};return new TextEncoder().encode(disk);},atomicWriteFile:async(_file:string,bytes:Uint8Array)=>{if(fail)throw Error('disk full');disk=new TextDecoder().decode(bytes);}} as FileSystem;
-  const h=new DesignHistory(),base={time:'2026-11-11T12:00:00.000Z',kind:'draft',project:'app-a',label:'Edit padding',target:'Card',changes:[{target:'app.contract:10:5',property:'padding',before:'8',after:'16'}],beforeState:'before',afterState:'after'};
+  const h=new DesignHistory('history.json'),base={time:'2026-11-11T12:00:00.000Z',kind:'draft',project:'app-a',label:'Edit padding',target:'Card',changes:[{target:'app.contract:10:5',property:'padding',before:'8',after:'16'}],beforeState:'before',afterState:'after'};
   await Promise.all([h.append(fs,base),h.append(fs,{...base,actor:'ai',label:'AI edit'})]);
   expect(h.entries[1].parent).toBe(h.entries[0].id);expect(h.entries[1].actor).toBe('ai');
   fail=true;await expect(h.append(fs,base)).rejects.toThrow('disk full');expect(h.entries.length).toBe(2);
   fail=false;await h.append(fs,{...base,project:'app-b'});expect(h.entries[2].parent).toBe('');
-  const restored=new DesignHistory();await restored.load(fs);expect(restored.entries).toEqual(h.entries);expect(restored.view('app-a').length).toBe(2);expect(restored.view('app-b').length).toBe(1);
+  const restored=new DesignHistory('history.json');await restored.load(fs);expect(restored.entries).toEqual(h.entries);expect(restored.view('app-a').length).toBe(2);expect(restored.view('app-b').length).toBe(1);
 });
 test('draft changes describe edit, undo, discard and apply without inventing an inverse on apply',()=>{
   const patch={key:'binding',binding:{file:'app.contract',line:3,col:8,property:'gap'},original:'8',value:'16'};
@@ -53,7 +53,7 @@ const memory=()=>{
     fs:{readFile:async()=>{if(!disk)throw {code:'ENOENT'};return new TextEncoder().encode(disk);},atomicWriteFile:async(_file:string,bytes:Uint8Array)=>{disk=new TextDecoder().decode(bytes);}} as FileSystem};
 };
 test('a chat answer keeps one entry, whose state changes in place when it is reverted and reapplied',async()=>{
-  const {fs,read}=memory(),h=new DesignHistory();
+  const {fs,read}=memory(),h=new DesignHistory('history.json');
   const answer={time:'2026-12-05T12:00:00.000Z',actor:'ai' as const,kind:'ai',project:'app-a',label:'Cooler blue palette',target:'app.forma',changes:[],beforeState:'',afterState:'',ref:'change-1',kept:'c1.x',state:'applied' as const};
   await h.append(fs,answer);await h.append(fs,answer);
   expect(h.entries).toHaveLength(1);expect(h.view()[0]).toMatchObject({state:'applied',revertable:true,icon:'message-circle'});
@@ -64,7 +64,7 @@ test('a chat answer keeps one entry, whose state changes in place when it is rev
   await h.append(fs,{...answer,actor:'user',kind:'draft',ref:undefined,kept:undefined,state:undefined});
   await h.mark(fs,{id:h.entries[1].id},'reverted');
   expect(h.view()[1]).toMatchObject({state:'',revertable:false});expect(h.view()[0]).not.toHaveProperty('kept');
-  const restored=new DesignHistory();await restored.load(fs);expect(restored.view().map(e=>e.state)).toEqual(['applied','']);
+  const restored=new DesignHistory('history.json');await restored.load(fs);expect(restored.view().map(e=>e.state)).toEqual(['applied','']);
 });
 test('timelines saved with a row for every undo and redo fold those rows into their answer',async()=>{
   const {fs,put}=memory();
@@ -72,7 +72,7 @@ test('timelines saved with a row for every undo and redo fold those rows into th
   put([row('1','ai','Warm palette'),row('2','ai-undo','Undo Warm palette'),row('3','ai-redo','Redo Warm palette'),row('4','draft','Edit gap'),row('5','ai','Cool palette'),
     row('6','ai-undo','Undo Cool palette'),row('7','ai-redo','Redo Cool palette'),row('8','ai-undo','Undo Cool palette'),row('9','ai-undo','Undo something else'),row('10','ai-redo',undefined as any),
     row('11','ai','Cool palette',{ref:'r',kept:'c1.x',state:'applied'})]);
-  const h=new DesignHistory();await h.load(fs);
+  const h=new DesignHistory('history.json');await h.load(fs);
   const view=h.view();
   expect(view.map(e=>[e.number,e.label,e.state,e.revertable])).toEqual([[1,'Warm palette','applied',false],[2,'Edit gap','',false],[3,'Cool palette','reverted',false],[4,'Cool palette','applied',true]]);
   // The saved rows stay as they were; adding to the timeline keeps them too.

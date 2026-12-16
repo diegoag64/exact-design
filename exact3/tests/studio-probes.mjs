@@ -15,7 +15,7 @@ function expression(path, depth = 0) {
 export const probe = (path) => 'data-probe-' + path.replaceAll(' ', '').toLowerCase().replaceAll('.', '-p');
 
 export async function probeStudio(dir, temp) {
-  const suite = await readFile(resolve(import.meta.dir, '../../studio/app.test.contract'), 'utf8');
+  const suite = await readFile(resolve(import.meta.dir, 'studio.test.contract'), 'utf8');
   const paths = new Set([...suite.replaceAll(' .', '.').matchAll(/^\s*(?:expect|clock until) state ([\w.]+)(?: == state ([\w.]+))?/gm)]
     .flatMap(([, left, right]) => right ? [left, right] : [left]));
   const app = resolve(temp, 'app');

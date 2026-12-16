@@ -1,8 +1,8 @@
-import type {FileSystem} from './app.contract.d.ts';
-import {WorkspaceEditor,createWorkspace,loadWorkspace} from './workspace';
-import {WorkspacePersistence,WORKSPACE_FILE} from './persistence';
-import {DraftStorage,LEGACY_DRAFTS_FILE,draftBucket} from './draft-storage';
-import {DesignHistory,LEGACY_HISTORY_FILE,parseHistory,type HistoryEntry} from './design-history';
+import type {FileSystem} from './host';
+import {WorkspaceEditor,loadWorkspace} from './workspace';
+import {WorkspacePersistence} from './persistence';
+import {DraftStorage} from './draft-storage';
+import {DesignHistory} from './design-history';
 import {projectUrl,validIdentity} from './project';
 
 /** Each project keeps its own workspace, drafts and timeline under `projects/<key>/`; `projects.json` lists them.
@@ -10,8 +10,6 @@ import {projectUrl,validIdentity} from './project';
  *  app runs now. Keys reach file paths, so they are checked before every use. */
 export const REGISTRY_FILE='app:/data/projects.json';
 export const PROJECTS_DIR='app:/data/projects';
-/** The workspace migrated from the single `design.json` of earlier releases. */
-export const LEGACY_KEY='p-legacy';
 export const validKey=(value:unknown):value is string=>typeof value==='string'&&/^p-[a-z\d-]{1,48}$/.test(value);
 export function projectFiles(key:string){
   if(!validKey(key))throw new Error('Unknown project.');
@@ -112,20 +110,11 @@ function parseRegistry(text:string):{projects:ProjectRecord[];last:string}{
   }).map((r:any)=>({key:r.key,name:r.name.slice(0,120),url:r.url,identity:r.identity}));
   return {projects,last:validKey(data.last)?data.last:''};
 }
-/** A key for drafts or a timeline saved for an origin other than the migrated workspace's: a digest of the whole origin,
- *  so distinct origins never share a project, and two tabs migrating at once derive the same key. */
-async function originKey(origin:string){
-  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(origin)));
-  return `${LEGACY_KEY}-${[...digest.slice(0,8)].map(b=>b.toString(16).padStart(2,'0')).join('')}`;
-}
-
 /** The project list and every workspace this page has opened. Other tabs may add projects at any time, so the list is
  *  read again before each write and merged by key; nothing is ever removed from it here. */
 export class ProjectStore {
   records:ProjectRecord[]=[];
   last='';
-  /** Set when an earlier release's file could not be migrated; that file is left unchanged. */
-  error='';
   readonly workspaces=new Map<string,ProjectWorkspace>();
   /** Untouched starter workspaces: listed for the page that shows one, hidden from other pages' project menus. */
   readonly pristine=new Set<string>();
@@ -134,8 +123,6 @@ export class ProjectStore {
   constructor(private readonly makeKey:()=>string=()=>`p-${crypto.randomUUID().slice(0,8)}`){}
   load(fs:FileSystem){return this.loading??=this.restore(fs).catch(e=>{this.loading=undefined;throw e;});}
   private async restore(fs:FileSystem){
-    const text=await readText(fs,REGISTRY_FILE);
-    if(text===undefined)await this.migrate(fs);
     if(await this.collect(fs))await this.writeList(fs);
   }
   /** Picks up projects other tabs added since this page last read the list. */
@@ -240,69 +227,5 @@ export class ProjectStore {
       await fs.atomicWriteFile(REGISTRY_FILE,new TextEncoder().encode(JSON.stringify({version:1,projects:this.records,last:this.last})));
     });
     this.writes=write;return write;
-  }
-  /** Moves the single workspace, drafts and timeline of earlier releases into projects. Every input is read first and
-   *  every output is a pure function of them, so two tabs migrating at once write the same files. The list is written
-   *  last, so a failed migration runs again next time. The original files are never changed. */
-  private async migrate(fs:FileSystem){
-    const files=new Map<string,string>(),records=new Map<string,ProjectRecord>(),drafts=new Map<string,Record<string,string>>(),history=new Map<string,HistoryEntry[]>();
-    const problems:string[]=[];
-    const workspaceText=await readText(fs,WORKSPACE_FILE).catch(e=>{if((e as {code?:string}).code==='bake')throw e;problems.push('design.json');return undefined;});
-    const draftsText=await readText(fs,LEGACY_DRAFTS_FILE).catch(e=>{if((e as {code?:string}).code==='bake')throw e;problems.push('design-drafts.json');return undefined;});
-    const historyText=await readText(fs,LEGACY_HISTORY_FILE).catch(e=>{if((e as {code?:string}).code==='bake')throw e;problems.push('design-history.json');return undefined;});
-    let legacyUrl='';
-    const ensure=(key:string,name:string,url:string)=>{
-      if(records.has(key))return;
-      const workspace=createWorkspace();workspace.project={name,url,identity:''};
-      records.set(key,{key,name,url,identity:''});
-      files.set(projectFiles(key).workspace,JSON.stringify({version:1,workspace,active:workspace.views[0].id,selected:''}));
-    };
-    if(workspaceText!==undefined){
-      let name='Saved workspace';
-      try{
-        const value=JSON.parse(workspaceText),workspace=loadWorkspace(value?.workspace!==undefined?value.workspace:value);
-        name=(workspace.project.name||workspace.name||name).slice(0,120);legacyUrl=workspace.project.url;
-      }catch{/* Copied as it is: opening it reports that it cannot be read and pauses saving, as before. */}
-      records.set(LEGACY_KEY,{key:LEGACY_KEY,name,url:legacyUrl,identity:''});
-      files.set(projectFiles(LEGACY_KEY).workspace,workspaceText);
-    }
-    const owner=async(origin:string)=>{
-      if(origin===''||origin===legacyUrl){ensure(LEGACY_KEY,'Untitled','');return LEGACY_KEY;}
-      let url='';try{url=projectUrl(origin);}catch{return '';}
-      if(url===legacyUrl){ensure(LEGACY_KEY,'Untitled','');return LEGACY_KEY;}
-      const key=await originKey(url);
-      if(!validKey(key))return '';
-      ensure(key,url.replace(/^https?:\/\//,''),url);return key;
-    };
-    if(draftsText!==undefined){
-      try{
-        const data=JSON.parse(draftsText);
-        if(data.version!==1||!data.drafts||typeof data.drafts!=='object')throw new Error('drafts');
-        for(const [origin,state] of Object.entries(data.drafts)){
-          if(typeof state!=='string'||!state)continue;
-          const key=await owner(origin);if(!key){problems.push('design-drafts.json');continue;}
-          // Unverified: these drafts return only to an app that cannot say which it is at this origin, or after the person
-          // confirms which app made them.
-          drafts.set(key,{...drafts.get(key),[draftBucket('',new URL(origin).origin)]:state});
-        }
-      }catch{problems.push('design-drafts.json');}
-    }
-    if(historyText!==undefined){
-      try{
-        for(const entry of parseHistory(historyText)){
-          const key=await owner(entry.project??'');if(!key){problems.push('design-history.json');continue;}
-          history.set(key,[...history.get(key)??[],entry]);
-        }
-      }catch{problems.push('design-history.json');}
-    }
-    for(const [key,values] of drafts)files.set(projectFiles(key).drafts,JSON.stringify({version:2,drafts:values}));
-    for(const [key,entries] of history)files.set(projectFiles(key).history,JSON.stringify({version:1,entries}));
-    // Another tab may finish migrating first and save new work: a file that exists by now is newer, never replaced.
-    for(const key of records.keys())await fs.mkdir(projectFiles(key).dir);
-    for(const [path,text] of files)if(await readText(fs,path)===undefined)await fs.atomicWriteFile(path,new TextEncoder().encode(text));
-    this.records=[...records.values()];
-    this.last=records.has(LEGACY_KEY)?LEGACY_KEY:this.records[0]?.key??'';
-    if(await readText(fs,REGISTRY_FILE)===undefined)await fs.atomicWriteFile(REGISTRY_FILE,new TextEncoder().encode(JSON.stringify({version:1,projects:this.records,last:this.last})));
-    if(problems.length)this.error=`Some saved data from an earlier version could not be moved (${[...new Set(problems)].join(', ')}). It was left unchanged.`;
   }
 }

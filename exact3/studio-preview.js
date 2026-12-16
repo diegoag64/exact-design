@@ -355,10 +355,15 @@ export function mountEditor(node, signal) {
     /* Contract hides closed menus even before the module starts. Only
        the browser's open popover belongs in the tab sequence. */
     main [popover="auto"]:popover-open { display: flex !important; }
-    /* Give the plan chevron four pixels from each adjacent button while
-       keeping the icons and toolbar edges in place. */
-    main [data-testid="toggle-plan"] { width: 28px !important; padding-right: 2px !important; }
-    main [data-testid="toggle-chat"] { width: 28px !important; padding-left: 2px !important; }
+    /* Share any shortage equally, keeping dividers and icons intact. */
+    main [data-center="x"]:has([data-testid="select-tool"]) {
+      max-width: max(316px, 100% - 16px);
+    }
+    main [data-center="x"]:has([data-testid="select-tool"]) button {
+      flex-shrink: 1 !important;
+      min-width: 24px;
+      padding-inline: 4px !important;
+    }
     @media (forced-colors: none) {
       main select:not([multiple]) {
         --caret: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));

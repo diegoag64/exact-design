@@ -1,6 +1,4 @@
-import type {FileSystem} from './app.contract.d.ts';
-/** The shared drafts file of earlier releases, keyed by app origin. Read once to migrate it, then left unchanged. */
-export const LEGACY_DRAFTS_FILE='app:/data/design-drafts.json';
+import type {FileSystem} from './host';
 /** Drafts survive editor reloads, separately from both source and workspace. Each project keeps its own file, and inside
  *  it each draft belongs to the app it was made against: its verified identity, or `origin:<address>` for an app that
  *  cannot say which it is. A different app that later answers at the project's address never receives another's drafts. */

@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 
 // Text and icons keep their contrast over every interaction fill (WCAG 2.2: 4.5:1 for text,
 // 3:1 for icons). Hover keeps surface.hover-wash over a control while it is pressed.
-const theme = readFileSync(resolve(import.meta.dir, 'app.forma'), 'utf8');
+const theme = readFileSync(resolve(import.meta.dir, '../exact3/studio/app.forma'), 'utf8');
 function token(name: string, scheme: 'light' | 'dark'): number[] {
   const value = theme.match(new RegExp(`^\\s*${name.replace('.', '\\.')} = (.+)$`, 'm'))![1];
   const pair = value.match(/light-dark\((#[0-9a-f]+), (#[0-9a-f]+)\)/i);

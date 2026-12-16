@@ -59,16 +59,19 @@ export function projectMap(map: MapData, dir: string, paths: string[]) {
 }
 
 export type Build = {
+  dev?: import('../exact3/dev-server').DevSource;
   dir: string;
   map: MapData;
   files: Record<string, string>;
   ir: unknown;
   compiler: string;
-  validate: (dir: string, changes: Record<string, string | null>) => void | Promise<void>;
   sdk: string;
   hold: (changes?: SourceChange[]) => Promise<HeldBuild>;
 };
 export const builds = new Map<string, Build>();
+// A preview can simulate a selection without gaining a writable project.
+export type Inspection = (body: any) => any;
+export const previewInspections = new Map<string, Inspection>();
 export async function digests(dir: string, files: string[]) {
   const entries = await Promise.all(
     files.map(async (file) => [
@@ -92,7 +95,7 @@ export class LocalInspection {
     const build = builds.get(this.origin);
     if (!build) throw Error('The Exact3 app has stopped.');
     const { map, files, dir, ir } = build;
-    if (body.method === 'hello') return { protocol: 'forma/1.18', local: true, app: dir, files, builds: [] };
+    if (body.method === 'hello') return { local: true, app: dir, files, builds: [] };
     if (body.method === 'inspect') {
       for (const frame of bridge?.frames.values() ?? []) {
         if (frame.build === body.build) {
@@ -130,7 +133,7 @@ export class LocalInspection {
         });
       }
     }
-    return { epoch: this.origin, seq: 0, files, events };
+    return { epoch: build.dev?.run ?? this.origin, seq: 0, files, events };
   }
   close(bridge: ElementBridge | null) {
     for (const frame of this.inspected) bridge?.send(frame, 'inspect', 'off');

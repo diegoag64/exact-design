@@ -115,6 +115,24 @@ export async function studioChat(browser, studio, fixture) {
   }
 }
 
+async function assertToolbarSpacing(page, width) {
+  const ids = ['toggle-plan', 'plan-options', 'toggle-chat', 'toggle-timeline', 'toggle-native'];
+  await page.waitForFunction(({ ids, width }) => {
+    const button = id => document.querySelector('[data-testid="' + id + '"]');
+    const tools = ids.map(button);
+    const boxes = tools.map(tool => tool.getBoundingClientRect());
+    const zoom = button('appearance').getBoundingClientRect();
+    const last = boxes.at(-1);
+    return last.right <= width && (zoom.bottom <= last.top || zoom.left >= last.right) &&
+      boxes.every((box, i) => {
+        const icon = tools[i].querySelector('svg, img').getBoundingClientRect();
+        return box.width >= 24 && Math.abs(box.width - boxes[0].width) < 0.1 &&
+          Math.abs(icon.x + icon.width / 2 - box.x - box.width / 2) < 0.1 &&
+          (!i || Math.abs(box.left - boxes[i - 1].right - 2) < 0.1);
+      });
+  }, { ids, width });
+}
+
 export async function studioInteractions(browser, studio) {
   const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
@@ -138,6 +156,10 @@ export async function studioInteractions(browser, studio) {
     await checkTarget(page.getByTestId('fold-group-screen-1'));
     await checkTarget(page.getByTestId('plan-options'));
     await checkTarget(page.getByTestId('toggle-plan'));
+    for (const width of [1100, 390, desktop.width]) {
+      await page.setViewportSize({ ...desktop, width });
+      await assertToolbarSpacing(page, width);
+    }
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.getByTestId('export').click();

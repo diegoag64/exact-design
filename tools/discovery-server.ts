@@ -13,7 +13,10 @@ function localOrigin(origin: string): boolean {
   catch { return false; }
 }
 export async function readRoutes(origin: string, request: typeof fetch = fetch) {
-  const response = await request(`${projectUrl(origin)}/routes.json`, {redirect:'error', signal:AbortSignal.timeout(4000), headers:{accept:'application/json'}});
+  const dev = exact3Builds.get(origin)?.dev;
+  const endpoint = projectUrl(origin) + '/routes.json';
+  const response = dev ? await dev.preview(new Request(endpoint)) :
+    await request(endpoint, {redirect:'error', signal:AbortSignal.timeout(4000), headers:{accept:'application/json'}});
   if (!response.ok) throw new Error('No route manifest found. You can still enter a route manually.');
   const reader=response.body?.getReader();
   if (!reader) throw new Error('The route manifest is empty.');
@@ -52,14 +55,14 @@ const expoModule=():Promise<ExpoModule>=>process.env.EXACT_DESIGN_TEST==='1'?imp
 /** The chat can start an agent and write source, so only the studio's own page may ask: other local pages, such as an
  *  app's preview, also have loopback origins. Programs send no Origin. Test launchers use private ports and a fixture. */
 const fromStudio=(origin:string|null,studioPort:number)=>!origin||process.env.EXACT_DESIGN_TEST==='1'||[`http://127.0.0.1:${studioPort}`,`http://localhost:${studioPort}`].includes(origin);
-export function startDiscoveryServer(port=5175,studioPort: number | null=5173,agents?:import('./agent-chat').AgentService) {
+export function startDiscoveryServer(port=5275,studioPort: number | null=5273,agents?:import('./agent-chat').AgentService,attach?:(origin:string)=>Promise<unknown>) {
   return Bun.serve({hostname:'127.0.0.1',port,maxRequestBodySize:524288,idleTimeout:255,
     async fetch(req) {
       const url=new URL(req.url), origin=req.headers.get('origin');
       // The native launcher calls this private helper directly. No browser origin is trusted.
       if(studioPort===null && origin!==null)return new Response('Forbidden',{status:403});
       if(url.hostname!=='127.0.0.1' || (origin && !localOrigin(origin))) return new Response('Forbidden',{status:403});
-      const headers = { 'access-control-allow-origin':origin??'http://127.0.0.1:5173', 'access-control-allow-methods':'GET, POST, OPTIONS', 'access-control-allow-headers':'content-type', 'cache-control':'no-store', vary:'Origin' };
+      const headers = { 'access-control-allow-origin':origin??'http://127.0.0.1:5273', 'access-control-allow-methods':'GET, POST, OPTIONS', 'access-control-allow-headers':'content-type', 'cache-control':'no-store', vary:'Origin' };
       if(url.pathname==='/health' && req.method==='GET') return Response.json({service:'exact-design-discovery'},{headers});
       // Native screenshots: the real service, or a canned fixture under the test launchers.
       if(url.pathname.startsWith('/native/shot/')&&req.method==='GET'){
@@ -99,13 +102,16 @@ export function startDiscoveryServer(port=5175,studioPort: number | null=5173,ag
           catch(e) {return Response.json({ok:false,error:e instanceof Error?e.message:'Could not update the app.'},{headers});}
         }
         if(typeof body?.url!=='string') throw new Error('Choose a project server first.');
+        if(attach && (url.pathname==='/identify'||url.pathname==='/discover') &&
+            (!origin || origin===`http://127.0.0.1:${studioPort}`) && localPreview(body.url))
+          await attach(new URL(projectUrl(body.url)).origin);
         if(url.pathname==='/identify')return Response.json(await identifyApp(body.url),{headers});
-        const routes=await readRoutes(body.url),origin=projectUrl(body.url);
+        const routes=await readRoutes(body.url),project=projectUrl(body.url);
         // Preview states from the app's preview-states.json: concrete screens backed by fixture data.
         // A file that does not read keeps the bridge's last good states and is reported beside the routes.
-        const found=await previewStatesFor(origin);
-        if(!found.error&&localPreview(origin))bridgeFor(origin).setPreviewStates(found.states);
-        return Response.json({...discovered(routes,found),error:'',notice:found.error,bridge:localPreview(origin)?bridgeFor(origin).origin:''},{headers});
+        const found=await previewStatesFor(project);
+        if(!found.error&&localPreview(project))bridgeFor(project).setPreviewStates(found.states);
+        return Response.json({...discovered(routes,found),error:'',notice:found.error,bridge:localPreview(project)?bridgeFor(project).origin:''},{headers});
       } catch(e) {
         const message=e instanceof Error ? e.message : '';
         const error=message.includes('manifest') || message.startsWith('Use a ') || message.startsWith('Choose a ') ? message : 'Couldn’t reach the project. Check that its dev server is running, then refresh.';
@@ -116,6 +122,6 @@ export function startDiscoveryServer(port=5175,studioPort: number | null=5173,ag
 }
 if(import.meta.main) {
   if(process.env.EXACT_DESIGN_TEST==='1') (await import('./discovery-fixture')).startDiscoveryFixture();
-  const server=startDiscoveryServer(Number(process.env.PORT??5175));
+  const server=startDiscoveryServer(Number(process.env.PORT??5275));
   console.log(`Screen discovery: ${server.url}`);
 }

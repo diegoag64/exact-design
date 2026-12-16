@@ -4,14 +4,14 @@
 
 - For setup, commands, test ports, or source ownership, read [docs/development.md](docs/development.md).
 - Before changing studio controls, theme tokens, icons, or canvas interactions, read [docs/studio-design-system.md](docs/studio-design-system.md).
-- For user workflows, read [docs/use-the-studio.md](docs/use-the-studio.md). For Ember changes, also read [examples/ember/README.md](examples/ember/README.md). For Waymark changes, read [examples/waymark/README.md](examples/waymark/README.md).
-- Before writing Exact Contract, read `.exact-sdk/docs/start-here.md`. Run SDK lookup commands from the app directory, such as `bun exact.mjs contract vocab <name>`.
+- For user workflows, read [docs/use-the-studio.md](docs/use-the-studio.md).
+- Before writing Slate, read the pinned SDK’s `contract/reference/docs/reference.md`. Run `bun run setup` to install it under `.exact/exact3-sdk-<revision>`. Use the matching target’s `debug/contract vocab <name>` from the app directory.
 
 ## Preserve repository boundaries
 
-Use root package scripts for development and checks. They configure the SDK, helper, and test environment. Keep the SDK revision in `tools/setup.mjs` pinned unless the task includes an SDK upgrade.
+Use root package scripts for development and checks. They configure the SDK, helper, and test environment. Keep the SDK revision in `exact3/sdk.mjs` pinned unless the task includes an SDK upgrade.
 
-Keep generated `exact.mjs` files and `exact:begin` instruction blocks intact. Add project guidance outside those blocks. Generate `studio/icons.contract` with `bun run icons` after changing the vendored icon inputs.
+Generate `exact3/studio/icons.contract` with `bun run icons` after changing the vendored icon inputs.
 
 Keep drafts separate from source writes. Preserve digest checks and compiler validation for the complete Apply batch. Use source-map identities for editable elements, including shared styles and repeated instances.
 
@@ -21,8 +21,7 @@ Keep workspace and camera state in the existing Contract and model. Browser modu
 
 - Give independent reviewers the same neutral brief. Prepare clean base and head inputs once when practical. Share read-only inputs and let each reviewer choose what to investigate. Keep probes, writable caches and ports private to each run.
 - Check the SDK pin for each revision. Reuse artifacts and test logs only when the source revision, SDK and build options match. Keep user drafts and running sessions out of comparisons. Exercise Apply only in disposable copies.
-- For the SDK configured by `tools/setup.mjs`, check `git -C .exact-sdk rev-parse HEAD` against the pin. The isolated UI checks reuse that SDK and copy current sources, including untracked files. Run them from a clean revision.
-- On branches with `exact3/sdk.mjs`, use its SDK selection and revision-specific target. Never switch a sibling checkout to satisfy a pin. A clean archive omits `.exact/exact3-target-<revision>`. On macOS, use `cp -cR` to clone a matching target into the same relative location in each fresh scratch export before running `bun run setup:exact3`. Check the revision marker and rebuild after SDK or adapter changes. Never share a writable Cargo target between reviewers.
+- Use the SDK selection in `exact3/sdk.mjs` and its revision-specific target. Never switch a sibling checkout to satisfy a pin. A clean archive omits `.exact/exact3-target-<revision>`. On macOS, use `cp -cR` to clone a matching target into the same relative location in each fresh scratch export before running `bun run setup:exact3`. Check the revision marker and rebuild after SDK or adapter changes. Never share a writable Cargo target between reviewers.
 - If cloning is unavailable, use an equivalent verified publication or a smaller check where sufficient. Build from source when necessary. Follow the checks below and report any limits on the comparison.
 
 ## Temporary Exact3 review builds
@@ -33,20 +32,15 @@ After all consumers finish, stop your temporary servers, leave the exports and r
 
 ## Verify changes
 
-Use the root package scripts to select checks for the changed behavior:
+| Change | Checks |
+| --- | --- |
+| Shared model, service, storage or source adapter | `bun run test` |
+| Studio or Ember behavior, previews and editing | `bun run test:ui` |
+| UI, layout or publication | `bun run verify` and `bun run build` |
+| Native Studio | `bun run check:exact3:macos` and `bun run test:exact3:macos` |
+| Documentation | Check local links and commands, then run `git diff --check` |
 
-- Model, persistence, source adapter, or service changes: `bun run test`.
-- Studio interaction or state changes: `bun run test:ui`.
-- Browser input, preview, or app-editing changes: `bun run test:preview`.
-- Studio UI or layout changes: `bun run verify` and `bun run build`.
-- Ember behavior changes: `bun tools/demo.mjs test web`.
-- Waymark behavior changes: `bun tools/demo.mjs --app waymark test web`.
-- Lumen behavior changes: `bun tools/demo.mjs --app lumen test web`.
-- Documentation-only changes: check local links, command names, and `git diff --check`.
-
-`test:ui` and `verify` run in temporary copies with private ports. Preserve the user's running studio and demo. See `docs/development.md` for verification artifacts and socket-permission failures.
-
-Report the checks run, failures, and untested behavior. Attribute a failure to an existing issue only with evidence.
+The browser suite uses a disposable Ember copy and private ports. Keep live sessions running. Exercise Apply only on scratch sources. Report the checks run, failures and untested behavior. Attribute failures to earlier issues only with evidence.
 
 ## Maintain documentation
 

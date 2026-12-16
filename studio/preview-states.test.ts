@@ -1,24 +1,11 @@
 import {test,expect} from 'bun:test';
 import {runInNewContext} from 'node:vm';
-import {readFileSync} from 'node:fs';
 import {ElementBridge} from '../tools/element-bridge';
-import {fixtureSpec,launchedState,previewState,stateScript} from '../tools/preview-states';
-// The pinned SDK's own reader of the launch table: the format this adapter must keep matching.
-import {parseFaults} from '../.exact-sdk/host/web/faults.js';
-
+import {previewState,stateScript} from '../tools/preview-states';
 const signedIn={id:'signed-in',store:{'session.token':'fixture-token','session.server':'https://api.test'},fetch:[
   {prefix:'https://api.test/rpc/me',status:200,body:{name:'Ada'}},
   {prefix:'https://api.test/rpc/notes',method:'post',status:503,headers:{'Retry-After':'1'},body:'Busy',afterMs:20},
 ]};
-
-test('preview fixtures use the launch table format the pinned SDK reads',()=>{
-  const entries=parseFaults(fixtureSpec(previewState(signedIn)));
-  expect(entries.map((e:any)=>[e.prefix,e.method,e.armed,e.left,e.response])).toEqual([
-    ['https://api.test/rpc/me',undefined,true,null,{status:200,headers:{'content-type':'application/json'},body:'{"name":"Ada"}'}],
-    ['https://api.test/rpc/notes','POST',true,null,{status:503,headers:{'retry-after':'1','content-type':'text/plain; charset=utf-8'},body:'Busy',afterMs:20}],
-  ]);
-  expect(fixtureSpec(previewState({id:'empty'}))).toBe('');
-});
 
 test('invalid preview states are refused with the reason the SDK would give',()=>{
   const answer=(fields:Record<string,unknown>)=>()=>previewState({id:'state',fetch:[{prefix:'https://api.test/',status:200,...fields}]});
@@ -39,99 +26,24 @@ test('invalid preview states are refused with the reason the SDK would give',()=
   }finally{bridge.server.stop(true);}
 });
 
-test('launch parameters name a state only when they carry the whole handshake',()=>{
-  expect(launchedState(new URLSearchParams('agent=1&failFetch=1&storage=exact-design-signed-in'))).toBe('signed-in');
-  expect(launchedState(new URLSearchParams('agent&failFetch=1&storage=exact-design-signed-in'))).toBe('signed-in');
-  expect(launchedState(new URLSearchParams('failFetch=1&storage=exact-design-signed-in'))).toBeNull();
-  expect(launchedState(new URLSearchParams('agent=1&storage=exact-design-signed-in'))).toBeNull();
-  expect(launchedState(new URLSearchParams('agent=1&failFetch=1&storage=mine'))).toBeNull();
-});
-
-test('a state frame is launched in agent mode with its fixtures and keeps them on later requests',async()=>{
-  const seen:{path:string;faults:string|null}[]=[];
-  const page=`<!doctype html>\n<meta charset="utf-8">\n<meta name="exact-scheme" content="exact.state.@abc123/#scheme" data-development>\n<script>original()</script>`;
-  const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>{
-    const url=new URL(req.url);seen.push({path:url.pathname+url.search,faults:req.headers.get('x-exact-faults')});
-    return new Response(url.pathname.endsWith('.js')?'export{}':page,{headers:{'content-type':url.pathname.endsWith('.js')?'text/javascript':'text/html'}});
-  }}),bridge=new ElementBridge(app.url.origin);
-  try{
-    bridge.setPreviewStates([signedIn]);
-    const missing=await fetch(bridge.origin+'/notes?__ed_state=nope&__ed_frame=f1');
-    expect(missing.status).toBe(404);expect(await missing.text()).toBe('No preview state named "nope".');
-    expect(seen).toEqual([]);
-
-    const launch=await fetch(bridge.origin+'/notes/7?view=all&__ed_state=signed-in&__ed_frame=f1',{redirect:'manual'});
-    expect(launch.status).toBe(307);expect(seen).toEqual([]);
-    const location=new URL(launch.headers.get('location')!,bridge.origin);
-    expect(location.pathname).toBe('/notes/7');
-    expect(Object.fromEntries(location.searchParams)).toEqual({view:'all',__ed_state:'signed-in',__ed_frame:'f1',agent:'1',storage:'exact-design-signed-in',failFetch:'1'});
-
-    const html=await(await fetch(location)).text();
-    expect(seen.at(-1)!.path).toBe('/notes/7?view=all&agent=1&storage=exact-design-signed-in&failFetch=1');
-    expect(Buffer.from(seen.at(-1)!.faults!,'base64').toString()).toBe(fixtureSpec(previewState(signedIn)));
-    const state=html.indexOf('data-exact-design-state');
-    expect(state).toBeGreaterThanOrEqual(0);
-    expect(state).toBeLessThan(html.indexOf('/__exact_design/canvas-input-client.js'));
-    expect(state).toBeLessThan(html.indexOf('original()'));
-    expect(html).toContain('"exact.secret.@abc123/session.token","fixture-token"');
-
-    // In-app navigation and dev-loop reloads keep the SDK's launch parameters, not Studio's.
-    await fetch(bridge.origin+'/notes/8?agent=1&storage=exact-design-signed-in&failFetch=1');
-    expect(seen.at(-1)!.faults).toBe(seen.at(-2)!.faults);
-
-    // Other requests never carry a fixture table, even one the page sent itself.
-    await fetch(bridge.origin+'/notes?__ed_frame=f2',{headers:{'x-exact-faults':'Zm9yZ2Vk'}});
-    expect(seen.at(-1)).toEqual({path:'/notes',faults:null});
-    const plain=await(await fetch(bridge.origin+'/notes?__ed_frame=f2')).text();
-    expect(plain).not.toContain('data-exact-design-state');
-    await fetch(bridge.origin+'/.exact/gen/app.js?failFetch=1',{headers:{'x-exact-faults':'Zm9yZ2Vk'}});
-    expect(seen.at(-1)!.faults).toBeNull();
-
-    bridge.setPreviewStates([]);
-    expect((await fetch(bridge.origin+'/notes/8?agent=1&storage=exact-design-signed-in&failFetch=1')).status).toBe(404);
-  }finally{bridge.server.stop(true);app.stop(true);}
-});
-
-test('the state script seeds a private store, arms the fixtures and settles the clock after load and input',async()=>{
-  const html='<meta name="exact-scheme" content="exact.state.@abc123/#scheme">';
-  const script=stateScript(previewState(signedIn),html).replace(/^<script[^>]*>|<\/script>$/g,'');
-  const listeners=new Map<string,Function[]>(),asked:any[]=[],later:Function[]=[];
-  const shared={getItem:()=>'shared'};
-  // The hold that keeps the page invisible until it settles: a style element at the end of <html>.
-  const posted:unknown[]=[];
-  const hold={text:'',removed:false,setAttribute(){},set textContent(v:string){this.text=v;},remove(){this.removed=true;}},appended:any[]=[];
-  const window:any={localStorage:shared,document:{readyState:'loading',createElement:()=>hold,documentElement:{append:(el:any)=>appended.push(el)}},
-    addEventListener:(type:string,fn:Function)=>listeners.set(type,[...(listeners.get(type)??[]),fn]),
-    // Short waits run at once; the 4 s fallback is kept for the test to run.
-    setTimeout:(fn:Function,ms=0)=>{if(ms>=1000)later.push(fn);else queueMicrotask(()=>fn());return 1;},clearTimeout:()=>{},
-    requestAnimationFrame:(fn:Function)=>queueMicrotask(()=>fn()),parent:{postMessage:(data:unknown,target:string)=>posted.push([data,target])}};
-  window.window=window;window.globalThis=window;
-  runInNewContext(script,window);
-  const store=window.localStorage;
-  expect(store).not.toBe(shared);
-  expect(store.getItem('exact.secret.@abc123/session.token')).toBe('fixture-token');
-  store.setItem('exact.secret.@abc123/draft','x');expect(store.length).toBe(3);store.removeItem('exact.secret.@abc123/draft');
-  expect(window.__exactLaunchFaults).toBe(fixtureSpec(previewState(signedIn)));
-  expect(appended).toEqual([hold]);expect(hold.text).toBe('html{opacity:0!important}');expect(hold.removed).toBe(false);
-
-  window.exact={agentSettled:async(req:any)=>{asked.push(req);return {settled:true};}};
-  listeners.get('load')![0]();
-  await new Promise(r=>setTimeout(r,10));
-  expect(asked).toEqual([{op:'clock',data:true},{op:'clock',settle:true}]);
-  // Settled, so the page shows; a page that never settles shows after 4 s.
-  expect(hold.removed).toBe(true);
-  expect(posted).toEqual([['exact-design:preview-shown','*']]);
-  expect(later.length).toBe(1);
-  // The 4 s fallback after a settle tells the studio nothing again.
-  later[0]();expect(posted.length).toBe(1);
-  listeners.get('pointerup')![0]();
-  await new Promise(r=>setTimeout(r,10));
-  expect(asked.length).toBe(4);
+test('fixture frames isolate local storage and intercept only matching requests',async()=>{
+  const script=stateScript(previewState({...signedIn,fetch:[...signedIn.fetch,{prefix:'https://blocked.test/',fail:true}]}))
+    .replace(/^<script[^>]*>|<\/script>$/g,'');
+  const context:any={URL,Response,location:{href:'https://api.test/'},document:{readyState:'loading',
+    createElement:()=>({setAttribute(){}}),documentElement:{append(){}}},addEventListener(){},setTimeout:(fn:Function,ms:number)=>ms<1000&&fn(),
+    fetch:async()=>new Response('live')};
+  context.window=context;
+  runInNewContext(script,context);
+  expect(context.localStorage.getItem('session.token')).toBe('fixture-token');
+  expect(await (await context.fetch('/rpc/me')).json()).toEqual({name:'Ada'});
+  expect(await (await context.fetch('/rpc/notes')).text()).toBe('live');
+  expect((await context.fetch('/rpc/notes',{method:'post'})).status).toBe(503);
+  await expect(context.fetch('https://blocked.test/')).rejects.toThrow('blocked');
 });
 
 test('built-in previews signal readiness only on the editor port, regardless of load order',()=>{
   const origin='http://127.0.0.1:5273';
-  const script=stateScript(previewState(signedIn),'',origin).replace(/^<script[^>]*>|<\/script>$/g,'');
+  const script=stateScript(previewState(signedIn),origin).replace(/^<script[^>]*>|<\/script>$/g,'');
   for(const early of [true,false]){
     const parent={},messages:string[]=[];
     let show!:Function,connect!:Function;
@@ -151,20 +63,6 @@ test('built-in previews signal readiness only on the editor port, regardless of 
     show();
     expect(messages).toEqual(['exact-design:preview-shown']);
   }
-});
-
-test('a state frame leaves the shared preview state, so its own fixtures answer its data',()=>{
-  const client=readFileSync(new URL('../tools/shared-state-client.js',import.meta.url),'utf8');
-  const install=(flag:boolean)=>{
-    const window:any={__exactDesignHub:{available:true,send:()=>{},listen:()=>{}},location:{pathname:'/notes'}};
-    if(flag)runInNewContext(stateScript(previewState(signedIn),'').replace(/^<script[^>]*>|<\/script>$/g,''),Object.assign(window,{window,globalThis:window,document:{readyState:'loading',createElement:()=>({setAttribute(){},remove(){}}),documentElement:{append(){}}},addEventListener:()=>{},setTimeout:()=>0,clearTimeout:()=>{}}));
-    runInNewContext(client,{window,location:window.location,addEventListener:()=>{}});
-    return window;
-  };
-  expect(typeof install(false).__exactDesignInstallRuntime).toBe('function');
-  const state=install(true);
-  expect(state.__exactDesignPreviewState).toBe('signed-in');
-  expect(state.__exactDesignInstallRuntime).toBeUndefined();
 });
 
 const compiled=(steps:object[][])=>async()=>JSON.stringify({tests:steps.map((s,i)=>({name:`t${i}`,steps:s})),properties:[]});
@@ -208,8 +106,6 @@ test('preview-states.json merges shared answers and store into each state and na
   expect(states[0].store).toEqual({'session.token':'t1','session.server':'https://api.test'});
   expect(states[1].fetch).toEqual([{prefix:'https://api.test/notes',status:200,headers:{'content-type':'application/json'},body:'[{"id":7}]'},{prefix:'https://api.test/me',fail:true}]);
   expect(states[1].store).toEqual({'session.server':'https://api.test'});
-  expect(fixtureSpec(states[1]).split('\n')[1]).toBe('https://api.test/me\t-\t-\t0\t1\t\t0');
-  expect(parseFaults(fixtureSpec(states[1]))[1]).toMatchObject({prefix:'https://api.test/me',armed:true,times:null});
   // The review of the data: where each shared entry comes from, and only what each state declares itself.
   expect(testData.fixtures).toBe('app.test.contract');
   expect(testData.answers.map(a=>[a.prefix,a.source,a.body])).toEqual([['https://api.test/me','fixtures','{"name":"Ada"}'],['https://api.test/notes','shared','[{"id":7}]']]);
@@ -317,7 +213,7 @@ test('only a registered folder whose app matches the project manifest is read',a
   expect((await previewStatesFor('http://127.0.0.1:1',{apps:[broken],request})).error).toBe('preview-states.json is not valid JSON.');
 });
 
-test('discovered states keep their readable path, and frames compare routes without the launch handshake',async()=>{
+test('discovered states keep their readable path, and frames compare routes without Studio parameters',async()=>{
   const {parseRoutes}=await import('./discovery');
   const {previewPath}=await import('../tools/preview-screens');
   expect(parseRoutes({routes:[
@@ -330,7 +226,6 @@ test('discovered states keep their readable path, and frames compare routes with
     {name:'Sneaky',route:'/x',dynamic:false,state:'',path:'/x'},
   ]);
   expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f')).toBe('/notes/7');
-  expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f&agent=1&storage=exact-design-note&failFetch=1')).toBe('/notes/7');
   expect(previewPath('http://127.0.0.1:9/notes/7?agent=1&storage=mine')).toBe('/notes/7?agent=1&storage=mine');
 });
 
@@ -339,7 +234,7 @@ test('a frame asking for a state the bridge lacks reloads the states once before
   let loads=0;bridge.stateLoader=async()=>{loads++;return [signedIn];};
   try{
     const launch=await fetch(bridge.origin+'/?__ed_state=signed-in',{redirect:'manual'});
-    expect(launch.status).toBe(307);expect(loads).toBe(1);
+    expect(launch.status).toBe(200);expect(loads).toBe(1);
     expect((await fetch(bridge.origin+'/?__ed_state=nope')).status).toBe(404);
     expect(loads).toBe(1);
     bridge.stateLoader=async()=>{throw new Error('unreadable');};
@@ -358,4 +253,11 @@ test('plain routes a preview state opens are left out of setup and Add all',asyn
     {name:'Chat',pattern:'/chat/7?__ed_state=chat',state:'chat',path:'/chat/7'},
   ]});
   expect([...coveredRoutes(routes)]).toEqual(['/','/settings']);
+});
+
+test('preview fixtures use the pinned compiler and normalize response headers',async()=>{
+  const {leadingAnswers}=await import('../tools/app-states');
+  const dir=await appDir({'app.test.contract':'answer fetch "https://api.test/me" with 200 {}\ntest "test"\n  tap "x"\n'});
+  const [answer]=await leadingAnswers(dir,'app.test.contract');
+  expect(answer.headers).toEqual({'content-type':'application/json'});
 });
