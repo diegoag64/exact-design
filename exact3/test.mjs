@@ -92,13 +92,6 @@ async function run(origin, body) {
       if (!started) {
         const entry = new URL(JSON.parse(config('at') || '"/"'), origin);
         await page.goto(entry.href);
-        // A focused scenario can be the first to register the fixture.
-        // Discovery reloads Studio before it can mount that project's frame.
-        if (process.env.DISCOVERY_APP && origin === studio &&
-            entry.searchParams.get('connect') === fixture && entry.searchParams.get('skip') === '1') {
-          await page.locator('[data-testid="canvas-stage"] iframe[src*="__ed_frame="]').first()
-            .waitFor({ state: 'attached', timeout: 15000 });
-        }
         started = true;
         await settle();
         if (line === 'reload') continue;

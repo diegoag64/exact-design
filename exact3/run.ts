@@ -82,7 +82,10 @@ const declared = testing && discover ? Bun.serve({
     : new Response('No manifest', { status: 404 }),
 }) : null;
 if (declared) extras.push(declared.url.origin);
-if (fixture && !discover) extras.push('http://127.0.0.1:' + fixture.port);
+// Contract scenarios switch this fixture's mode in place. Register it before
+// the first scenario so filtered runs never reload mid-step for discovery.
+// Runtime discovery tests use a separate, undeclared server below.
+if (fixture) extras.push(fixture.url.origin);
 const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
 const registry = discover ? previewRegistry(projects, port) : null;
 const buildOnly = process.argv.includes('--build');
