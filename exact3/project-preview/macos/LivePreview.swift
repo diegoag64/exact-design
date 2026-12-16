@@ -19,28 +19,26 @@ import WebKit
     return port
   }
 
-  // AppKit shrinks the page below 100% to preserve text metrics. Above
-  // 100%, WebKit needs a larger backing view to keep text sharp. Use the
-  // device dimensions here because AppKit rounds the outer canvas frame.
+  // Keep the backing scale fixed at the canvas zoom limit. Changing page
+  // zoom and frame separately exposes an intermediate CSS viewport, which
+  // can trigger breakpoints and clamp page and nested scroll positions.
+  private var renderScale: CGFloat { viewport == nil ? 1 : 3 }
+
+  private var pageFrame: NSRect {
+    guard let viewport else { return NSRect(origin: .zero, size: bounds.size) }
+    return NSRect(x: 0, y: 0, width: viewport.width * renderScale, height: viewport.height * renderScale)
+  }
+
   override func layout() {
     super.layout()
-    guard let web = browser else { return }
-    guard !bounds.isEmpty else { return }
-    let size = viewport ?? bounds.size
-    // Fractional page zoom can lose a CSS pixel at a breakpoint. Render
-    // at the next whole scale and let AppKit handle the remaining reduction.
-    let scale = max(1, ceil(max(bounds.width / size.width, bounds.height / size.height)))
-    // Increase zoom before growing the backing view, decrease it after
-    // shrinking. A temporarily larger CSS viewport clamps scroll offsets.
-    if web.pageZoom < scale { web.pageZoom = scale }
+    guard let web = browser, !bounds.isEmpty else { return }
     surface.frame = bounds
-    let page = NSRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
-    surface.bounds = page
-    web.frame = page
-    if web.pageZoom > scale { web.pageZoom = scale }
+    surface.bounds = pageFrame
+    if web.frame != pageFrame { web.frame = pageFrame }
   }
 
   func display(_ address: String, title: String, viewport: NSSize? = nil) {
+    self.viewport = viewport
     if source != address {
       close()
       source = address
@@ -52,15 +50,17 @@ import WebKit
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
-      let web = WKWebView(frame: NSRect(origin: .zero, size: viewport ?? bounds.size), configuration: config)
+      let web = WKWebView(frame: pageFrame, configuration: config)
+      web.pageZoom = renderScale
       web.navigationDelegate = self
       addSubview(surface)
       surface.addSubview(web)
       browser = web
       web.load(URLRequest(url: url))
+    } else if let web = browser, web.pageZoom != renderScale {
+      web.pageZoom = renderScale
     }
     browser?.setAccessibilityLabel(title)
-    self.viewport = viewport
     needsLayout = true
   }
 

@@ -33,7 +33,7 @@ precondition(first.title == "Settled")
   return ratio!
 }
 let nativeRatio = pixelRatio()
-@MainActor func checkViewport(_ size: NSSize, scale: CGFloat = 1) {
+@MainActor func checkViewport(_ size: NSSize, scale: CGFloat = 3) {
   preview.layoutSubtreeIfNeeded()
   precondition(preview.browser === first && first.pageZoom == scale)
   let rect = first.convert(first.bounds, to: preview)
@@ -70,23 +70,37 @@ first.evaluateJavaScript("""
   """)
 checkScroll()
 preview.setFrameSize(NSSize(width: 429, height: 928))
-checkViewport(phone, scale: 2)
+checkViewport(phone)
 checkScroll()
 preview.setFrameSize(phone)
 checkViewport(phone)
 checkScroll()
-// Check fractional zoom, maximum zoom, and the return to a small frame.
-preview.setFrameSize(NSSize(width: 472, height: 1021))
-checkViewport(phone, scale: 2)
-preview.setFrameSize(NSSize(width: 585, height: 1266))
-checkViewport(phone, scale: 2)
-preview.setFrameSize(NSSize(width: 1170, height: 2532))
-checkViewport(phone, scale: 3)
-preview.setFrameSize(NSSize(width: 82, height: 178))
-checkViewport(phone)
+// A transient phone breakpoint can collapse a responsive panel even if
+// the final viewport is correct. Track resize events as well as offsets.
+first.evaluateJavaScript("""
+  document.body.style.height = '300vh';
+  document.querySelector('main div').style.height = '300vh';
+  document.head.insertAdjacentHTML('beforeend',
+    '<style>@media (max-width: 320px) { main { display:none } }</style>');
+  window.scrollTo(0, 1100);
+  document.querySelector('main').scrollTop = 1100;
+  window.unexpectedWidths = [];
+  addEventListener('resize', () => {
+    if (innerWidth !== 390) unexpectedWidths.push(innerWidth);
+  });
+  """)
 checkScroll()
+for (width, height) in [(429, 928), (472, 1021), (585, 1266), (1170, 2532), (82, 178), (390, 844)] {
+  preview.setFrameSize(NSSize(width: width, height: height))
+  checkViewport(phone)
+  checkScroll()
+}
+var widths: [Int]?
+first.evaluateJavaScript("window.unexpectedWidths") { value, _ in widths = value as? [Int] }
+waitFor("responsive widths") { widths != nil }
+precondition(widths == [], "Canvas zoom changed CSS width: \(String(describing: widths))")
 preview.display(source, title: "Full size")
-checkViewport(preview.bounds.size)
+checkViewport(preview.bounds.size, scale: 1)
 for destination in [other + "/escape", "/redirect", "/file.bin"] {
   first.evaluateJavaScript("location.href = '\(destination)'")
   RunLoop.main.run(until: Date().addingTimeInterval(0.5))
