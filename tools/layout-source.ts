@@ -1,6 +1,6 @@
-import {builds as exact3Builds} from './exact3-inspection';
+import {validate} from '../exact3/validate';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFile,realpath,mkdir,cp,symlink,rename,rm,mkdtemp,readdir,lstat,stat,chmod} from 'node:fs/promises';
+import {readFile,realpath,rename,rm,stat,chmod} from 'node:fs/promises';
 import {resolve,relative,sep,dirname} from 'node:path';
 
 const enums:Record<string,string[]>={
@@ -66,37 +66,9 @@ export async function sourceLiteral(app:string,site:LayoutSite) {
 }
 /** `replacements` maps files to their new text; `null` checks the app without that file. */
 export async function checkLayout(app:string,file:string,source:string,replacements?:Record<string,string|null>) {
-  const build=[...exact3Builds.values()].find(b=>b.dir===app);
-  if(build)return build.validate(app,{[file]:source,...replacements});
-  const cache=resolve(app,'.exact');await mkdir(cache,{recursive:true});
-  const stage=await mkdtemp(resolve(cache,'layout-check-'));
-  try {
-    let count=0;
-    const filter=async(path:string)=>{
-      const rel=relative(app,path),parts=rel.split(sep);
-      if(parts.some(p=>['.exact','target','dist','.git','node_modules','assets'].includes(p)))return false;
-      if(++count>3000)throw new Error('This project is too large for local layout validation.');
-      return (await lstat(path)).isDirectory() || /\.(contract|forma|json)$/.test(path);
-    };
-    for(const name of await readdir(app)) {
-      const from=resolve(app,name);
-      if(await filter(from)) await cp(from,resolve(stage,name),{recursive:true,filter});
-    }
-    for(const name of ['assets','node_modules']) {try {await symlink(await realpath(resolve(app,name)),resolve(stage,name),'dir');}catch{/* optional */}}
-    const staged=resolve(stage,file);await mkdir(dirname(staged),{recursive:true});await Bun.write(staged,source);
-    for(const [name,text]of Object.entries(replacements??{})){const path=resolve(stage,name);if(text===null){await rm(path,{force:true});continue;}await mkdir(dirname(path),{recursive:true});await Bun.write(path,text);}
-    const compiler=resolve(import.meta.dir,'../.exact-sdk/target/debug/contract');
-    const process=Bun.spawn([compiler,'build',resolve(stage,'app.contract'),'--json','--errors-only'],{cwd:stage,stdout:'pipe',stderr:'pipe'});
-    const timer=setTimeout(()=>process.kill(),15000);
-    try {
-      const [out,err,code]=await Promise.all([new Response(process.stdout).text(),new Response(process.stderr).text(),process.exited]);
-      if(code!==0) {
-        let message='';try {const diagnostics=JSON.parse(out);message=diagnostics.find((d:any)=>d.message)?.message??'';}catch{}
-        throw new Error(message||err.trim().slice(0,300)||'Exact refused this layout change.');
-      }
-    } finally {clearTimeout(timer);}
-  } finally {await rm(stage,{recursive:true,force:true});}
+  await validate(app,{[file]:source,...replacements});
 }
+
 export type SourceInverse={file:string;before:string;after:string};
 export async function replaceSource(path:string,before:string,after:string) {
   const temp=path+'.exact-design-'+randomUUID();

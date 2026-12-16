@@ -7,7 +7,7 @@ import {applyDesignDraft,bindingKey,previewValue,type DesignBinding,type DesignP
 import {digest} from '../tools/layout-source';
 import {propertyCatalog} from '../tools/property-catalog';
 
-const source='component App\n  state wide = true\n  view\n    column width=(wide ? 240 : 120) border="1px solid #ffffff" // keep me\n      text "Hello" color="#ffffff"\n';
+const source='component App:\n  state wide = true\n  view:\n    column width=(wide ? 240 : 120) border="1px solid #ffffff": // keep me\n      text "Hello" color="#ffffff"\n';
 function patch(property:string,value:string,mode:'insert'|'replace'='insert'):DesignPatch{
   const line=source.split('\n')[3],col=mode==='insert'?5:line.indexOf(property+'=')+1;
   const binding:DesignBinding={file:'app.contract',line:4,col,property,mode,sha256:digest(source),shared:false},key=bindingKey(binding);
@@ -17,12 +17,14 @@ test('source ranges keep quoted values, balanced expressions and comments intact
   const at=attributeRange(source,{line:4,col:12,property:'width'});
   expect(at?.raw).toBe('(wide ? 240 : 120)');
   const insertion=elementInsertion(source,{line:4,col:5,property:'padding'});
-  expect(source.slice(insertion!)).toStartWith('// keep me');
+  expect(source.slice(insertion!)).toStartWith(': // keep me');
   expect(elementInsertion(source,{line:4,col:6,property:'padding'})).toBeNull();
   expect(attributeRange(source,{line:4,col:13,property:'width'})).toBeNull();
 });
 test('new properties and explicit expression overrides compile together without overwriting neighboring code',async()=>{
   const app=await mkdtemp(join(tmpdir(),'exact-properties-'));
+  await writeFile(join(app,'app.json'),JSON.stringify({name:'Test',app:{id:'dev.exactdesign.test',name:'Test'},host:{web:{}}}));
+
   try{
     const file=join(app,'app.contract');await writeFile(file,source);
     await applyDesignDraft(app,[patch('padding','12 24'),patch('gap','16'),patch('border-radius','8'),patch('opacity','0.75'),patch('border-width','2'),patch('width','320','replace')]);
@@ -34,6 +36,8 @@ test('new properties and explicit expression overrides compile together without 
 });
 test('catalog defaults are valid Contract properties, not merely browser CSS',async()=>{
   const app=await mkdtemp(join(tmpdir(),'exact-catalog-'));
+  await writeFile(join(app,'app.json'),JSON.stringify({name:'Test',app:{id:'dev.exactdesign.test',name:'Test'},host:{web:{}}}));
+
   try{
     const file=join(app,'app.contract');await writeFile(file,source);
     // Compile independently so shorthand/longhand defaults cannot hide errors.

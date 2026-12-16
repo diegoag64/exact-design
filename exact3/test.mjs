@@ -235,12 +235,6 @@ async function connection() {
     }
     const frames = await Promise.all(today.map((el) => el.contentFrame()));
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
-    if (await page.evaluate(() => typeof SharedWorker === 'function')) {
-      const engine = page.locator('iframe[title="Project data runtime"]');
-      await engine.first().waitFor({ state: 'attached' });
-      assert.equal(await engine.count(), 1, 'Expected one project runtime iframe');
-      assert.equal(new URL(await engine.getAttribute('src')).origin, new URL(frames[0].url()).origin);
-    }
     await get('preview').click();
     const preview = get('live-screen').locator('iframe[title="Live app preview"]');
     await preview.contentFrame().getByTestId('water-count').first().waitFor();
@@ -912,7 +906,7 @@ try {
     const suite = (
       await readFile(
         new URL(
-          name === 'studio' ? '../studio/app.test.contract' : '../examples/ember/app.test.contract',
+          `tests/${name === 'studio' ? 'studio' : 'ember'}.test.contract`,
           import.meta.url,
         ),
         'utf8',

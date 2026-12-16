@@ -1,4 +1,4 @@
-import {scopePreviewIdentity} from '../tools/preview-identity';
+import {inspectionFixture} from './inspection-fixture';
 import {test,expect} from 'bun:test';
 import {selectionPan} from './modules/web/canvas-navigation.js';
 import {installPlanRegions} from './modules/web/plan-regions.js';
@@ -315,20 +315,6 @@ test('preview proxy admits the native wrapper only on scoped preview pages',asyn
     expect(unscoped.headers.get('content-security-policy')).toBe(policy);
   }finally{bridge.server.stop(true);app.stop(true);}
 });
-test('preview proxy adapts the frame sampler chunk and passes unknown chunks through',async()=>{
-  const sampler='function w(e){e?.exactFlowCapture||(n=performance.now(),!h&&(h=requestAnimationFrame(S)))}export{t as createFrameSampler};';
-  const app=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>{
-    const path=new URL(req.url).pathname;
-    return new Response(path.endsWith('/frames-known.js')?sampler:'export const frames=1;',{headers:{'content-type':'text/javascript',etag:'"chunk"'}});
-  }}),bridge=new ElementBridge(app.url.origin);
-  try{
-    const known=await fetch(bridge.origin+'/.exact/gen/build/frames-known.js');
-    expect(await known.text()).toBe(sampler.replace('{e?.','{globalThis.__exactDesignCanvas===!0||e?.'));
-    expect(known.headers.get('cache-control')).toBe('no-store');expect(known.headers.get('etag')).toBeNull();
-    const unknown=await fetch(bridge.origin+'/.exact/gen/build/frames-other.js');
-    expect(await unknown.text()).toBe('export const frames=1;');expect(unknown.headers.get('etag')).toBe('"chunk"');
-  }finally{bridge.server.stop(true);app.stop(true);}
-});
 test('tree commands are scoped to a frame and the plan it reported',async()=>{
   const bridge=new ElementBridge('http://127.0.0.1:1');
   const node={id:'node',identity:'[2,[]]',path:'root/0:button',parent:'',depth:0,label:'Save',tag:'button',site:2,instance:[]};
@@ -410,12 +396,12 @@ test('selection restoration waits for the new plan and verifies the source locat
   const request=(async(url:string,init:any)=>{
     const body=JSON.parse(init.body);
     if(url.endsWith('/events')){const reply={files,events,seq:1,epoch:'run'};events=[];return Response.json(reply);}
-    if(body.method==='hello')return Response.json({ok:{protocol:'forma/1.18',files}});
+    if(body.method==='hello')return Response.json({ok:{files}});
     if(body.method==='inspect')return Response.json({ok:{builds:['page']}});
     if(body.method==='transaction'){files={'app.contract':'after'};return Response.json({ok:{files,inverse:'undo'}});}
     throw new Error('Unexpected request');
   }) as typeof fetch;
-  const s=new DesignSession('http://localhost:5174','fixture',request);
+  const s=new DesignSession('http://localhost:5174',inspectionFixture(request));
   const hovers:any[]=[];
   s.bridge={frames:new Map([['phone',frame]]),origin:'http://localhost:9999',select:(...args:any[])=>commands.push(args),linkedHover:(frame:string,id:string)=>hovers.push([frame,id])} as any;
   await s.start();
@@ -457,11 +443,11 @@ test('the first selection waits for instance paths in the next hierarchy snapsho
   const request=(async(url:string,init:any)=>{
     const body=JSON.parse(init.body);
     if(url.endsWith('/events')){const reply={files:{},events,seq:1,epoch:'run'};events=[];return Response.json(reply);}
-    return Response.json({ok:body.method==='hello'?{protocol:'forma/1.18',files:{}}:{builds:['page']}});
+    return Response.json({ok:body.method==='hello'?{files:{}}:{builds:['page']}});
   }) as typeof fetch;
   const node={id:'node',identity:'[12,[]]',path:'root/0:div',parent:'',depth:0,label:'Row',tag:'div',site:12,instance:[] as unknown[]};
   const frame={frame:'phone',build:'page',plan:'plan',inspecting:true,nodes:[node],seen:Date.now()};
-  const s=new DesignSession('http://localhost:5174','fixture',request);
+  const s=new DesignSession('http://localhost:5174',inspectionFixture(request));
   s.bridge={frames:new Map([['phone',frame]]),origin:'http://localhost:9999',select(){}} as any;await s.start();s.navigate('node');
   events=[{event:'selection',build:'page',site:12,instance:[{region:1,key:'home'}],source:{file:'app.contract',line:3},rows:[]}];
   expect((await s.poll()).selecting).toBe(true);expect(s.view().spacingId).toBe('');
@@ -472,11 +458,11 @@ test('picking the selected element again keeps its spacing measurement',async()=
   const request=(async(url:string,init:any)=>{
     const body=JSON.parse(init.body);
     if(url.endsWith('/events'))return Response.json({files:{},events:[],seq:1,epoch:'run'});
-    return Response.json({ok:body.method==='hello'?{protocol:'forma/1.18',files:{}}:{builds:['page']}});
+    return Response.json({ok:body.method==='hello'?{files:{}}:{builds:['page']}});
   }) as typeof fetch;
   const nodes=[{id:'card',identity:'[1,[]]',path:'root/0:div',parent:'',depth:0,label:'Card',tag:'div',site:1,instance:[]},{id:'title',identity:'[2,[]]',path:'root/0:div/0:span',parent:'card',depth:1,label:'Title',tag:'span',site:2,instance:[]}];
   const frame={frame:'phone',build:'page',plan:'plan',inspecting:true,nodes,seen:Date.now()};
-  const s=new DesignSession('http://localhost:5174','fixture',request);
+  const s=new DesignSession('http://localhost:5174',inspectionFixture(request));
   s.bridge={frames:new Map([['phone',frame]]),origin:'http://localhost:9999',select(){}} as any;await s.start();
   const boxes=[{key:'padding-top-0',property:'padding-top',x:0,y:0,width:100,height:20,labelX:50,labelY:10,value:'20',label:true,linked:1}];
   s.receivePreview(frame,{kind:'pick',id:'card'});
@@ -489,10 +475,10 @@ test('picking the selected element again keeps its spacing measurement',async()=
 });
 test('undo before a rebuild retains the source location and restores on the original plan',async()=>{
   let events:any[]=[];const commands:any[]=[];
-  const request=(async(url:string)=>url.endsWith('/events')?Response.json({files:{'app.contract':'before'},events:events.splice(0),seq:1,epoch:'run'}):Response.json({ok:{protocol:'forma/1.18',files:{'app.contract':'before'},builds:['page']}})) as typeof fetch;
+  const request=(async(url:string)=>url.endsWith('/events')?Response.json({files:{'app.contract':'before'},events:events.splice(0),seq:1,epoch:'run'}):Response.json({ok:{files:{'app.contract':'before'},builds:['page']}})) as typeof fetch;
   const node={id:'node',identity:'[2,[]]',path:'root/0:button',parent:'',depth:0,label:'Save',tag:'button',site:2,instance:[]};
   const frame={frame:'phone',page:'generation',build:'page',plan:'original-plan',inspecting:true,nodes:[node],seen:Date.now()};
-  const s=new DesignSession('http://localhost:5174','fixture',request);
+  const s=new DesignSession('http://localhost:5174',inspectionFixture(request));
   s.bridge={frames:new Map([['phone',frame]]),origin:'http://localhost:9999',select:(...args:any[])=>commands.push(args)} as any;
   await s.start();s.picked={frame:'phone',node};
   s.restoring={frame:'phone',path:node.path,file:'app.contract',line:3,col:1,sha:'after',before:'before',plan:'original-plan',sent:'',since:Date.now()};
@@ -508,7 +494,7 @@ test('canvas picks are pushed to the tree without waiting for the inspection pol
   const post=(path:string,body:any)=>fetch(bridge.origin+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   try{
     await post('/__exact_design/tree',{frame:'phone',page:'current',build:'build',plan:'plan',inspecting:true,nodes:[node]});
-    const session=new DesignSession('http://localhost:1','fixture');session.bridge=bridge;
+    const session=new DesignSession('http://localhost:1');session.bridge=bridge;
     bridge.feedback.add(session.receivePreview);
     const stream=session.preview.subscribe(new Request('http://localhost/events')).body!.getReader();await stream.read();
     expect((await post('/__exact_design/feedback',{kind:'pick',frame:'phone',page:'old',plan:'plan',id:'node'})).status).toBe(409);
@@ -857,19 +843,6 @@ test('selection outlines stay on viewports of the selected screen',async()=>{
     // Escape clears the selection, so no screen keeps an outline.
     bridge.deselect('welcome');expect(['phone','tablet','welcome','late'].map(hidden)).toEqual([true,true,true,true]);
   }finally{bridge.server.stop(true);}
-});
-
-test('each viewport scopes its stored build and inspector identity before Exact boots',()=>{
-  const html=`<script>const ch={nonce:null,registered:null},cp=false,bk=cp?'exact.dev.build:'+window.name:'exact.dev.build',bid=read(bk);const channel=new BroadcastChannel('exact.dev.build');sessionStorage.getItem('exact.dev.inspect');sessionStorage.getItem('exact.dev.inspect.left');m.install({fetch,report:rep,status});</script><script>app()</script>`;
-  const phone=scopePreviewIdentity(html,'phone'),tablet=scopePreviewIdentity(html,'tablet');
-  expect(phone).toContain(`bk=(cp?'exact.dev.build:'+window.name:'exact.dev.build')+":studio:phone",bid=`);
-  expect(phone).toContain('sessionStorage.getItem("exact.dev.inspect:studio:phone")');
-  expect(phone).toContain('sessionStorage.getItem("exact.dev.inspect:studio:phone.left")');
-  expect(phone).toContain('m.install({key:"exact.dev.inspect:studio:phone",fetch,report:rep,');
-  expect(phone).toContain("new BroadcastChannel('exact.dev.build')");
-  expect(tablet).toContain(':studio:tablet');expect(tablet).not.toContain(':studio:phone');
-  expect(scopePreviewIdentity(html,'')).toBe(html);
-  expect(scopePreviewIdentity('<script>app()</script>','phone')).toBe('<script>app()</script>');
 });
 
 test('a full frame table evicts frames left by closed pages, but never live ones',async()=>{

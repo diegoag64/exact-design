@@ -4576,10 +4576,10 @@ component Studio:
                         flex=1
                         background-color="transparent"
                         padding-left=0
-                        placeholder="http://127.0.0.1:5174"
+                        placeholder="http://127.0.0.1:5274"
                         aria-label="Project URL"
                         testId="project-url"
-                    text "Start the app with EXACT_TOOL_PORT set to this editor's port." class=CaptionText
+                    text "Start Ember with bun run dev or enter a local preview URL." class=CaptionText
                       color="ink.muted"
                   if libraryError != "":
                     row gap=8 align-items="flex-start" color=(dialogChoice == "" ? "ink.danger" : "ink.secondary"):

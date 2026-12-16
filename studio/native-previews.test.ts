@@ -30,7 +30,7 @@ async function fixture(options:{noXcode?:boolean;low?:boolean;buildFail?:boolean
     if(s==='xcrun --find simctl'){if(options.noXcode)throw new Error('Xcode missing');return `${SIMCTL}\n`;}
     if(args[0]==='xcrun')throw new Error('simctl must run directly');
     if(sub[0]==='boot'){if(booted.has(sub[1]))throw new Error('Unable to boot device in current state: Booted');booted.add(sub[1]);}
-    if(s.includes('native-build.mjs')){for(const chunk of ['   Compiling exact-core v0.1.0\n','host/apple: baked L=0; Swift embedded composition\n','[2 / 21] ExactCore\n[26 / 30] ExactIOS-product\nBuild complete! (6.43 sec)\n'])onOutput?.(chunk);if(options.buildFail)throw new Error('noise\nerror: compilation failed\nnoise');if(options.rewrite)await writeFile(join(appDir,'app.json'),JSON.stringify({...config,host:{ios:{}}}));return `host/apple: ${bundle} (cargo foo); built and signed`;}
+    if(s.includes('native-build.mjs')){for(const chunk of ['   Compiling exact-core v0.1.0\n','[2 / 21] ExactCore\n[26 / 30] ExactIOS-product\nBuild complete! (6.43 sec)\n'])onOutput?.(chunk);if(options.buildFail)throw new Error('noise\nerror: compilation failed\nnoise');if(options.rewrite)await writeFile(join(appDir,'app.json'),JSON.stringify({...config,host:{ios:{}}}));return `EXACT_SIMULATOR_BUNDLE=${bundle}`;}
     if(s.includes('list runtimes'))return JSON.stringify({runtimes});
     if(s.includes('list devices'))return JSON.stringify({devices:{[runtimes[1].identifier]:[{name:'Doom Exact iPhone',deviceTypeIdentifier:type,isAvailable:true,udid:'foreign',state:'Booted'},{name:'Exact Design iPhone 17',deviceTypeIdentifier:type,isAvailable:true,udid:'owned',state:booted.has('owned')?'Booted':'Shutdown'}]}});
     if(s.includes('screenshot')){const png=Buffer.alloc(24);Buffer.from('89504e470d0a1a0a','hex').copy(png);png.writeUInt32BE(1206,16);png.writeUInt32BE(2622,20);await writeFile(args.at(-1)!,png);}
@@ -139,13 +139,11 @@ test('runners have no memory gate by default; with one set, a device short of me
   const strict=await fixture({service:{memory:async()=>6*1024**3,axMemory:8*1024**3,notice:()=>{}}});await strict.app.start('a',frames);expect(strict.calls.some(c=>op(c)==='prepare')).toBe(false);
   expect(f.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','ready']);
 });
-test('EXACT_DESIGN_NATIVE_READINESS=pixel never opens a touch runner',()=>{
-  const saved=process.env.EXACT_DESIGN_NATIVE_READINESS;
-  try{
-    delete process.env.EXACT_DESIGN_NATIVE_READINESS;const ax=new NativePreviews({}).readiness as NativeReadiness;expect(ax.usesPixels('u')).toBe(false);expect(ax.needsOpen('u','app')).toBe(true);
-    process.env.EXACT_DESIGN_NATIVE_READINESS='pixel';const pixel=new NativePreviews({}).readiness as NativeReadiness;expect(pixel.usesPixels('u')).toBe(true);expect(pixel.needsOpen('u','app')).toBe(false);
-    pixel.prepare('u','app');expect(pixel.axReady('u')).toBe(false);
-  }finally{if(saved===undefined)delete process.env.EXACT_DESIGN_NATIVE_READINESS;else process.env.EXACT_DESIGN_NATIVE_READINESS=saved;}
+test('native previews use pixel readiness without opening a touch runner',()=>{
+  const pixel=new NativePreviews({}).readiness as NativeReadiness;
+  expect(pixel.usesPixels('u')).toBe(true);
+  expect(pixel.needsOpen('u','app')).toBe(false);
+  pixel.prepare('u','app');expect(pixel.axReady('u')).toBe(false);
 });
 test('at a job end each runner needs its own share of memory',async()=>{
   const prepared:string[]=[],notes:string[]=[];const readiness:Readiness={prepare:(udid)=>{prepared.push(udid);},needsOpen:(udid)=>udid!=='open',mark:async()=>{throw new Error('unused');},wait:async()=>'ready',close:async()=>{}};
@@ -357,22 +355,11 @@ test('app exit marks capture error and relaunches for the next screen',async()=>
   expect(opened(g.calls)).toEqual(['web+ember://diary/add','web+ember://','web+ember://diary/add']);});
 test('Mac capture and Expo reject a web-only project even when its manifest matches a registered app',async()=>{
   const f=await fixture(),origin='http://127.0.0.1:5274';
-  let folder:string|null=f.appDir;
-  const request=(async(input:string)=>{
-    const path=new URL(input).pathname;
-    if(path==='/manifest.json')return Response.json(JSON.parse(await readFile(join(f.appDir,'app.json'),'utf8')));
-    if(!folder)return new Response(null,{status:404});
-    if(path==='/__forma/token')return Response.json({token:'fixture'});
-    return Response.json({ok:{protocol:'forma/1.0',local:true,app:folder}});
-  }) as typeof fetch;
+  const request=(async()=>Response.json(JSON.parse(await readFile(join(f.appDir,'app.json'),'utf8')))) as typeof fetch;
   const service=new NativePreviews({...f.serviceOptions,requireVerifiedFolder:true,fetch:request});
   const expo=new ExpoSessions(service);
-  expect((await service.project(origin)).appDir).toBe(f.app.appDir);
-  // A different server takes over the very same port inside the registry cache interval.
-  for(folder of [null,join(f.appDir,'other')]){
-    await expect(service.project(origin)).rejects.toThrow('folder');
-    await expect(expo.project(origin)).rejects.toThrow('folder');
-  }
+  await expect(service.project(origin)).rejects.toThrow('folder');
+  await expect(expo.project(origin)).rejects.toThrow('folder');
 });
 test('project registry resolves exact match and rejects unknown and remote projects',async()=>{const f=await fixture();expect(await f.service.project('http://localhost:1234')).toBe(f.app);await expect(f.service.project('https://example.com')).rejects.toThrow('local');const unknown=new NativePreviews({apps:[],fetch:(async()=>Response.json({name:'Other'})) as typeof fetch});await expect(unknown.project('http://localhost:1234')).rejects.toThrow('EXACT_DESIGN_NATIVE_APPS');});
 test('shot paths reject traversal and missing files',()=>{for(const p of ['../state.json','a'.repeat(16)+'/../x.png','a'.repeat(16)+'/x.png','%2e%2e/foo'])expect(nativeShot(p).status).toBe(404);});
@@ -498,36 +485,12 @@ test('AX readiness falls back to pixels when the runner breaks mid-wait, reopens
   const again=await readiness.mark('u','app');expect(again.mode).toBe('pixel');expect(notes).toEqual(['the touch runner hung up']);expect(readiness.usesPixels('u')).toBe(true);await Bun.sleep(0);expect(closed).toBe(2);expect(opens).toBe(2);
   const other=new NativeReadiness({open:async()=>({ask:async()=>({elements:today}),close:async()=>{closed++;}}),shoot:async()=>frame});other.prepare('a','app');other.prepare('b','app');await other.close();expect(closed).toBe(4);
 });
-const e2e=process.env.EXACT_DESIGN_NATIVE_E2E==='1'&&process.platform==='darwin'&&Bun.spawnSync(['xcrun','--find','simctl']).exitCode===0;
-test.skipIf(!e2e)('real Ember iPhone 17 captures',async()=>{
-  const started=Date.now();const commands:{args:string[];at:number}[]=[];const {command}=await import('../tools/simulators');
-  const run:Runner=async(args,env)=>{const t=Date.now();commands.push({args,at:t});try{return await command(args,env);}finally{console.log(`NATIVE TIMING +${t-started} ${args.join(' ').slice(0,160)}: ${Date.now()-t} ms`);}};
-  const service=new NativePreviews({run});const readiness=service.readiness,mark=readiness.mark.bind(readiness),wait=readiness.wait.bind(readiness);
-  Object.assign(readiness,{mark:async(udid:string,appId:string,blank?:boolean)=>{const t=Date.now();let m:Mark|undefined;try{return m=await mark(udid,appId,blank);}finally{console.log(`NATIVE TIMING +${t-started} readiness mark ${m?.mode}: ${Date.now()-t} ms`);}},
-    wait:async(m:Mark,deadline?:number)=>{const t=Date.now();let outcome='';try{return outcome=await wait(m,deadline);}finally{console.log(`NATIVE TIMING +${t-started} readiness wait ${outcome} via ${m.via}: ${Date.now()-t} ms`);}}});
-  const shotsOf=(snapshot:ReturnType<typeof app.snapshot>)=>Promise.all(snapshot.frames.map(async frame=>{expect(frame.state).toBe('ready');expect([frame.width,frame.height]).toEqual([1206,2622]);const file=frame.shot.split('/').at(-1)!.split('?')[0];expect((await readFile(join(app.dir,'shots',file))).subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');}));
-  const app=await service.app(join(import.meta.dir,'../examples/ember'));
-  try{
-    // Forced, so a cache left by an earlier run still captures both screens.
-    await app.start(`e2e-${Date.now()}`,frames,frames.map(f=>f.id));const snapshot=app.snapshot(frames);console.log('NATIVE E2E',JSON.stringify(snapshot),`total ${Date.now()-started} ms`,app.dir);
-    expect(snapshot.state).toBe('idle');await shotsOf(snapshot);
-    // A warm second job: the device is prepared and the app running, so it goes straight to its links.
-    const warm=commands.length,warmAt=Date.now();await app.start(`e2e-warm-${Date.now()}`,frames,frames.map(f=>f.id));const ran=commands.slice(warm),first=ran.find(c=>c.args.includes('--type=png'));
-    console.log(`NATIVE E2E warm job ${Date.now()-warmAt} ms, first capture after ${first!.at-warmAt} ms; commands: ${ran.map(c=>c.args[1]).join(' ')}`);
-    expect(app.snapshot(frames).state).toBe('idle');await shotsOf(app.snapshot(frames));
-    expect(ran.some(c=>['boot','bootstatus','status_bar','install','launch','ui'].includes(c.args[1])||c.args.includes('defaults')||c.args[0]==='xcrun')).toBe(false);
-    const before=commands.length,again=Date.now();await app.start(`e2e-again-${Date.now()}`,frames);console.log(`NATIVE E2E up to date in ${Date.now()-again} ms`);
-    expect(app.snapshot(frames)).toMatchObject({state:'idle',message:'Native previews are up to date.',done:0,total:0});expect(commands.slice(before).some(c=>c.args.includes('screenshot')||c.args.includes('openurl')||c.args.includes('launch'))).toBe(false);
-  }finally{await service.stop();}
-},600000);
-
-test('build output names crates as they compile, then Swift and packaging',()=>{
+test('build output names crates as they compile, then reports packaging',()=>{
   const p=new BuildProgress();expect(p.detail).toBe('Compiling the Contract…');
   expect(p.feed('warning: ember: app.contract:1:1 warning\n   Compiling exact-core v0.1.0 (/sdk)\n   Compiling ember-')).toBe(true);
   expect(p.detail).toBe('Compiling Rust · exact-core · 1 crate');
   // A line split across chunks is read once it is whole.
   expect(p.feed('apple v0.1.0\n')).toBe(true);expect(p.detail).toBe('Compiling Rust · ember-apple · 2 crates');
-  expect(p.feed('host/apple: baked L=0; Swift embedded composition\n')).toBe(true);expect(p.detail).toBe('Compiling Swift…');
   // The SDK replays swift-build's counts in one batch after Swift finishes; they carry no live progress.
   expect(p.feed('[2 / 21] ExactCore\n[26 / 30] ExactIOS-product\n')).toBe(false);
   p.feed('Build complete! (6.43 sec)\n');expect(p.detail).toBe('Packaging the app…');
@@ -537,7 +500,7 @@ test('a capture job reports build, simulator and capture steps with real progres
   await f.app.start('a',frames);
   const building=seen.filter(s=>s.steps[0]?.state==='active');
   expect(building[0].message).toBe('Building Ember for iOS. The first build in this checkout takes several minutes.');
-  expect(building.map(s=>s.steps[0].detail)).toEqual(expect.arrayContaining(['Compiling Rust · exact-core · 1 crate','Compiling Swift…','Packaging the app…']));
+  expect(building.map(s=>s.steps[0].detail)).toEqual(expect.arrayContaining(['Compiling Rust · exact-core · 1 crate','Packaging the app…']));
   expect(building.every(s=>s.progress===-1)).toBe(true);
   // One step is active at a time, even when a capture has to launch the app first.
   expect(seen.every(s=>s.steps.filter((x:any)=>x.state==='active').length<=1)).toBe(true);

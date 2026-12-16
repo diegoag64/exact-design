@@ -1,5 +1,6 @@
 import {draftChanges,workspaceChanges,type HistoryEntry} from './design-history';
-import type { Args, Result, Source, Storage } from './app.contract.d.ts';
+import type { SourceArgs, Storage } from './host';
+import type { ChatSnapshot } from '../tools/agent-chat';
 import { validSource, validDevice, type DeviceSize } from './workspace';
 import {draftBucket} from './draft-storage';
 import {draftReview} from './draft-review';
@@ -12,7 +13,7 @@ import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOf
 import { ProjectStore, ProjectWorkspace, resolveConnection, validKey, type LiveApp, type Intent } from './projects';
 import { validCamera } from './persistence';
 type Operations = {
-  [K in Source]: (args: Args<K>, storage: Storage) => Result<K> | Promise<Result<K>>;
+  [K in keyof SourceArgs]: (args: SourceArgs[K], storage: Storage) => unknown;
 };
 
 type AnswerRecord=Pick<HistoryEntry,'kind'|'time'|'label'|'target'|'changes'|'ref'|'kept'>;
@@ -22,7 +23,7 @@ function saveAnswer(ws:ProjectWorkspace,storage:Storage,url:string,item:AnswerRe
   return ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref:typeof item.ref==='string'?item.ref:'',kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
 }
 
-export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat, applyDesign?:(session:string)=>Promise<object>): Operations {
+export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat, applyDesign?:(session:string)=>Promise<object>) {
   const catalog=deviceOptions();
   // One page holds one store: each project it opens keeps its own editor, undo history, drafts and timeline. Requests name
   // the project they were sent for, so a reply that arrives after the page switched projects still lands in its own.
@@ -155,7 +156,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
       maxX: Math.max(...bounds.map(view => view.x + view.width)),
       maxY: Math.max(...bounds.map(view => view.y + view.height)),
       selected: editor.selected, canUndo: editor.past.length > 0, canRedo: editor.future.length > 0,
-      code: editor.code(), status: ws.persistence.error || store.error || status, resizing, // Device sizes are this workspace's own, such as a 440-point Phone.
+      code: editor.code(), status: ws.persistence.error || status, resizing, // Device sizes are this workspace's own, such as a 440-point Phone.
       devices: catalog.devices.map(d=>{const size=editor.deviceSize(d.name)!;return {...d,width:size.width,height:size.height,label:`${d.name} · ${size.width} × ${size.height}`};}),
       workspaceDevices: editor.deviceList().map(d=>({...d,slug:slug(d.name),label:`${d.name} · ${d.width} × ${d.height}`})),
       customViewports: document.views.filter(v=>v.name==='Custom').length,
@@ -209,7 +210,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
     const live=await identify(p.url);
     return p.identity?live.identity===p.identity:live.state!=='verified';
   }
-  type ChatView=Result<'chat'>;
+  type ChatView=ChatSnapshot;
   return {
     // Draft changes saved for a project outlive the editing session; the native drawer counts them while not editing.
     savedDrafts: async ([key], storage)=>{if(!key)return {count:0};try{const ws=await project(storage,key);await ws.drafts.load(storage.fs);const p=ws.editor.document.project;return {count:p.url?draftReview(ws.drafts.get(draftBucket(p.identity??'',p.url))).reduce((n,f)=>n+f.changes.length,0):0};}catch{return {count:0};}},
@@ -541,5 +542,5 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
       if(op==='save'&&saved&&!status)status='Saved';
       return reply(ws,['screen','duplicate','variant','variants','device-add','device-remove'].includes(op)||(op==='arrange'&&!id.endsWith('settle'))||(op==='property'&&['source','route'].includes(id)),'',{project:ws.key});
     },
-  };
+  } satisfies Operations;
 }

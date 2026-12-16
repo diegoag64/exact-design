@@ -1,9 +1,6 @@
-import type {FileSystem} from './app.contract.d.ts';
+import type {FileSystem} from './host';
 import {WorkspaceEditor,loadWorkspace} from './workspace';
 
-/** The single workspace file of earlier releases. Projects now keep their own (see `projects.ts`); this one is read once,
- *  to migrate it, and then left in place unchanged. */
-export const WORKSPACE_FILE='app:/data/design.json';
 /** Where the canvas camera was when the person last left a project. Not part of undo or the timeline. */
 export type Camera={x:number;y:number;zoom:number};
 export function validCamera(value:unknown):value is Camera{
@@ -19,7 +16,7 @@ export class WorkspacePersistence {
   private writes:Promise<unknown>=Promise.resolve();
   private saved='';
   private unreadable=false;
-  constructor(readonly editor:WorkspaceEditor,readonly file=WORKSPACE_FILE){}
+  constructor(readonly editor:WorkspaceEditor,readonly file:string){}
   load(fs:FileSystem){
     return this.loading??=this.restore(fs).catch(e=>{this.loading=undefined;throw e;});
   }

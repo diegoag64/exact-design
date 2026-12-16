@@ -8,7 +8,7 @@ import type { SourceChange } from '../tools/change-set';
 import { resolve, basename } from 'node:path';
 import { cli, matchesRevision, revision, sdk, target } from './sdk.mjs';
 import { copyInputs, inputs, watchInputs } from './inputs';
-import { blocksPublication, metadata, validate } from './validate';
+import { blocksPublication, metadata } from './validate';
 import { builds, projectMap } from '../tools/exact3-inspection';
 import { rmSync, existsSync } from 'node:fs';
 import { startDiscoveryServer } from '../tools/discovery-server';
@@ -283,7 +283,6 @@ async function publish(name: string, dir: string) {
   const origin = 'http://127.0.0.1:' + (port + 1);
   builds.set(origin, {
     dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
-    validate,
   });
   return async function serve(req: Request) {
     const url = new URL(req.url);
