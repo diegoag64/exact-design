@@ -122,6 +122,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Mac Studio centers the selected frame’s size badge and hides crowded badges and titles until there’s room for them.
+
 - Mac Studio now uses each canvas layer’s text color, font size and corner radius. Text on a white artboard stays readable in dark mode.
 
 - In Mac Studio, dropdowns show their choices, Chat and Native preview open, and Preview fills the editor window. Use Escape or the close button to return to the canvas.

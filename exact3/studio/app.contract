@@ -148,6 +148,16 @@ type NativeStatus = {
   frames: NativeShot[],
 }
 
+type MarkFrame = {
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  name: string,
+  variant: string,
+}
+
 type CanvasView = {
   previewHelp: string,
   route: string,
@@ -1869,6 +1879,16 @@ component Studio:
   // So the canvas there is drawn again only while a guide shows, not at each camera step.
   derive canvasDraws = !onMac || snapping
   derive cameraZoom = panning ? panFromZoom + (zoom - panFromZoom) * panEase(panProgress) : zoom
+  // Project visible frames once so clearance checks include live moves and resizes.
+  derive markFrames = scene.views.filter(v => onMac && !v.hidden).map(v => MarkFrame(
+    id=v.id,
+    x=round(canvasX + (v.x + (v.id == movedFrame ? dragX : 0)) * cameraZoom),
+    y=round(canvasY + (v.y + (v.id == movedFrame ? dragY : 0)) * cameraZoom),
+    width=max(100, v.width + (v.id == resizedFrame ? dragX : 0)),
+    height=max(100, v.height + (v.id == resizedFrame ? dragY : 0)),
+    name=v.screenName,
+    variant=v.name
+  ))
   derive canvasWidth = viewport.width - (leftOpen && viewport.width >= 1000 ? screensWidth() : 0) - (rightOpen && viewport.width >= 700 ? inspectorWidth() : 0)
   derive canvasCenterX = ((leftOpen && viewport.width < 1000 ? screensWidth() : 0) + canvasWidth - (rightOpen && viewport.width < 700 ? inspectorWidth() : 0)) / 2
   action advancePan:
@@ -2856,17 +2876,9 @@ component Studio:
                 // trail the previews through a pan or a zoom. On the Mac they are elements, placed with the frames.
                 if onMac:
                   column position="absolute" inset=0 pointer-events="none" aria-hidden=true testId="frame-marks":
+                    for v in markFrames key=v.id:
+                      FrameMarks(frame=v, frames=markFrames, zoom=cameraZoom, selected=(v.id == doc.active && doc.frameSelected))
                     for v in scene.views.filter(v => !v.hidden) key=v.id:
-                      FrameMarks(
-                        x=round(canvasX + (v.x + (v.id == movedFrame ? dragX : 0)) * cameraZoom),
-                        y=round(canvasY + (v.y + (v.id == movedFrame ? dragY : 0)) * cameraZoom),
-                        width=max(100, v.width + (v.id == resizedFrame ? dragX : 0)),
-                        height=max(100, v.height + (v.id == resizedFrame ? dragY : 0)),
-                        zoom=cameraZoom,
-                        name=v.screenName,
-                        variant=v.name,
-                        selected=(v.id == doc.active && doc.frameSelected)
-                      )
                       if v.id == doc.active && !doc.frameSelected:
                         for n in v.layers.filter(n => n.id == doc.selected) key=n.id:
                           LayerMarks(
@@ -5404,33 +5416,40 @@ component ElementIcon:
 // then it wraps to a second line, which the row's height hides. A selected frame adds the selection's marks.
 component FrameMarks:
   props:
-    x: number
-    y: number
-    width: number
-    height: number
+    frame: MarkFrame
+    frames: MarkFrame[]
     zoom: number
-    name: string
-    variant: string
     selected: bool
+  derive x = frame.x
+  derive y = frame.y
+  derive width = frame.width * zoom
+  derive height = frame.height * zoom
+  // Reserve the same 20 screen pixels above each frame as the web renderer.
+  derive titleClear = frames.filter(b => b.y < y && b.y + b.height * zoom > y - 20 && b.x < x + width && b.x + b.width * zoom > x).length == 0
+  derive dimensions = `${round(frame.width)} × ${round(frame.height)}`
+  derive badgeWidth = dimensions.length * 6 + 10
+  derive badgeX = x + (width - badgeWidth) / 2
+  derive badgeY = y + height + 8
+  derive badgeClear = selected && frames.filter(b => b.id != frame.id && b.x < badgeX + badgeWidth && b.x + b.width * zoom > badgeX && b.y - 20 < badgeY + 16 && b.y + b.height * zoom > badgeY).length == 0
   view:
-    row position="absolute" left=x top=(y - 19) width=(width * zoom) height=14 flex-wrap="wrap" column-gap=6 overflow="hidden" class=CaptionText line-height="14px" white-space="nowrap" color=(selected ? "accent" : "canvas.title"):
-      text name flex="0 1 auto"
-        min-width=0
-        max-width="100%"
-        font-weight=500
-        overflow="hidden"
-        text-overflow="ellipsis"
-      text variant flex="1 1 22px"
-        min-width=0
-        opacity=0.7
-        overflow="hidden"
-        text-overflow="ellipsis"
+    if titleClear:
+      row position="absolute" left=x top=(y - 19) width=width height=14 flex-wrap="wrap" column-gap=6 overflow="hidden" class=CaptionText line-height="14px" white-space="nowrap" color=(selected ? "accent" : "canvas.title"):
+        text frame.name flex="0 1 auto"
+          min-width=0
+          max-width="100%"
+          font-weight=500
+          overflow="hidden"
+          text-overflow="ellipsis"
+        text frame.variant flex="1 1 22px"
+          min-width=0
+          opacity=0.7
+          overflow="hidden"
+          text-overflow="ellipsis"
     if selected:
-      SelectionBox(x=x, y=y, width=(width * zoom), height=(height * zoom))
-      // The frame's size, centred 8px under it. The canvas sets it at 10px divided by the zoom and scales it down, which
-      // below 50% zoom gives the system font's tighter display cut; `size.frame-size`, 9.5px, is that size here.
-      row position="absolute" left=(x + width * zoom / 2) top=(y + height * zoom + 8) data-center="x" height=16 padding="0 5px" align-items="center" border-radius=3 background-color="accent" color="ink.on-action" class=FrameSizeText font-weight=500 line-height="16px" white-space="nowrap":
-        text `${round(width)} × ${round(height)}`
+      SelectionBox(x=x, y=y, width=width, height=height)
+      if badgeClear:
+        row position="absolute" left=badgeX top=badgeY width=badgeWidth height=16 justify-content="center" align-items="center" border-radius=3 background-color="accent" color="ink.on-action" class=FrameSizeText font-weight=500 line-height="16px" white-space="nowrap":
+          text dimensions
 
 // The selected layer of a blank screen, where the canvas renderer's `resolveLayer` puts it.
 component LayerMarks:

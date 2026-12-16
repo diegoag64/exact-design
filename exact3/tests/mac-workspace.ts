@@ -82,6 +82,26 @@ export async function testWorkspace(executable: string, dir: string) {
         const { dialogs_open, texts } = JSON.parse(await readFile(report, 'utf8'));
         if (dialogs_open !== 1 || !texts.includes('Single column') || !texts.includes('Collage'))
           throw Error('Layout menu opened without its choices');
+
+        // One copy of each label always remains in the sidebar.
+        await act('press', 'layout-options');
+        await act('press', 'view-view-1');
+        const marks = (badgeCopies: number, titleCopies: number) => (labels: string[]) =>
+          labels.filter(t => t === '720 × 520').length === badgeCopies &&
+          labels.filter(t => t === name).length === titleCopies;
+        await waitFor(marks(2, 2));
+
+        // At 35–44% the 80-unit gap fits the 20px title or the 24px
+        // badge alone. The title takes priority when both cannot fit.
+        const start = parseInt(zoom, 10);
+        const middle = Math.ceil((start - 44) / 10);
+        const steps = Math.ceil((start - 20) / 10);
+        for (let i = 0; i < middle; i++) await act('press', 'zoom-out');
+        await waitFor(marks(1, 2));
+        for (let i = middle; i < steps; i++) await act('press', 'zoom-out');
+        await waitFor(marks(1, 1));
+        for (let i = 0; i < steps; i++) await act('press', 'zoom-in');
+        await waitFor(marks(2, 2));
       }
       console.log('PASS native workspace', pass, zoom);
       await command(socket, 'close');
