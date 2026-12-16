@@ -142,6 +142,11 @@ try {
     );
   }
   const populated = page.locator('iframe[src*="__ed_state=populated"]').first().contentFrame();
+  // Songs inlines its JS. Use the publisher's JSON to exercise the real
+  // asset list and check that a lookalike service path stays blocked.
+  const scenario = populated.getByTestId('scenario');
+  assert.equal(await scenario.evaluate(async () => (await fetch('/provenance.json')).ok), true);
+  await assert.rejects(scenario.evaluate(() => fetch('/device/songs.json')), /Unmatched preview request blocked/);
   for (const [action, message] of [
     ['send', 'Sent'],
     ['delete', 'Deleted'],

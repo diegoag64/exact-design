@@ -49,13 +49,33 @@ test('opt-in fixture fetch policy blocks unmatched operations before network dis
     createElement:()=>({setAttribute(){}}),documentElement:{append(){}}},addEventListener(){},setTimeout(){},
     fetch:async(url:string)=>{requests.push(url);return new Response('live');}};
   context.window=context;
-  runInNewContext(stateScript(state).replace(/^<script[^>]*>|<\/script>$/g,''),context);
+  runInNewContext(stateScript(state,undefined,['/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg']).replace(/^<script[^>]*>|<\/script>$/g,''),context);
   expect(await (await context.fetch('https://api.test/rpc/me')).json()).toEqual({name:'Ada'});
   await expect(context.fetch('/device/send',{method:'POST'})).rejects.toThrow('blocked');
   await expect(context.fetch(new Request('https://device.test/songs',{method:'DELETE'}))).rejects.toThrow('blocked');
   await expect(context.fetch('https://device.test/__exact_design/tree',{method:'POST'})).rejects.toThrow('blocked');
   await context.fetch('/__exact_design/feedback',{method:'POST'});
-  expect(requests).toEqual(['/__exact_design/feedback']);
+  for(const path of ['/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg'])await context.fetch(path);
+  await context.fetch('/motion.wasm',{method:'HEAD'});
+  await expect(context.fetch('/motion.wasm',{method:'POST'})).rejects.toThrow('blocked');
+  await expect(context.fetch('https://device.test/motion.wasm')).rejects.toThrow('blocked');
+  await expect(context.fetch('/device/inventory.json')).rejects.toThrow('blocked');
+  expect(requests).toEqual(['/__exact_design/feedback','/motion.wasm','/regions/songs.js','/world.json','/icons/x.svg','/motion.wasm']);
+});
+
+test('nested fixture drafts resolve theme colors using the root inspection endpoint',async()=>{
+  const source=await Bun.file(new URL('../tools/design-preview-client.js',import.meta.url)).text();
+  const sheet={dataset:{},textContent:''};
+  const context:any={URL,Response,location:new URL('http://localhost:1234/chat/7'),exact:{plan:'test'},
+    document:{readyState:'loading',head:{append(){}},documentElement:{append(){}},getElementById(){},querySelectorAll(){return [];},
+      createElement:(tag:string)=>tag==='style'?Object.assign(sheet,{setAttribute(){}}):{style:{setProperty(){},getPropertyValue(){return '';}}}},
+    CSS:{supports:(_:string,value:string)=>value.startsWith('#')},MutationObserver:class{observe(){}},AbortSignal,addEventListener(){},setTimeout(){},setInterval(){},
+    fetch:async(url:string)=>{expect(url).toBe('/dev-inspect.json');return Response.json({plan:'test',tokens:{ember:['#e8461f']}});}};
+  context.window=context;
+  runInNewContext(stateScript(previewState({id:'chat',blockUnmatchedFetch:true})).replace(/^<script[^>]*>|<\/script>$/g,''),context);
+  const preview=runInNewContext(source.replace('export function','function')+';designPreview()',context);
+  await preview.apply([{plan:'test',property:'color',site:5,value:'ember'}]);
+  expect(sheet.textContent).toContain('color:#e8461f!important');
 });
 
 test('only live Ember frames join the shared form controls channel',async()=>{

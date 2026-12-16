@@ -39,7 +39,7 @@ component Songs:
       else:
         column:
           text `Discover · ${count}` testId="count"
-          list virtualized=true estimated-item-height=112 listStyle="none" display="block" height=600 overflow-y="auto" testId="songs":
+          list virtualized=true estimated-item-height=64 listStyle="none" display="block" height=600 overflow-y="auto" testId="songs":
             for i in range(count) key=i:
               row height=112 gap=12 testId=`song-${i}`:
                 text (i == 1 ? "No cover" : "♪") width=72

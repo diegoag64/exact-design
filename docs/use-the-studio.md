@@ -100,7 +100,7 @@ Each state seeds a private in-memory `localStorage` for that frame. It resets on
 
 Run `bun run dev --project=exact3/tests/songs` and open the printed setup link. Add **Library** marked **Live** alongside the six **Fixtures**. Compare the unpaired, loading, populated, empty, unreachable and no-match screens. In the populated screen, **Simulate send** and **Simulate delete** change only a message in that frame. The [Songs app](../exact3/tests/songs/app.contract) contains no device or service adapter.
 
-For your app, set `"blockUnmatchedFetch": true` at the top level of [preview-states.json](../exact3/tests/songs/preview-states.json) to reject undeclared window fetches in all fixture frames. Studio still exchanges inspection, sizing and development messages with its local bridge. Live screens keep normal network access.
+For your app, set `"blockUnmatchedFetch": true` at the top level of [preview-states.json](../exact3/tests/songs/preview-states.json) to reject undeclared window fetches in all fixture frames. Fixture screens can still read static assets from the app’s published build. Studio also exchanges inspection, sizing and development messages with its local bridge. Live screens keep normal network access.
 
 This option cannot isolate native calls, workers, other network APIs or server code. Use a simulation build with those operations replaced by local actions before testing device controls. Never rely on a fixture tag alone to prevent real writes.
 

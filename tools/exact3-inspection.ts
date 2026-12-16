@@ -59,6 +59,8 @@ export function projectMap(map: MapData, dir: string, paths: string[]) {
 }
 
 export type Build = {
+  /** Static files emitted by the web publisher for the active or held build. */
+  assetPaths?: (before: string) => string[];
   dev?: import('../exact3/dev-server').DevSource;
   dir: string;
   map: MapData;

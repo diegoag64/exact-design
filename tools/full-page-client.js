@@ -17,8 +17,13 @@ export function fullPage(report){
       const first=rail?.querySelector(':scope > [aria-setsize]');
       if(!first||Number(first.getAttribute('aria-setsize'))<rows)continue;
       const last=rail.querySelector(`:scope > [aria-posinset="${rows}"]`);
-      const estimate=Number(list.dataset.exactEstimate);
-      const height=last?Math.ceil(last.getBoundingClientRect().bottom-list.getBoundingClientRect().top):estimate*rows;
+      // The publisher can prove a different pitch than the authored estimate.
+      // Expand from mounted geometry until the requested slot can be measured.
+      const edge=last??rail.querySelector(':scope > [aria-posinset]:last-child')??first;
+      const rect=edge.getBoundingClientRect(),start=rail.getBoundingClientRect().top;
+      const pitch=(rect.bottom-start)/Number(edge.getAttribute('aria-posinset'));
+      const bottom=last?rect.bottom:start+rows*(pitch||Number(list.dataset.exactEstimate));
+      const height=Math.ceil(bottom-list.getBoundingClientRect().top);
       if(!(height>0))continue;
       const id=String(bounded.size);bounded.add(list);
       if(list.dataset.edListSample!==id)list.dataset.edListSample=id;

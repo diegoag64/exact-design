@@ -294,6 +294,10 @@ async function publish(name: string, dir: string, dev?: DevSource) {
   }
   await dev?.verify();
   builds.set(origin, {
+    assetPaths(before) {
+      const site = before ? snapshots.get(before) : published;
+      return site ? [...site.keys()].filter(path => !path.endsWith('.html')) : [];
+    },
     dev, dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
   });
   return async function serve(req: Request) {

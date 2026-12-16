@@ -116,7 +116,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Canvas samples now limit virtualized Exact lists as rows mount. Auto height no longer expands the entire feed past the selected row count.
+- Canvas samples now limit virtualized Exact lists as rows mount, even when their estimated and actual row heights differ. Auto height no longer expands the entire feed past the selected row count.
 - Removing the open project now clears its selected Timeline entry when Studio switches workspaces.
 - Studio asks before switching to a saved app that takes over another project’s address. Canceling keeps both workspaces and their drafts unchanged. If the server changes while the prompt is open, choosing **New workspace** cannot rename or switch to a saved project.
 
