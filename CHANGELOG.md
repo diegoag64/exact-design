@@ -122,7 +122,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- Zooming the Mac Studio canvas now preserves the device’s page layout, so text and navigation labels stay in proportion at low zoom.
+- Zooming the Mac Studio canvas now preserves the device’s page layout, so labels stay in proportion at low zoom and text stays sharp when magnified.
 
 - Mac Studio centers the selected frame’s size badge and hides crowded badges and titles until there’s room for them.
 

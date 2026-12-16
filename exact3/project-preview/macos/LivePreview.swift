@@ -19,15 +19,20 @@ import WebKit
     return port
   }
 
-  // Keep WebKit layout at the device size. Page zoom changes font metrics
-  // and cannot recover the original viewport from a rounded canvas frame.
+  // AppKit shrinks the page below 100% to preserve text metrics. Above
+  // 100%, WebKit needs a larger backing view to keep text sharp. Use the
+  // device dimensions here because AppKit rounds the outer canvas frame.
   override func layout() {
     super.layout()
     guard let web = browser else { return }
-    let size = viewport ?? bounds.size
     guard !bounds.isEmpty else { return }
+    let size = viewport ?? bounds.size
+    // Fractional page zoom can lose a CSS pixel at a breakpoint. Render
+    // at the next whole scale and let AppKit handle the remaining reduction.
+    let scale = max(1, ceil(max(bounds.width / size.width, bounds.height / size.height)))
+    if web.pageZoom != scale { web.pageZoom = scale }
     surface.frame = bounds
-    let page = NSRect(origin: .zero, size: size)
+    let page = NSRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
     surface.bounds = page
     web.frame = page
   }

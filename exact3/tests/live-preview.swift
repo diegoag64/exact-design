@@ -26,11 +26,19 @@ let first = preview.browser!
 precondition(first.title == "Settled")
 // At 21% zoom AppKit rounds a 390 × 844 viewport to 82 × 178 points.
 // The page still needs the exact device width for responsive breakpoints.
-@MainActor func checkViewport(_ size: NSSize) {
+@MainActor func pixelRatio() -> Double {
+  var ratio: Double?
+  first.evaluateJavaScript("devicePixelRatio") { value, _ in ratio = value as? Double }
+  waitFor("WebKit pixel ratio") { ratio != nil }
+  return ratio!
+}
+let nativeRatio = pixelRatio()
+@MainActor func checkViewport(_ size: NSSize, scale: CGFloat = 1) {
   preview.layoutSubtreeIfNeeded()
-  precondition(preview.browser === first && first.pageZoom == 1)
+  precondition(preview.browser === first && first.pageZoom == scale)
   let rect = first.convert(first.bounds, to: preview)
   precondition(abs(rect.width - preview.bounds.width) < 0.01 && abs(rect.height - preview.bounds.height) < 0.01)
+  precondition(pixelRatio() == nativeRatio * scale, "Unexpected WebKit backing resolution")
   var measured: String?
   first.evaluateJavaScript("innerWidth + 'x' + innerHeight") { value, _ in measured = value as? String }
   waitFor("WebKit viewport") { measured != nil }
@@ -42,7 +50,14 @@ preview.display(source, title: "Zoomed", viewport: phone)
 checkViewport(phone)
 first.evaluateJavaScript("document.querySelector('button').click()")
 waitFor("scripted button") { first.title == "Clicked" }
+// Check fractional zoom, maximum zoom, and the return to a small frame.
+preview.setFrameSize(NSSize(width: 472, height: 1021))
+checkViewport(phone, scale: 2)
 preview.setFrameSize(NSSize(width: 585, height: 1266))
+checkViewport(phone, scale: 2)
+preview.setFrameSize(NSSize(width: 1170, height: 2532))
+checkViewport(phone, scale: 3)
+preview.setFrameSize(NSSize(width: 82, height: 178))
 checkViewport(phone)
 preview.display(source, title: "Full size")
 checkViewport(preview.bounds.size)
