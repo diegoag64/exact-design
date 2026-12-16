@@ -1344,15 +1344,15 @@ component Studio:
       hoveredRow = ""
       showLibraryReply = false
       nav = replace(nav, projectLocation(key, collage))
-  // The camera this browser last showed belongs to `cameraProject`. Opening another project restores that project's
-  // saved camera, or fits its screens when it has none; a reload of the same project keeps the camera as it was.
+  // The browser restores its own camera on reload. A new Mac process starts
+  // with defaults, so restore the saved camera before the first autosave.
   state cameraProject = "" persist
   state cameraSent = ""
   derive cameraNow = `${doc.projectKey} ${round(px)} ${round(py)} ${zoom}`
   action restoreCamera:
     let first = cameraProject == ""
     cameraProject = doc.projectKey
-    if !first:
+    if !first || (onMac && doc.cameraZoom > 0):
       cancelPan()
       if doc.cameraZoom > 0:
         zoom = doc.cameraZoom

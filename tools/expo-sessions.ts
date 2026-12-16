@@ -19,7 +19,7 @@ export const IDLE_MINUTES=15,MAX_MINUTES=60;
 /** How often a running session is checked with Expo, so one ended on expo.dev or by its limits leaves the drawer. */
 export const WATCH_MS=Number(process.env.EXACT_DESIGN_EXPO_WATCH_MS)||20000;
 /** Expo's session status: still `running`, explicitly `ended` (stopped, errored, finished), or `unknown` when the check failed. */
-export function sessionStatus(status:unknown):'running'|'ended'|'unknown'{const s=String(status??'').toLowerCase().replace(/[-_ ]/g,'');return !s?'unknown':['new','queued','starting','inprogress'].includes(s)?'running':'ended';}
+export function sessionStatus(status:unknown):'running'|'ended'|'unknown'{const s=String(status??'').toLowerCase().replace(/[-_ ]/g,'');return ['new','queued','starting','inprogress','running'].includes(s)?'running':['stopped','errored','finished','failed','expired','canceled','cancelled','completed'].includes(s)?'ended':'unknown';}
 export type Eas=(args:string[],options:{cwd:string;token:string})=>Promise<string>;
 const NOISE=/eas-cli@|npm install|outdated version|version control|git rev-parse|Falling back|EAS_PROJECT_ROOT|^\s*$|^\s*[-✔⏳🚀]/;
 /** The failing line of an EAS CLI run, without update notices and progress lines. */
@@ -45,6 +45,7 @@ type Saved={account:string;projectId:string;slug:string};
 export type ExpoSnapshot={open?:string;idleMinutes:number;maxMinutes:number;configured:boolean;account:string;state:string;message:string;error:string;steps:ExpoStep[];elapsed:number;estimate:number;running:boolean;device:string;url:string;stale:boolean};
 
 export class AppSession {
+  private closing=false;
   state='idle';message='';error='';steps:ExpoStep[]=[];estimate=0;saved?:Saved;session?:Session;
   private stepAt=0;private ticker?:ReturnType<typeof setInterval>;private tokens=new Set<string>();private tail=Promise.resolve();private listeners=new Set<()=>void>();
   readonly dir:string;readonly link:string;
@@ -92,7 +93,7 @@ export class AppSession {
   }
   /** Starts one job per new token: test the screen at `route` on `device`, or stop the session. */
   start(token:string,action:'test'|'stop',device:string,route:string){
-    if(!token||this.tokens.has(token)||this.service.stopping)return this.tail;this.tokens.add(token);
+    if(!token||this.tokens.has(token)||this.closing||this.service.stopping)return this.tail;this.tokens.add(token);
     if(action==='test'){this.state='working';this.message='Waiting…';this.error='';this.publish();}
     this.tail=this.tail.then(()=>action==='stop'?this.stopSession().then(()=>{this.state='idle';this.message='Cloud iPhone stopped.';this.error='';this.publish();},e=>{this.state='error';this.error=this.message=message(e);this.publish();}):this.test(device,route));
     return this.tail;
@@ -101,19 +102,31 @@ export class AppSession {
   async check(){
     const s=this.session;if(!s||this.checking||this.state==='working')return;this.checking=true;
     try{const token=await this.token();if(!token)return;
-      let status:'running'|'ended'|'unknown'='unknown';try{status=sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status);}catch{}
+      const status=await this.status(s,token);
       if(status==='ended'&&this.session===s&&this.state!=='working'){this.session=undefined;this.unwatch();this.state='idle';this.error='';this.message='The cloud iPhone ended on expo.dev.';this.publish();}
     }finally{this.checking=false;}
   }
   private watchSession(){this.unwatch();this.watch=setInterval(()=>{void this.check();},this.watchMs);this.watch.unref?.();}
   private unwatch(){clearInterval(this.watch);this.watch=undefined;}
-  async stopSession(){
-    this.unwatch();
-    const s=this.session;if(!s)return;this.session=undefined;this.publish();
-    const token=await this.token();if(token)await this.run(['simulator:stop','--id',s.id],{cwd:this.link,token});
+  // A simulator:start already sent to Expo can return its ID after Studio quits.
+  async shutdown(){
+    // Close admission before waiting for a build or EAS response.
+    this.closing=true;
+    try{await this.tail;}finally{this.unwatch();await this.stopSession();}
   }
-  private async alive(s:Session,token:string){try{return sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status)==='running';}catch{return false;}}
+  async stopSession(){
+    const s=this.session;if(!s)return;
+    const token=await this.token();
+    if(!token)throw new Error('Check running simulators on expo.dev.');
+    await this.run(['simulator:stop','--id',s.id],{cwd:this.link,token});
+    if(this.session===s){this.unwatch();this.session=undefined;this.publish();}
+  }
+  private async status(s:Session,token:string){
+    try{return sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status);}
+    catch{return 'unknown' as const;}
+  }
   private async test(device:string,route:string){
+    if(this.closing)return;
     const remote=nativeDevice(device)?.remote,name=nativeDevice(device)?.name.replace(/^Native /,'')??'iPhone';
     this.state='working';this.error='';this.message='Getting your cloud iPhone ready…';this.estimate=0;
     this.steps=[{id:'build',label:'Build your latest code',state:'pending',detail:''},{id:'session',label:`Start a cloud ${name}`,state:'pending',detail:''},{id:'upload',label:'Upload the app',state:'pending',detail:''},{id:'open',label:'Open this screen',state:'pending',detail:''}];
@@ -127,16 +140,27 @@ export class AppSession {
       let bundle='',signature='';
       await this.service.enqueue(async()=>{await this.service.target.available();signature=await this.app.refresh();
         bundle=await this.app.build(app,signature,{message:text=>{this.message=text;this.publish();},step:(state,detail)=>this.step('build',state,detail),estimate:s=>{this.estimate=s;}});});
+      if(this.closing)return;
       this.service.checkRunning();if(!bundle)throw new Error('Expo Simulators are stopping.');
       // One session per app: reuse it on the same device while Expo still runs it.
-      if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){const old=this.session;this.session=undefined;this.unwatch();if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});}
+      if(this.session&&this.session.device!==device)await this.stopSession();
+      else if(this.session){
+        const status=await this.status(this.session,token);
+        if(this.closing||this.service.stopping)return;
+        if(status==='unknown')throw new Error('Could not check the cloud iPhone. Try again or stop it before starting another.');
+        if(status==='ended'){this.session=undefined;this.unwatch();}
+      }
       if(!this.session){
+        if(this.closing)return;
+        this.service.checkRunning();
         this.step('session','active','Usually about 30 s');this.message=`Starting a cloud ${name}…`;
         const started=easJson(await this.run(['simulator:start','--platform','ios','--type','agent-device','--device',remote,'--name',`${app.name} from Exact Design`,'--max-duration-minutes',String(MAX_MINUTES),'--max-idle-time-minutes',String(IDLE_MINUTES),'--json','--non-interactive'],{cwd:this.link,token}));
         const url=started.remoteConfig?.webPreviewUrl||(started.deviceRunSessionUrl?`${started.deviceRunSessionUrl}/preview`:'');
         if(typeof started.id!=='string'||!url.startsWith('https://'))throw new Error('Expo did not return the session’s page.');
         this.session={id:started.id,device,url,signature:''};this.watchSession();this.step('session','done','Started');
       }else this.step('session','skipped','Already running');
+      if(this.closing)return;
+      this.service.checkRunning();
       const s=this.session;
       if(s.signature!==signature){
         this.step('upload','active','Packing the app…');this.message='Uploading your app…';
@@ -161,10 +185,22 @@ export class AppSession {
 
 export class ExpoSessions {
   private apps=new Map<string,Promise<AppSession>>();
+  private closing=false;
   constructor(readonly service:NativePreviews=nativePreviews,readonly run:Eas=eas){}
-  async project(project:string){const app=await this.service.project(project);let s=this.apps.get(app.dir);if(!s){s=AppSession.open(app,this.service,this.run);this.apps.set(app.dir,s);}return s;}
+  async project(project:string){
+    if(this.closing)throw new Error('Expo Simulators are stopping.');
+    const app=await this.service.project(project);
+    if(this.closing)throw new Error('Expo Simulators are stopping.');
+    let s=this.apps.get(app.dir);
+    if(!s){s=AppSession.open(app,this.service,this.run);this.apps.set(app.dir,s);}
+    return s;
+  }
   /** Stops every running session, so none keeps costing after the studio closes. */
-  async stop(){await Promise.all([...this.apps.values()].map(p=>p.then(s=>s.stopSession()).catch(()=>{})));}
+  async stop(){
+    this.closing=true;
+    const results=await Promise.allSettled([...this.apps.values()].map(p=>p.then(s=>s.shutdown())));
+    if(results.some(r=>r.status==='rejected'))throw new Error('Could not confirm Expo shutdown. Check running simulators on expo.dev.');
+  }
 }
 const sessions=new ExpoSessions();
 
@@ -194,7 +230,11 @@ export async function expoSetup(body:unknown,service=sessions){
   const b=body as any;if(!b||typeof b.project!=='string'||typeof b.token!=='string')return {ok:false,error:'Invalid Expo Simulators setup.',account:''};
   try{return await (await service.project(b.project)).setup(b.token);}catch(e){return {ok:false,error:message(e),account:''};}
 }
-export async function stopExpoSessions(){await sessions.stop();}
+/** Expo builds share the native capture queue. Cancel that queue before draining Expo. */
+export async function stopSimulators(manager=sessions){
+  const results=await Promise.allSettled([manager.stop(),manager.service.stop()]);
+  for(const result of results)if(result.status==='rejected')throw result.reason;
+}
 /** `GET /expo/open?project&key&device&route`: starts testing the screen and answers with the tab that becomes the simulator. */
 export async function expoOpen(url:URL,service=sessions):Promise<Response>{
   if(!keyed(url.searchParams.get('key')))return new Response('Open this from the studio.',{status:403});

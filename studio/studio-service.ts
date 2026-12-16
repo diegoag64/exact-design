@@ -1,4 +1,4 @@
-import {draftChanges,workspaceChanges} from './design-history';
+import {draftChanges,workspaceChanges,type HistoryEntry} from './design-history';
 import type { Args, Result, Source, Storage } from './app.contract.d.ts';
 import { validSource, validDevice, type DeviceSize } from './workspace';
 import {draftBucket} from './draft-storage';
@@ -15,7 +15,14 @@ type Operations = {
   [K in Source]: (args: Args<K>, storage: Storage) => Result<K> | Promise<Result<K>>;
 };
 
-export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch): Operations {
+type AnswerRecord=Pick<HistoryEntry,'kind'|'time'|'label'|'target'|'changes'|'ref'|'kept'>;
+type SendChat=(body:object,recover:(record:AnswerRecord)=>Promise<void>)=>Promise<{ok:boolean;error:string;text:string}>;
+function saveAnswer(ws:ProjectWorkspace,storage:Storage,url:string,item:AnswerRecord){
+  if(item.kind!=='ai')return ws.history.mark(storage.fs,{ref:item.ref},item.kind==='ai-undo'?'reverted':'applied');
+  return ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref:typeof item.ref==='string'?item.ref:'',kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
+}
+
+export function createStudioService(DISCOVERY_API: string, getFetch: () => typeof globalThis.fetch, sendChat?:SendChat, applyDesign?:(session:string)=>Promise<object>): Operations {
   const catalog=deviceOptions();
   // One page holds one store: each project it opens keeps its own editor, undo history, drafts and timeline. Requests name
   // the project they were sent for, so a reply that arrives after the page switched projects still lands in its own.
@@ -270,7 +277,10 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
           change=ws.history.entries.find(e=>e.id===id&&e.kind==='ai')?.kept??'';
           if(!url||!change)return {op,ok:false,error:url?'The timeline didn’t keep this change’s code, so it can’t be reverted from here.':'Connect this project’s app first.',text:''};
         }
-        const r=await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity}),exactTimeout:60000})).json();
+        const body=timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity};
+        const r=sendChat&&(op==='send'||timeline||op==='undo'||op==='redo')
+          ?await sendChat(body,item=>saveAnswer(ws,storage,url,item))
+          :await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),exactTimeout:60000})).json();
         // The code has changed by now, so a timeline that can't be saved is reported as that.
         if(timeline&&r.ok&&!await ws.history.mark(storage.fs,{id},op==='revert'?'reverted':'applied').then(()=>true,()=>false))return {op,ok:false,error:`The change was ${op==='revert'?'reverted':'reapplied'}, but the timeline couldn’t be saved.`,text:''};
         return {op,ok:!!r.ok,error:String(r.error??''),text:String(r.text??'')};
@@ -284,11 +294,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const ws=await project(storage,key);await ws.history.load(storage.fs);
         const r=await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'records'}),exactTimeout:8000})).json();
         const records=r.records??[];
-        for(const item of records){
-          const ref=typeof item.ref==='string'?item.ref:'';
-          if(item.kind==='ai')await ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref,kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
-          else if(ref)await ws.history.mark(storage.fs,{ref},item.kind==='ai-undo'?'reverted':'applied');
-        }
+        for(const item of records)await saveAnswer(ws,storage,url,item);
         // The helper keeps each record until the timeline has it.
         if(records.length)await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'recorded',seqs:records.map((item:{seq:number})=>item.seq)}),exactTimeout:8000});
         return none;
@@ -345,8 +351,14 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const origin=bound.origin,previous=ws.drafts.get(bound.bucket);
         const draftState=op==='open'?previous:'';
         if(['edit','field','align','spacing','override','add-property','undo','revert','discard','apply'].includes(op))await ws.history.load(storage.fs);
-        const response=await getFetch()(`${DISCOVERY_API}/design`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,session,url:origin,version,row:op==='open'?scoped(bound.key,row):row,value:op==='open'?'':value,draftState,...(op==='open'?{identity}:{})})});
-        let result=await response.json();
+        // Native Apply runs in the helper's process. Await the source transaction
+        // itself even if the window and both HTTP listeners have already closed.
+        let result;
+        if(op==='apply'&&applyDesign)result={ok:true,error:'',...await applyDesign(session)};
+        else{
+          const response=await getFetch()(`${DISCOVERY_API}/design`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,session,url:origin,version,row:op==='open'?scoped(bound.key,row):row,value:op==='open'?'':value,draftState,...(op==='open'?{identity}:{})})});
+          result=await response.json();
+        }
         if(typeof result.spacingFrame==='string')result.spacingFrame=unscoped(result.spacingFrame);
         if(!result.ok&&designViews.has(session))result={...designViews.get(session),...result,historyChanged:false};
         if(op==='open'&&result.ok){designSessions.set(result.session,bound);if(result.bridgeOrigin)previewBridges.set(origin,result.bridgeOrigin);}

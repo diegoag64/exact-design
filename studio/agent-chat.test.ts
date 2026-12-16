@@ -1,14 +1,14 @@
 import {test,expect,afterAll} from 'bun:test';
-import {mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
+import {chmod,mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {appFile,diffLines,mergeChanges,packChange,swapChanges,unpackChange,writeChanges} from '../tools/change-set';
 import {instructions,runTool,themeTokens,toolSpecs,type AgentApp} from '../tools/agent-tools';
-import {CodexLine,serversOff} from '../tools/agent-codex';
+import {codex,CodexLine,serversOff} from '../tools/agent-codex';
 import {ClaudeLine,toolServer} from '../tools/agent-claude';
-import {agentEnvironment,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
-import {openApp,type AgentChat} from '../tools/agent-chat';
+import {agentEnvironment,findProgram,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
+import {AgentService,openApp,type AgentChat,type OpenedApp} from '../tools/agent-chat';
 import {fixtureService} from '../tools/agent-fixture';
 import {builds,type Build} from '../tools/exact3-inspection';
 import {chatService} from '../exact3/tests/chat-service';
@@ -21,6 +21,153 @@ async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\
   for(const [f,t]of Object.entries(files))await writeFile(join(dir,f),t);
   return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
 }
+
+test('quitting joins the drawer check even after the chat stream disconnects',async()=>{
+  const events:string[]=[],release=Promise.withResolvers<void>();
+  const service=new AgentService({providers:[{
+    id:'fake',name:'Fake',async open(){throw Error('unused');},
+    async status(signal){
+      events.push('login');
+      signal?.addEventListener('abort',()=>events.push('cancel'));
+      await release.promise;
+      events.push(signal?.aborted?'closed':'spawn');
+      return {ready:false,models:[],command:'',problem:''};
+    },
+  }]});
+  const project='http://127.0.0.1:5274';
+  const stream=service.stream({project},new Request(project));
+  await stream.body!.cancel();
+  const stopped=service.stop().then(()=>events.push('stopped'));
+  await Bun.sleep(5);release.resolve();
+  await stopped;
+  await service.check();
+  expect(events).toEqual(['login','cancel','closed','stopped']);
+});
+
+for(const phase of ['login','initialize','model/list'])test(`shutdown waits for the model discovery subprocess to exit during ${phase}`,async()=>{
+  const {dir}=await app({});
+  const program=join(dir,'codex'),pid=join(dir,'pid');
+  await writeFile(program,`#!${process.execPath}
+    const phase=${JSON.stringify(phase)};
+    const pause=()=>Bun.write(${JSON.stringify(pid)},String(process.pid));
+    setTimeout(()=>process.exit(1),5000);
+    if(process.argv.includes('login')){
+      if(phase==='login')pause();
+      else{console.log('Logged in using ChatGPT');process.exit(0);}
+    }else{
+      let input='';
+      process.stdin.on('data',chunk=>{
+        input+=chunk;
+        if(input.includes(phase))pause();
+        else if(input.includes('initialize'))console.log(JSON.stringify({id:1,result:{}}));
+      });
+    }
+  `);
+  await chmod(program,0o700);
+  const service=new AgentService({providers:[codex]});
+  const path=process.env.PATH;
+  try{
+    process.env.PATH=dir;
+    expect(findProgram('codex')).toBe(program);
+    void service.check();
+  }finally{process.env.PATH=path;}
+  try{
+    for(let n=0;n<200&&!existsSync(pid);n++)await Bun.sleep(10);
+    expect(existsSync(pid)).toBe(true);
+  }finally{await service.stop();}
+  const child=Number(await readFile(pid,'utf8'));
+  expect(child).toBeGreaterThan(0);
+  expect(()=>process.kill(child,0)).toThrow(/ESRCH|No such process/i);
+});
+
+test('shutdown waits for stalled and active chat processes that ignore SIGTERM',async()=>{
+  const {dir}=await app();
+  const phases=['thread/start','turn/start','claude'];
+  const providers=await Promise.all(phases.map(async phase=>{
+    const id=phase.replace('/','-'),program=join(dir,id);
+    await writeFile(program,`#!${process.execPath}
+      process.on('SIGTERM',()=>{});
+      setTimeout(()=>process.exit(1),9000);
+      const phase=${JSON.stringify(phase)};
+      for await(const line of console){
+        const m=JSON.parse(line);
+        if(m.method===phase||phase==='claude'){
+          await Bun.write(${JSON.stringify(program+'.pid')},String(process.pid));
+          break;
+        }
+        if(m.id!==undefined)console.log(JSON.stringify({id:m.id,result:{thread:{id:'fake'}}}));
+      }
+    `);
+    await chmod(program,0o700);
+    return {id,name:id,status:async()=>({ready:true,models:[],command:'',problem:''}),
+      open:(start:AgentStart)=>phase==='claude'?new ClaudeLine(start).open(program):new CodexLine(start).open([program])};
+  }));
+  const service=new AgentService({open:async()=>({dir,plan:async()=>({})}),providers});
+  const sends=providers.map(({id},n)=>service.chat('http://127.0.0.1:'+(5274+n)).send('first','',id+'/model',''));
+  const pids=providers.map(({id})=>join(dir,id+'.pid'));
+  try{
+    for(let n=0;n<300&&!pids.every(file=>existsSync(file));n++)await Bun.sleep(10);
+    expect(pids.every(file=>existsSync(file))).toBe(true);
+    // New chat detaches the active Codex line just before the launcher quits.
+    await service.chat('http://127.0.0.1:5275').clear();
+  }finally{await service.stop();}
+  for(const file of pids){
+    const pid=Number(await readFile(file,'utf8'));
+    expect(pid).toBeGreaterThan(0);
+    expect(()=>process.kill(pid,0)).toThrow(/ESRCH|No such process/i);
+  }
+  await Promise.all(sends);
+},8000);
+
+test('shutdown drains a two-file revert before closing the chat',async()=>{
+  const a=await app({'app.contract':'new','app.forma':'new'});
+  const first=Promise.withResolvers<void>(),resume=Promise.withResolvers<void>();
+  const events:string[]=[];
+  const service=new AgentService({open:async()=>({dir:a.dir,plan:async()=>({})}),drafting:()=>false,
+    async swap(dir,files,redo){
+      const written=await swapChanges(dir,files.slice(0,1),redo,async()=>{});
+      events.push('first');first.resolve();await resume.promise;
+      written.push(...await swapChanges(dir,files.slice(1),redo,async()=>{}));
+      events.push('second');return written;
+    }});
+  const change=packChange({id:'pair',identity:'',files:['app.contract','app.forma'].map(file=>({file,before:'old',after:'new'}))});
+  const pending=service.action({project:'http://127.0.0.1:5274',op:'revert',change});
+  await first.promise;
+  const stopped=service.stop().then(()=>events.push('closed'));
+  await Bun.sleep(5);resume.resolve();
+  expect((await pending).ok).toBe(true);
+  await stopped;
+  expect(events).toEqual(['first','second','closed']);
+  expect(await a.read('app.forma')).toBe('old');
+});
+
+test('shutdown cancels a pending app lookup and closes a provider that opens late',async()=>{
+  const {dir}=await app();
+  for(const stage of ['lookup','provider']){
+    const lookup=Promise.withResolvers<OpenedApp>();
+    const opening=Promise.withResolvers<void>(),ready=Promise.withResolvers<void>();
+    const events:string[]=[];
+    const service=new AgentService({open:()=>lookup.promise,providers:[{
+      id:'fake',name:'Fake',status:async()=>({ready:true,models:[],command:'',problem:''}),
+      async open(){
+        events.push('open');opening.resolve();await ready.promise;
+        return {send(){events.push('send');},interrupt(){},stop(){events.push('stop');}};
+      },
+    }]});
+    const url='http://127.0.0.1:5274',chat=service.chat(url);
+    const pending=chat.send('first','','fake/model','');
+    await chat.send('queued','','fake/model','');
+    lookup.resolve({dir,plan:async()=>({})});
+    if(stage==='provider')await opening.promise;
+    const stopped=service.stop().then(()=>events.push('closed'));
+    await Bun.sleep(5);
+    ready.resolve();
+    await Promise.all([pending,stopped]);
+    expect(events.pop()).toBe('closed');
+    expect(events).toEqual(stage==='lookup'?[]:['open','stop']);
+    expect((await service.action({op:'send',project:url,text:'late',model:'fake/model'})).ok).toBe(false);
+  }
+});
 
 test('the provider check confines chat to its private Exact3 app and keeps TypeScript read-only',async()=>{
   const origin='http://127.0.0.1:5988';
@@ -108,6 +255,23 @@ function line(){
   const make=(r:typeof receive,c:typeof closed)=>{receive=r;closed=c;return {start:async()=>'/tmp/x',stop(){},write(m:any){sent.push(m);if(m.id!==undefined&&m.method)queueMicrotask(()=>receive({id:m.id,result:m.method==='thread/start'?{thread:{id:'t'}}:m.method==='turn/start'?{turn:{id:'u'}}:{}}));}};};
   return {events,sent,calls,start,make,receive:(m:any)=>receive(m),closed:(p:string)=>closed(p)};
 }
+test('shutdown cancels a Codex handshake without waiting for its timeout',async()=>{
+  const {dir}=await app(),opening=Promise.withResolvers<void>();
+  const events:string[]=[];
+  const service=new AgentService({open:async()=>({dir,plan:async()=>({})}),providers:[{
+    id:'fake',name:'Fake',status:async()=>({ready:true,models:[],command:'',problem:''}),
+    async open(start){
+      return new CodexLine(start,()=>({start:async()=>dir,
+        write(){opening.resolve();},stop(){events.push('stop');}})).open(['fake']);
+    },
+  }]});
+  const pending=service.chat('http://127.0.0.1:5274').send('first','','fake/model','');
+  await opening.promise;
+  await service.stop();
+  expect(events).toEqual(['stop']);
+  await pending;
+});
+
 test('Codex gets the studio’s tools and nothing else',async()=>{
   const l=line(),codex=new CodexLine(l.start,l.make);await codex.open(['codex']);
   const thread=l.sent.find(m=>m.method==='thread/start').params;

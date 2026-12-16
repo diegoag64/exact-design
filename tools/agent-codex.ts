@@ -15,8 +15,8 @@ export function serversOff(listing:string){
   }
   return entries.size?[`mcp_servers={${[...entries.values()].join(',')}}`]:[];
 }
-async function args(program:string){
-  const listed=await output([program,'mcp','list','--json']);
+async function args(program:string,signal?:AbortSignal){
+  const listed=await output([program,'mcp','list','--json'],15000,signal);
   let off:string[];
   try{if(listed.code!==0)throw new Error('failed');off=serversOff(listed.out);}
   catch{throw new Error('Codex was not started, because its own MCP servers could not be turned off for this chat.');}
@@ -28,7 +28,7 @@ export class CodexLine implements AgentLine{
   private next=1;private waiting=new Map<number,{resolve(v:any):void;reject(e:Error):void}>();
   private thread='';private turn='';private busy=false;private stopped=false;private wrote=false;private lastError='';
   readonly process:Pick<JsonProcess,'start'|'write'|'stop'>;
-  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c)){
+  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c,start.trackExit)){
     this.process=make(m=>this.receive(m),problem=>{
       const error=new Error(problem||'Codex stopped.');
       for(const w of this.waiting.values())w.reject(error);this.waiting.clear();
@@ -44,13 +44,21 @@ export class CodexLine implements AgentLine{
     });
   }
   async open(command:string[]){
-    const folder=await this.process.start(command);
-    await this.request('initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}},60000);
-    this.process.write({method:'initialized'});
-    const opened=await this.request('thread/start',{cwd:folder,approvalPolicy:'never',sandbox:'read-only',ephemeral:true,baseInstructions:this.start.instructions,
-      dynamicTools:this.start.tools.map(t=>({type:'function',...t})),...(this.start.model?{model:this.start.model}:{})},60000);
-    this.thread=opened.thread.id;
-    return this;
+    const {signal}=this.start;
+    signal?.throwIfAborted();
+    const cancel=()=>this.stop();
+    signal?.addEventListener('abort',cancel);
+    try{
+      const folder=await this.process.start(command);
+      signal?.throwIfAborted();
+      await this.request('initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}},60000);
+      signal?.throwIfAborted();
+      this.process.write({method:'initialized'});
+      const opened=await this.request('thread/start',{cwd:folder,approvalPolicy:'never',sandbox:'read-only',ephemeral:true,baseInstructions:this.start.instructions,
+        dynamicTools:this.start.tools.map(t=>({type:'function',...t})),...(this.start.model?{model:this.start.model}:{})},60000);
+      this.thread=opened.thread.id;
+      return this;
+    }finally{signal?.removeEventListener('abort',cancel);}
   }
   send(text:string){
     this.busy=true;this.stopped=false;this.wrote=false;this.turn='';this.lastError='';
@@ -60,7 +68,12 @@ export class CodexLine implements AgentLine{
     this.stopped=true;
     if(this.turn)void this.request('turn/interrupt',{threadId:this.thread,turnId:this.turn}).catch(()=>{});
   }
-  stop(){this.busy=false;this.process.stop();}
+  stop(){
+    this.busy=false;
+    for(const w of this.waiting.values())w.reject(new Error('Codex stopped.'));
+    this.waiting.clear();
+    this.process.stop();
+  }
   private finish(error=''){if(!this.busy)return;this.busy=false;this.start.emit(error?{type:'done',error}:{type:'done'});}
   private receive(m:any){
     if(m.method===undefined){
@@ -102,32 +115,48 @@ export class CodexLine implements AgentLine{
 }
 
 let models:AgentModel[]=[];
-async function listModels(program:string):Promise<AgentModel[]>{
+async function listModels(program:string,signal?:AbortSignal):Promise<AgentModel[]>{
+  signal?.throwIfAborted();
   if(models.length)return models;
-  const pending=new Map<number,(v:any)=>void>();
-  const process=new JsonProcess(m=>pending.get(m.id)?.(m.result),()=>{for(const done of pending.values())done(null);});
-  const ask=(id:number,method:string,params:object)=>new Promise<any>(resolve=>{pending.set(id,resolve);setTimeout(()=>resolve(null),15000);process.write({id,method,params});});
+  // The two requests are sequential. Wake the current waiter on exit or quit.
+  let pending:{id:number;resolve:(value:any)=>void}|undefined;
+  const process=new JsonProcess(m=>{if(pending&&m.id===pending.id)pending.resolve(m.result);},()=>pending?.resolve(null));
+  const cancel=()=>{process.stop();pending?.resolve(null);};
+  const ask=async(id:number,method:string,params:object)=>{
+    signal?.throwIfAborted();
+    const reply=Promise.withResolvers<any>();
+    pending={id,resolve:reply.resolve};
+    const timer=setTimeout(()=>reply.resolve(null),15000);
+    try{
+      process.write({id,method,params});
+      const result=await reply.promise;
+      signal?.throwIfAborted();
+      return result;
+    }finally{clearTimeout(timer);pending=undefined;}
+  };
+  signal?.addEventListener('abort',cancel);
   try{
     await process.start([program,'app-server','--listen','stdio://']);
-    await ask(1,'initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}});
+    const initialized=await ask(1,'initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}});
+    if(!initialized)return [];
     process.write({method:'initialized'});
     const list=await ask(2,'model/list',{});
     models=(list?.data??[]).filter((m:any)=>!m.hidden).sort((a:any,b:any)=>Number(!!b.isDefault)-Number(!!a.isDefault)).slice(0,4).map((m:any)=>({id:String(m.id),label:String(m.displayName??m.id)}));
     return models;
-  }finally{process.stop();}
+  }finally{signal?.removeEventListener('abort',cancel);await process.shutdown();}
 }
 export const codex:AgentProvider={
   id:'codex',name:'Codex',
-  async status(){
+  async status(signal){
     const program=findProgram('codex');
     if(!program)return {ready:false,problem:'Codex isn’t installed.',command:'npm install -g @openai/codex',models:[]};
-    const {out,err}=await output([program,'login','status']);
+    const {out,err}=await output([program,'login','status'],15000,signal);
     if(!/Logged in using ChatGPT/.test(out+err))return {ready:false,problem:'Codex isn’t signed in with ChatGPT.',command:'codex login',models:[]};
-    return {ready:true,problem:'',command:'',models:await listModels(program).catch(()=>[])};
+    return {ready:true,problem:'',command:'',models:await listModels(program,signal).catch(()=>[])};
   },
   async open(start){
     const program=findProgram('codex');if(!program)throw new Error('Codex isn’t installed.');
     const line=new CodexLine(start);
-    try{return await line.open(await args(program));}catch(e){line.stop();throw e;}
+    try{return await line.open(await args(program,start.signal));}catch(e){line.stop();throw e;}
   },
 };

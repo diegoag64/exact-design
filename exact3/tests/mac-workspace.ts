@@ -1,0 +1,86 @@
+import { createConnection } from 'node:net';
+import { resolve } from 'node:path';
+import { mkdtemp, rmdir } from 'node:fs/promises';
+
+// The development host takes one JSON command per connection.
+function command(path: string, op: string, testId?: string, text?: string) {
+  return new Promise<{ ok: boolean; url: string; texts: string[]; error?: string }>((accept, reject) => {
+    const client = createConnection(path);
+    let reply = '';
+    client.setEncoding('utf8');
+    client.setTimeout(5000, () => client.destroy(Error('Studio stopped responding')));
+    client.on('error', reject);
+    client.on('connect', () => client.write(JSON.stringify({ op, testId, text }) + '\n'));
+    client.on('data', part => { reply += part; });
+    client.on('end', () => {
+      try { accept(JSON.parse(reply)); } catch (error) { reject(error); }
+    });
+  });
+}
+
+export async function testWorkspace(executable: string, dir: string) {
+  const name = 'Saved Mac screen';
+  let zoom = '';
+  for (const pass of ['edit', 'reopen']) {
+    // Keep the path short enough for a Darwin Unix socket.
+    const control = await mkdtemp('/tmp/studio-control-');
+    const socket = resolve(control, 'control');
+    const capture = pass === 'reopen' ? ['--exact-probe', resolve(dir, 'reopened.json'),
+      '--exact-snapshot-png', resolve(dir, 'reopened.png'), '--exact-probe-wait-ms', '3500'] : [];
+    const app = Bun.spawn([executable, '--exact-background', '--exact-appearance', 'light', ...capture, '--exact-control-socket', socket,
+      '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, HOME: dir }, stdout: 'inherit', stderr: 'inherit' });
+    try {
+      async function waitFor(test: (texts: string[], url: string) => boolean) {
+        const end = Date.now() + 30000;
+        while (true) {
+          if (app.exitCode !== null) throw Error('Studio exited early');
+          const state = await command(socket, 'show').catch(error => {
+            if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error;
+          });
+          if (state?.ok && test(state.texts, state.url)) return state.texts;
+          if (Date.now() > end) throw Error('Workspace never settled: ' + JSON.stringify(state));
+          await Bun.sleep(150);
+        }
+      }
+      const act = async (op: string, id: string, text?: string) => {
+        const result = await command(socket, op, id, text);
+        if (!result.ok) throw Error(id + ': ' + JSON.stringify(result));
+      };
+      if (pass === 'edit') {
+        await waitFor(texts => texts.includes('Home') && texts.includes('85%'));
+        await act('press', 'new-screen');
+        await act('type', 'new-screen-name', name);
+        await act('press', 'create-screen');
+      }
+      const scene = await waitFor((texts, url) => !url.startsWith('/add-screen') && texts.includes(name) && !texts.includes('85%'));
+      if (pass === 'edit') {
+        const fit = scene.find(text => /^\d+%$/.test(text));
+        if (!fit) throw Error('No zoom label');
+        zoom = (parseInt(fit, 10) + 10) + '%';
+        await act('press', 'zoom-in');
+        await waitFor(texts => texts.includes(zoom));
+        const root = resolve(dir, 'data');
+        const { projects } = await Bun.file(resolve(root, 'projects.json')).json();
+        const file = Bun.file(resolve(root, 'projects', projects[0].key, 'workspace.json'));
+        const deadline = Date.now() + 10000;
+        while (true) {
+          const saved = await file.json();
+          if (saved.workspace.screens.some((screen: { name: string }) => screen.name === name)
+              && Math.round(saved.camera?.zoom * 100) + '%' === zoom) break;
+          if (Date.now() > deadline) throw Error('Screen or zoom failed to persist');
+          await Bun.sleep(100);
+        }
+      } else {
+        await waitFor(texts => texts.includes(name) && texts.includes(zoom));
+        for (let i = 0; i < 60 && !await Bun.file(resolve(dir, 'reopened.png')).exists(); i++) await Bun.sleep(100);
+      }
+      console.log('PASS native workspace', pass, zoom);
+      await command(socket, 'close');
+      await Promise.race([app.exited, Bun.sleep(2000)]);
+    } finally {
+      if (app.exitCode === null) app.kill();
+      await app.exited;
+      await rmdir(control).catch(() => {});
+    }
+  }
+}

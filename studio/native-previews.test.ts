@@ -7,6 +7,8 @@ import {NativePreviews,BuildProgress,nativeScreens,nativeShot,nativeRequest,fram
 import {Simulators,selectRuntime,availableMemory,deviceParallelism,BOOT_MEMORY,type Runner} from '../tools/simulators';
 import {NativeReadiness,parseBmp,pixelChange,identity,type Readiness,type Outcome,type Mark,type TouchSession} from '../tools/native-readiness';
 import {readRoutes} from '../tools/discovery-server';
+import {ExpoSessions} from '../tools/expo-sessions';
+
 const type='com.apple.CoreSimulator.SimDeviceType.iPhone-17';
 const runtimes=[{identifier:'com.apple.CoreSimulator.SimRuntime.iOS-27-1',version:'27.1',isAvailable:true,supportedDeviceTypes:[{identifier:'Duo'}]},{identifier:'com.apple.CoreSimulator.SimRuntime.iOS-27-0',version:'27.0',isAvailable:true,supportedDeviceTypes:[{identifier:type}]}];
 const frames=[{id:'one',device:'native-iphone-17',route:'/'},{id:'two',device:'native-iphone-17',route:'/diary/add'}];
@@ -353,6 +355,25 @@ test('app exit marks capture error and relaunches for the next screen',async()=>
   const g=await fixture({outcome:url=>url==='web+ember://diary/add'?'quit':'ready'});await g.app.start('a',frames);expect(g.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','error']);expect(g.app.snapshot(frames).frames[1].error).toBe('Ember quit while opening /diary/add');
   // A quit is retried once after making sure the app runs: reset, then the link again.
   expect(opened(g.calls)).toEqual(['web+ember://diary/add','web+ember://','web+ember://diary/add']);});
+test('Mac capture and Expo reject a web-only project even when its manifest matches a registered app',async()=>{
+  const f=await fixture(),origin='http://127.0.0.1:5274';
+  let folder:string|null=f.appDir;
+  const request=(async(input:string)=>{
+    const path=new URL(input).pathname;
+    if(path==='/manifest.json')return Response.json(JSON.parse(await readFile(join(f.appDir,'app.json'),'utf8')));
+    if(!folder)return new Response(null,{status:404});
+    if(path==='/__forma/token')return Response.json({token:'fixture'});
+    return Response.json({ok:{protocol:'forma/1.0',local:true,app:folder}});
+  }) as typeof fetch;
+  const service=new NativePreviews({...f.serviceOptions,requireVerifiedFolder:true,fetch:request});
+  const expo=new ExpoSessions(service);
+  expect((await service.project(origin)).appDir).toBe(f.app.appDir);
+  // A different server takes over the very same port inside the registry cache interval.
+  for(folder of [null,join(f.appDir,'other')]){
+    await expect(service.project(origin)).rejects.toThrow('folder');
+    await expect(expo.project(origin)).rejects.toThrow('folder');
+  }
+});
 test('project registry resolves exact match and rejects unknown and remote projects',async()=>{const f=await fixture();expect(await f.service.project('http://localhost:1234')).toBe(f.app);await expect(f.service.project('https://example.com')).rejects.toThrow('local');const unknown=new NativePreviews({apps:[],fetch:(async()=>Response.json({name:'Other'})) as typeof fetch});await expect(unknown.project('http://localhost:1234')).rejects.toThrow('EXACT_DESIGN_NATIVE_APPS');});
 test('shot paths reject traversal and missing files',()=>{for(const p of ['../state.json','a'.repeat(16)+'/../x.png','a'.repeat(16)+'/x.png','%2e%2e/foo'])expect(nativeShot(p).status).toBe(404);});
 test('invalid requests return an error SSE snapshot without throwing',async()=>{const abort=new AbortController(),response=nativeScreens(null,new Request('http://127.0.0.1:5999/native',{signal:abort.signal}));expect(response.headers.get('content-type')).toBe('text/event-stream');const reader=response.body!.getReader(),{value}=await reader.read();const snapshot=JSON.parse(new TextDecoder().decode(value).slice(6));expect(snapshot).toEqual({state:'error',phase:'',message:'Invalid native preview request.',error:'Invalid native preview request.',done:0,total:0,steps:[],progress:-1,elapsed:0,estimate:0,frames:[]});abort.abort();});

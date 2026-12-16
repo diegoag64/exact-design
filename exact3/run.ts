@@ -24,6 +24,15 @@ if (
 // runtime overrides, including the signature tools for web publication.
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
+if (process.argv[2] === '--dev-macos' || process.argv[2] === '--test-macos') {
+  const { runMacWorkspace } = await import('./mac-workspace');
+  const projects = process.argv.slice(3).map(arg => {
+    if (!arg.startsWith('--preview-project=')) throw Error('Use --preview-project=http://127.0.0.1:5174');
+    return arg.slice('--preview-project='.length);
+  });
+  await runMacWorkspace(process.argv[2] === '--test-macos', ['http://127.0.0.1:5274', ...projects]);
+  process.exit(0);
+}
 const buildMac = process.argv[2] === '--build-macos';
 if (buildMac || process.argv[2] === '--check-macos') {
   const { stageMacData } = await import('./mac-data');

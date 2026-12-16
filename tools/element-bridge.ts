@@ -36,13 +36,13 @@ export function stopElementBridges(){for(const bridge of bridges.values())bridge
 export function bridgePort(origin:string){
   return 20000+parseInt(createHash('sha256').update(origin).digest('hex').slice(0,6),16)%30000;
 }
-export function bridgeFor(address:string){
+export function bridgeFor(address:string,port?:number){
   // Discovery can retain an explicit :80 or padded port. Match the origin
   // used by the browser and the published frame policy before looking up the bridge.
   const origin=new URL(address).origin;
   let bridge=bridges.get(origin);
   if(!bridge){
-    bridge=new ElementBridge(origin,bridgePort(origin));
+    bridge=new ElementBridge(origin,port??bridgePort(origin));
     bridges.set(origin,bridge);
     // A frame can ask for a state before Studio rediscovers the project, as after a helper restart.
     bridge.stateLoader=async()=>(await import('./app-states')).previewStatesFor(origin).then(found=>found.states);
