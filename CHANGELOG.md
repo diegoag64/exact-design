@@ -6,6 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Reopen removed projects with their drafts and Timeline from **Removed projects** on Mac and web. In **Review screens and devices**, check missing routes and device changes, then keep the saved layout or start fresh. Studio checks the route list again before applying changes and keeps saved fixtures when their definitions are unreadable.
 - Paste a running `exact dev` URL into web Studio on macOS or Linux to edit a local Exact3 app without restarting Studio. Studio verifies the source folder and checks for a changed server before writing.
 - Open one or more local Exact3 web apps for editing with `bun run dev --project=../my-app` or `bun run mac --project=../my-app`. Repeat `--project` for each folder. Ember remains the web demo when no folder is supplied.
 
@@ -114,6 +115,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Removing the open project now clears its selected Timeline entry when Studio switches workspaces.
 - Studio asks before switching to a saved app that takes over another project’s address. Canceling keeps both workspaces and their drafts unchanged. If the server changes while the prompt is open, choosing **New workspace** cannot rename or switch to a saved project.
 
 - Ember previews with fixture data no longer share unsaved form fields with live previews.

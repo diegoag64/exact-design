@@ -5,7 +5,7 @@ import {createWorkspace} from './workspace';
 
 // Two apps, each identified by its folder, never by its port.
 const LUMEN='app-'+'a'.repeat(24),TIDE='app-'+'b'.repeat(24);
-type App={identity:string;name:string;routes:{name:string;route:string}[]};
+type App={identity:string;name:string;statesAvailable?:boolean;notice?:string;routes:{name:string;route:string;state?:string;path?:string}[]};
 const lumen:App={identity:LUMEN,name:'Lumen',routes:[{name:'Home',route:'/'},{name:'Activity',route:'/activity'}]};
 const tide:App={identity:TIDE,name:'Tide',routes:[{name:'Spending',route:'/spending'},{name:'Savings',route:'/savings'}]};
 
@@ -25,7 +25,7 @@ const original=globalThis.fetch;
 const fake=(async(input:any,init:any)=>{
   const url=new URL(String(input)),body=init?.body?JSON.parse(init.body):{};
   if(url.pathname==='/identify'){const app=helper.apps.get(body.url);return Response.json(app?{state:app.identity?'verified':'unverified',identity:app.identity,name:app.name,error:''}:{state:'offline',identity:'',name:'',error:'Couldn’t reach the app.'});}
-  if(url.pathname==='/discover'){const app=helper.apps.get(body.url);return Response.json(app?{routes:app.routes,error:''}:{routes:[],error:'Couldn’t reach the project.'});}
+  if(url.pathname==='/discover'){const app=helper.apps.get(body.url);return Response.json(app?{routes:app.routes,statesAvailable:app.statesAvailable??true,notice:app.notice,error:''}:{routes:[],error:'Couldn’t reach the project.'});}
   if(url.pathname==='/design'){
     helper.design.push(body);
     const draft=(value:string)=>JSON.stringify({patches:[{key:'k',binding:{file:'app.contract',line:3,col:5,property:'gap'},original:'8',value}]});
@@ -433,7 +433,12 @@ test('a tab returning to a project another tab edited works from that edit, not 
 });
 
 test('routes match as the router does',async()=>{
-  const {routeServed}=await import('./discovery');
+  const {routeServed,missingRoutes,parseRoutes}=await import('./discovery');
+  const manifest=parseRoutes({routes:[
+    {name:'Note',pattern:'/notes/:id'},
+    {name:'Empty',pattern:'/notes/1?__ed_state=empty',state:'empty',path:'/notes/1'},
+  ]});
+  expect(missingRoutes(['/notes/1?__ed_state=empty','/notes/1?__ed_state=old','/notes/3?tab=b',''],manifest)).toEqual(['/notes/1?__ed_state=old']);
   expect(routeServed('/activity','/activity')).toBe(true);expect(routeServed('/activity/','/activity')).toBe(false);
   expect(routeServed('/note/7?tab=a#x','/note/:id')).toBe(true);expect(routeServed('/note/','/note/:id')).toBe(false);
   expect(routeServed('/files/a/b','/files/*path')).toBe(true);expect(routeServed('/','/')).toBe(true);expect(routeServed('/x','/')).toBe(false);
@@ -471,4 +476,142 @@ test('onboarding opens in the app’s own workspace, fills it once, and a review
   doc=await call('document',[a.project,1]);
   expect(doc.groups.map((g:any)=>g.route)).toEqual(['/']);
   expect(doc.views.map((v:any)=>[v.name,v.width])).toEqual([['Phone',440]]);
+});
+
+test('removing a project survives an index rebuild and other tabs without deleting work',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174',other='http://127.0.0.1:5194';
+  helper.apps.set(url,lumen);helper.apps.set(other,tide);
+  const a=await setup(call,'','Lumen',url),b=await setup(call,a.project,'Tide',other);
+  const oldTab=await tab(d.storage);
+  const doc=await oldTab('document',[a.project,1]);
+  const session=await call('design',['open','',url+'/',0,doc.views[0].id,a.project,clock++]);
+  await call('design',['edit',session.session,'',1,'0','24',clock++]);
+  const files=projectFiles(a.project);
+  const drafts=d.files.get(files.drafts),entries=read(d,files.history).entries;
+  expect(drafts).toContain('24');expect(entries.length).toBeGreaterThan(0);
+  expect((await call('library',[a.project,'layout','Lumen',url,'Phone=390x844','/','fresh\n/\n/activity\n\n',clock++])).ok).toBe(true);
+  expect(d.files.get(files.drafts)).toBe(drafts);
+  const history=d.files.get(files.history);
+  const after=read(d,files.history).entries;
+  expect(after.slice(0,-1)).toEqual(entries);
+  expect(after.at(-1).kind).toBe('workspace-layout');
+  helper.apps.delete(other);
+  const remove=(key:string)=>call('library',[key,'remove-project','','','','','',clock++]);
+  expect(await remove(a.project)).toMatchObject({ok:true,project:b.project});
+  await oldTab('camera',[b.project,0,0,1,a.project]);
+  d.files.delete(REGISTRY_FILE);
+  const restarted=await tab(d.storage);
+  const saved=await restarted('document',['',1]);
+  expect(saved.projectKey).toBe(b.project);
+  expect(saved.projects.map((p:any)=>p.key)).toEqual([b.project]);
+  expect(saved.removedProjects).toEqual([{key:a.project,name:'Lumen',url,current:false}]);
+  const recovered=await restarted('document',[saved.removedProjects[0].key,1]);
+  expect(recovered.projectName).toBe('Lumen');
+  expect(recovered.removedProjects[0].current).toBe(true);
+  expect(d.files.get(files.drafts)).toBe(drafts);expect(d.files.get(files.history)).toBe(history);
+  const starter=await remove(b.project);
+  expect(starter.ok).toBe(true);
+  expect((await (await tab(d.storage))('document',['',1])).projectUrl).toBe('');
+});
+
+test('review after restart retains matching positions or resets them and refuses stale route or app changes',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
+  helper.apps.set(url,lumen);
+  const a=await setup(call,'','Lumen',url),key=a.project;
+  const initial=await call('document',[key,1]);
+  await call('edit',[key,'select',initial.views[0].id,'',0,0,clock++]);
+  await call('edit',[key,'property','x','235',0,0,clock++]);
+  const before=workspaceOf(d,key);
+  const restart=await tab(d.storage);
+  const changed={...lumen,routes:[lumen.routes[0],{name:'Stats',route:'/stats'}]};
+  helper.apps.set(url,changed);
+  const apply=(mode:string,removed='/activity')=>restart('library',[key,'layout','Lumen',url,'Phone=390x844','/\n/stats',mode+'\n/\n/stats\n\n'+removed,clock++]);
+  expect((await apply('keep','')).ok).toBe(false);
+  helper.apps.set(url,tide);
+  expect((await apply('fresh')).ok).toBe(false);
+  helper.apps.delete(url);
+  expect((await apply('fresh')).ok).toBe(false);
+  expect(workspaceOf(d,key)).toEqual(before);
+  helper.apps.set(url,changed);
+  expect((await apply('keep')).ok).toBe(true);
+  const kept=workspaceOf(d,key);
+  expect(kept.screens.map((s:any)=>s.route)).toEqual(['/','/stats']);
+  expect(kept.views[0]).toMatchObject({id:initial.views[0].id,x:235});
+  expect((await apply('fresh','')).ok).toBe(true);
+  expect(workspaceOf(d,key).views[0].x).toBe(0);
+  await restart('edit',[key,'undo','','',0,0,clock++]);
+  expect(workspaceOf(d,key)).toEqual(kept);
+  expect((await restart('discover',[url,['/?__ed_state=old','/'],2])).missing).toEqual(['/?__ed_state=old']);
+  const devices='Phone=390x844\nDesktop=1440x900';
+  expect((await restart('library',[key,'layout','Lumen',url,devices,'/\n/stats','keep\n/\n/stats\n\n',clock++])).ok).toBe(true);
+  const expanded=workspaceOf(d,key);
+  expect(expanded.arranged).toBeFalsy();
+  expect(expanded.views[0].x).toBe(235);
+  expect(expanded.views.length).toBe(4);
+});
+
+test('review refuses a newly listed concrete route that was never offered for removal',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
+  const home=lumen.routes[0];
+  helper.apps.set(url,{...lumen,routes:[home,{name:'Note',route:'/note/:id'}]});
+  const {project:key}=await setup(call,'','Lumen',url);
+  await call('library',[key,'add','Note 7','/note/7','Phone','','',clock++]);
+  const before=workspaceOf(d,key);
+  expect(before.screens.map((s:any)=>s.route)).toEqual(['/','/note/7']);
+  const review=await call('discover',[url,['/','/note/7'],1]);
+  expect(review.routes.filter((r:any)=>!r.dynamic).map((r:any)=>r.route)).toEqual(['/']);
+  expect(review.missing).toEqual([]);
+  helper.apps.set(url,{...lumen,routes:[home,{name:'Note',route:'/note/7'}]});
+  for(const mode of ['keep','fresh']){
+    const result=await call('library',[key,'layout','Lumen',url,'Phone=390x844','/',mode+'\n/\n\n',clock++]);
+    expect(result.error).toContain('route list changed');
+    expect(workspaceOf(d,key)).toEqual(before);
+  }
+});
+
+test('fixture screens survive unreadable states and missing folders until removal is confirmed',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
+  const route='/notes/1?__ed_state=empty',live=[lumen.routes[0],{name:'Note',route:'/notes/:id'}];
+  helper.apps.set(url,{...lumen,routes:[...live,{name:'Empty',route,state:'empty',path:'/notes/1'}]});
+  const {project:key}=await setup(call,'','Lumen',url);
+  const saved=()=>workspaceOf(d,key).screens.map((s:any)=>s.route);
+  expect(saved()).toEqual(['/',route]);
+  for(const notice of ['Invalid preview-states.json','']){
+    helper.apps.set(url,{...lumen,routes:live,statesAvailable:false,notice});
+    const found=await call('discover',[url,saved(),clock++]);
+    expect(found.notice).toBe(notice);
+    expect(found.missing).toEqual([]);
+    for(const mode of ['keep','fresh']){
+      expect((await call('library',[key,'layout','Lumen',url,'Phone=390x844','/',mode+'\n/\n\n',clock++])).ok).toBe(true);
+      expect(saved()).toEqual(['/',route]);
+    }
+    expect((await call('library',[key,'remove-missing','',route,'','','',clock++])).ok).toBe(false);
+    expect(saved()).toEqual(['/',route]);
+  }
+  helper.apps.set(url,{...lumen,routes:live,statesAvailable:true});
+  expect((await call('discover',[url,saved(),clock++])).missing).toEqual([route]);
+  expect((await call('library',[key,'layout','Lumen',url,'Phone=390x844','/','keep\n/\n\n'+route,clock++])).ok).toBe(true);
+  expect(saved()).toEqual(['/']);
+});
+
+test('settings reconnect the recovered workspace while new connections use the active list',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174',moved='http://127.0.0.1:5184';
+  helper.apps.set(url,lumen);
+  const {project:key}=await setup(call,'','Lumen',url);
+  const removed=await call('library',[key,'remove-project','','','','','',clock++]);
+  const restart=await tab(d.storage);
+  const recovered=(await restart('document',['',1])).removedProjects[0];
+  expect(recovered.key).toBe(key);
+  expect(await connect(restart,key,'Original',url)).toMatchObject({ok:true,project:key});
+  const replacement=await setup(restart,removed.project,'Replacement',url);
+  expect(replacement.ok).toBe(true);
+  expect(replacement.project).not.toBe(key);
+  helper.apps.delete(url);
+  helper.apps.set(moved,lumen);
+  expect(await connect(restart,key,'Original',moved)).toMatchObject({ok:true,project:key});
+  const doc=await restart('document',[key,1]);
+  expect(doc.removedProjects).toEqual([{key,name:'Original',url:moved,current:true}]);
+  expect(doc.projects).toEqual([{key:replacement.project,name:'Replacement',url,current:false}]);
+  helper.apps.set(moved,tide);
+  expect((await connect(restart,key,'Original',moved)).ok).toBe(false);
 });

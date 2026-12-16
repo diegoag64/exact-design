@@ -21,7 +21,7 @@ function command(path: string, op: string, testId?: string, text?: string) {
 export async function testWorkspace(executable: string, dir: string) {
   const name = 'Saved Mac screen';
   let zoom = '';
-  for (const pass of ['edit', 'reopen']) {
+  for (const pass of ['edit', 'reopen', 'recover']) {
     // Keep the path short enough for a Darwin Unix socket.
     const control = await mkdtemp('/tmp/studio-control-');
     const socket = resolve(control, 'control');
@@ -60,13 +60,25 @@ export async function testWorkspace(executable: string, dir: string) {
         await act('type', 'new-screen-name', name);
         await act('press', 'create-screen');
       }
+      if (pass === 'recover') {
+        await waitFor(texts => texts.includes('Home') && !texts.includes(name));
+        await act('press', 'project-connection');
+        await waitFor(texts => texts.includes('Removed projects'));
+        await act('press', 'removed-project-0');
+      }
       const scene = await waitFor((texts, url) => !url.startsWith('/add-screen') && texts.includes(name) && !!zoomLabel(texts) && zoomLabel(texts) !== initialZoom);
       if (pass === 'edit') {
         const fit = zoomLabel(scene);
         if (!fit) throw Error('No zoom label');
-        zoom = (parseInt(fit, 10) + 10) + '%';
-        await act('press', 'zoom-in');
-        await waitFor(texts => texts.includes(zoom));
+        // The reopened workspace needs room for both marks (44px in an
+        // 80-unit gap). A small window can initially fit the screens at 40%.
+        let percent = parseInt(fit, 10);
+        do {
+          percent += 10;
+          zoom = percent + '%';
+          await act('press', 'zoom-in');
+          await waitFor(texts => texts.includes(zoom));
+        } while (percent < 60);
         const root = resolve(dir, 'data');
         const { projects } = await Bun.file(resolve(root, 'projects.json')).json();
         const file = Bun.file(resolve(root, 'projects', projects[0].key, 'workspace.json'));
@@ -78,7 +90,7 @@ export async function testWorkspace(executable: string, dir: string) {
           if (Date.now() > deadline) throw Error('Screen or zoom failed to persist');
           await Bun.sleep(100);
         }
-      } else {
+      } else if (pass === 'reopen') {
         await waitFor(texts => texts.includes(name) && texts.includes(zoom));
         // The control socket includes hidden labels. The rendered probe excludes
         // zero-size content, so it catches popovers opening as empty cards.
@@ -107,6 +119,14 @@ export async function testWorkspace(executable: string, dir: string) {
         await waitFor(marks(1, 1));
         for (let i = 0; i < steps; i++) await act('press', 'zoom-in');
         await waitFor(marks(2, 2));
+        await act('press', 'project-connection');
+        await act('press', 'menu-project-settings');
+        await act('press', 'remove-project');
+        await waitFor(texts => texts.includes('Remove from list'));
+        await act('press', 'confirm-remove-project');
+        await waitFor(texts => texts.includes('Home') && !texts.includes(name));
+      } else {
+        await waitFor(texts => texts.includes(name) && texts.includes(zoom));
       }
       console.log('PASS native workspace', pass, zoom);
       await command(socket, 'close');

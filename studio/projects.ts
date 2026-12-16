@@ -9,6 +9,9 @@ import {projectUrl,validIdentity} from './project';
  *  A key names a workspace, not an app: apps are matched by their verified identity, and an address only says where an
  *  app runs now. Keys reach file paths, so they are checked before every use. */
 export const REGISTRY_FILE='app:/data/projects.json';
+// Removal hides a workspace from the index. Its private link, drafts and history
+// stay usable. A separate marker survives index rebuilds and stale tab writes.
+const REMOVED_DIR='app:/data/removed';
 export const PROJECTS_DIR='app:/data/projects';
 export const validKey=(value:unknown):value is string=>typeof value==='string'&&/^p-[a-z\d-]{1,48}$/.test(value);
 export function projectFiles(key:string){
@@ -52,8 +55,10 @@ export type Intent='setup'|'connect'|'new';
  *  the untouched starter: any other unconnected workspace holds work, so connecting an app to it is a choice. */
 export function resolveConnection(records:ProjectRecord[],current:ProjectRecord|null,url:string,live:LiveApp,intent:Intent,decision:''|'adopt'|'new'|'separate',pristine=false):Resolution{
   const address=projectUrl(url);
-  // A verified app has one project: asking for a new workspace opens that one when it exists.
-  const known=live.state==='verified'?records.find(r=>r.identity===live.identity):undefined;
+  // Settings belong to the open workspace, even when it was reopened from
+  // Removed projects. New connections and setup links only search the active list.
+  const editingOwn=intent==='connect'&&current?.identity&&current.identity===live.identity;
+  const known=live.state==='verified'?(editingOwn?current:records.find(r=>r.identity===live.identity)):undefined;
   if(known){
     // Once the move is confirmed both records can have the same URL. Reopening the
     // app at its saved address must not ask about the paused project every time.
@@ -123,9 +128,11 @@ function parseRegistry(text:string):{projects:ProjectRecord[];last:string}{
   return {projects,last:validKey(data.last)?data.last:''};
 }
 /** The project list and every workspace this page has opened. Other tabs may add projects at any time, so the list is
- *  read again before each write and merged by key; nothing is ever removed from it here. */
+ *  read again before each write and merged by key. */
 export class ProjectStore {
   records:ProjectRecord[]=[];
+  archived:ProjectRecord[]=[];
+  private removed=new Set<string>();
   last='';
   readonly workspaces=new Map<string,ProjectWorkspace>();
   /** Untouched starter workspaces: listed for the page that shows one, hidden from other pages' project menus. */
@@ -152,18 +159,22 @@ export class ProjectStore {
     if(text!==undefined){try{const registry=parseRegistry(text);listed=registry.projects;last=registry.last;}catch{/* Rebuilt from the folders below. */}}
     let folders:string[]|undefined;
     try{folders=(await fs.readdir(PROJECTS_DIR)).filter(validKey).sort();}catch(e){if((e as {code?:string}).code==='bake')throw e;}
+    try{if(fs.readdir)this.removed=new Set((await fs.readdir(REMOVED_DIR)).filter(validKey));}
+    catch(e){if((e as {code?:string}).code!=='ENOENT')throw e;}
     const known=folders??listed.map(r=>r.key);
     const keys=[...new Set([...listed.map(r=>r.key).filter(k=>known.includes(k)),...known,...this.workspaces.keys()])];
-    const records:ProjectRecord[]=[];
+    const records:ProjectRecord[]=[],archived:ProjectRecord[]=[];
     for(const key of keys){
       const ws=this.workspaces.get(key);
       const record=ws?.record??await this.folderRecord(fs,key)??listed.find(r=>r.key===key);
       if(ws){if(ws.editor.isPristine())this.pristine.add(key);else this.pristine.delete(key);}
-      if(record)records.push(record);
+      if(record)(this.removed.has(key)?archived:records).push(record);
     }
+    this.archived=archived;
     this.records=records;
     if(last&&this.find(last))this.last=last;
-    return records.some(r=>!listed.some(l=>l.key===r.key));
+    else if(!this.find(this.last))this.last='';
+    return listed.some(r=>this.removed.has(r.key))||records.some(r=>!listed.some(l=>l.key===r.key));
   }
   private stamps=new Map<string,{stamp:string;record:ProjectRecord|undefined;pristine:boolean}>();
   private async folderRecord(fs:FileSystem,key:string):Promise<ProjectRecord|undefined>{
@@ -194,7 +205,8 @@ export class ProjectStore {
   async current(fs:FileSystem,key:string):Promise<ProjectWorkspace>{
     await this.load(fs);
     if(validKey(key)&&!this.find(key)&&!this.workspaces.has(key))await this.sync(fs);
-    const chosen=validKey(key)&&(this.find(key)||this.workspaces.has(key))?key:this.find(this.last)?this.last:this.records[0]?.key;
+    if(validKey(key)&&this.removed.has(key))return this.open(fs,key);
+    const chosen=validKey(key)&&(this.find(key)||this.workspaces.has(key))?key:this.find(this.last)?this.last:this.records.find(r=>!this.pristine.has(r.key))?.key??this.records[0]?.key;
     if(chosen)return this.open(fs,chosen);
     // Requests a page sends at once (its document, scene and a setup link) share one starter.
     return this.starting??=this.create(fs).finally(()=>{this.starting=undefined;});
@@ -215,7 +227,7 @@ export class ProjectStore {
   /** A new workspace, saved and listed before it is returned. */
   async create(fs:FileSystem,key=this.makeKey(),setup?:(editor:WorkspaceEditor)=>void):Promise<ProjectWorkspace>{
     await this.load(fs);
-    while(this.find(key)||this.workspaces.has(key))key=this.makeKey();
+    while(this.find(key)||this.workspaces.has(key)||this.removed.has(key))key=this.makeKey();
     if(!validKey(key))throw new Error('Unknown project.');
     const ws=new ProjectWorkspace(key);this.workspaces.set(key,ws);
     await ws.load(fs);
@@ -225,8 +237,23 @@ export class ProjectStore {
     await this.register(fs,ws);
     return ws;
   }
+  async remove(fs:FileSystem,key:string){
+    await this.sync(fs);
+    if(!this.find(key))throw Error('This project is no longer listed.');
+    const next=this.records.find(r=>r.key!==key&&!this.pristine.has(r.key))??this.records.find(r=>r.key!==key);
+    const target=next?await this.open(fs,next.key):await this.create(fs);
+    await fs.mkdir(REMOVED_DIR);
+    await fs.atomicWriteFile(REMOVED_DIR+'/'+key,new TextEncoder().encode('1'));
+    this.removed.add(key);
+    this.archived.push(this.find(key)!);
+    this.records=this.records.filter(r=>r.key!==key);
+    this.last=target.key;
+    await this.writeList(fs);
+    return target;
+  }
   /** Lists `ws` as it now is (name, address, identity) and, with `opened`, as the last project opened in this browser. */
   register(fs:FileSystem,ws:ProjectWorkspace,opened=false){
+    if(this.removed.has(ws.key))return this.writes;
     const record=ws.record,previous=this.find(ws.key);
     const changed=JSON.stringify(previous)!==JSON.stringify(record)||(opened&&this.last!==ws.key);
     if(previous)this.records=this.records.map(r=>r.key===ws.key?record:r);else this.records=[...this.records,record];
@@ -235,7 +262,7 @@ export class ProjectStore {
     const write=this.writes.catch(()=>{}).then(async()=>{
       // Another tab may have listed projects since this page read the list: keep them, and this page's change.
       await this.collect(fs);
-      if(opened)this.last=ws.key;
+      if(opened&&this.find(ws.key))this.last=ws.key;
       await fs.atomicWriteFile(REGISTRY_FILE,new TextEncoder().encode(JSON.stringify({version:1,projects:this.records,last:this.last})));
     });
     this.writes=write;return write;

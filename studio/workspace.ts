@@ -304,7 +304,7 @@ export class WorkspaceEditor {
     this.change(d=>{const names=new Set(sizes.map(s=>s.name));d.devices=[...(d.devices??[]).filter(x=>!names.has(x.name)),...sizes.map(s=>({...s}))];});
   }
   /** Add a viewport of the device to every screen that lacks one, then tidy, in one undo step. */
-  addDevice(name: string): number {
+  addDevice(name: string, keepManual=false): number {
     const size=this.deviceSize(name);if(!size)throw new Error('Choose a device to add.');
     const lacking=this.document.screens.filter(s=>!this.document.views.some(v=>v.screenId===s.id&&v.name===name));
     if(!lacking.length)return 0;
@@ -314,10 +314,15 @@ export class WorkspaceEditor {
       if(!d.devices?.some(x=>x.name===name)&&!presets[name])d.devices=[...(d.devices??[]),size];
       for(const screen of lacking){
         const row=frames.filter(v=>v.screenId===screen.id),first=row[0];
-        d.views.push({id:this.nextId(d,'view'),screenId:screen.id,name,x:Math.max(...row.map(v=>v.x+v.width))+FRAME_GAP,y:Math.min(...row.map(v=>v.y)),width:size.width,height:size.height,heightMode:'content',...(first?.listRows!==undefined?{listRows:first.listRows}:{})});
+        const y=Math.min(...row.map(v=>v.y));
+        let x=Math.max(...row.map(v=>v.x+v.width))+FRAME_GAP;
+        // New previews can grow after loading. Give each its own horizontal
+        // space, even if the screens appear to be on separate rows now.
+        if(keepManual)x=Math.max(...d.views.map(v=>v.x+v.width))+FRAME_GAP;
+        d.views.push({id:this.nextId(d,'view'),screenId:screen.id,name,x,y,width:size.width,height:size.height,heightMode:'content',...(first?.listRows!==undefined?{listRows:first.listRows}:{})});
       }
       // Rows grow by a frame each, so the layout is tidied in the same step instead of overlapping the next row.
-      d.arranged=true;
+      if(!keepManual)d.arranged=true;
     });
     if(!this.matches(size))this.clearFilter();
     return lacking.length;
@@ -366,7 +371,7 @@ export class WorkspaceEditor {
    *  `offered` every route the review listed. A listed route left unchosen loses its screen; a newly chosen one gains a
    *  screen. The chosen devices take their sizes and appear on every screen, and other devices are removed. Screens
    *  whose route the review did not list, such as drawn screens, keep their place. Kept screens keep their layout. */
-  review(routes: NewScreen[], offered: string[], devices: DeviceSize[]) {
+  review(routes: NewScreen[], offered: string[], devices: DeviceSize[], keepManual=false) {
     if(!this.document.project.url) throw new Error('Connect a project first.');
     if(!devices.length) throw new Error('Choose at least one device.');
     if(!routes.length) throw new Error('Choose at least one screen.');
@@ -374,17 +379,58 @@ export class WorkspaceEditor {
     this.batch(()=>{
       for(const size of devices) this.setDevice(size.name,size.width,size.height);
       const have=new Set(this.document.screens.map(s=>s.route)),missing=routes.filter(r=>!have.has(screenRoute(r.route)));
-      if(missing.length) this.addScreens(missing,devices.map(d=>d.name).join(','),true);
+      if(missing.length){
+        const start=this.document.views.length;
+        this.addScreens(missing,devices.map(d=>d.name).join(','),true);
+        if(keepManual)this.change(d=>{
+          // Start below the measured canvas and outside existing columns.
+          // Even an old preview can still be waiting for its first measurement.
+          let x=Math.max(...d.views.slice(0,start).map(v=>v.x+v.width))+FRAME_GAP;
+          for(const view of d.views.slice(start)){
+            view.y=d.views[start].y;view.x=x;x+=view.width+FRAME_GAP;
+          }
+        });
+      }
       const chosen=new Set(routes.map(r=>screenRoute(r.route))),listed=new Set(offered.map(screenRoute));
       const dropped=new Set(this.document.screens.filter(s=>s.route&&listed.has(s.route)&&!chosen.has(s.route)).map(s=>s.id));
       if(dropped.size) this.change(d=>{d.screens=d.screens.filter(s=>!dropped.has(s.id));d.views=d.views.filter(v=>!dropped.has(v.screenId));});
       // Add the chosen devices to every screen before removing the others, so no screen is left without a viewport.
-      for(const size of devices) this.addDevice(size.name);
+      for(const size of devices) this.addDevice(size.name,keepManual);
       for(const name of new Set(this.document.views.map(v=>v.name))) if(name!=='Custom'&&!names.has(name)) this.removeDevice(name);
     });
     this.reconcile();
     this.settling=this.document!==before;
     return this.document.screens.filter(s=>s.route).length;
+  }
+  /** Stage layout changes separately so a rejected device or frame limit leaves
+   *  the saved arrangement and its undo stack intact. Never copy preview data. */
+  restoreLayout(routes:NewScreen[],offered:string[],devices:DeviceSize[],fresh:boolean){
+    const staged=new WorkspaceEditor();
+    staged.document=structuredClone(this.document);
+    staged.active=this.active;
+    if(!fresh)staged.contentSizes=new Map(this.contentSizes);
+    staged.review(routes,offered,devices,!fresh&&!this.document.arranged);
+    const next=staged.document;
+    if(fresh){
+      delete next.filter;
+      next.arranged=true;
+      next.arrangedCollage=false;
+      for(const screen of next.screens)delete screen.hidden;
+      for(const view of next.views){
+        delete view.hidden;
+        view.x=0;view.y=0;
+      }
+      next.views=staged.frames;
+    }
+    this.change(d=>{Object.assign(d,next);if(!next.filter)delete d.filter;});
+    this.settling=false;
+    // Unchanged preview requests do not trigger another measurement. Keep
+    // matching live sizes out of the document and discard deleted frame IDs.
+    const retained=new Set(next.views.map(v=>v.id));
+    for(const id of this.contentSizes.keys())if(!retained.has(id))this.contentSizes.delete(id);
+    this.selected='';
+    if(!this.isShown(this.active))this.active=this.shownFrames[0]?.id??this.active;
+    this.refocus();
   }
   /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
    *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */

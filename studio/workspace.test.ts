@@ -545,3 +545,65 @@ test('saved device sizes are validated on load',()=>{
   for(const devices of [[{name:'Custom',width:400,height:800}],[{name:'Phone',width:99,height:800}],[{name:'A',width:400,height:800},{name:'A',width:500,height:800}],'x'])
     expect(()=>loadWorkspace({...e.document,devices})).toThrow();
 });
+
+test('keeping a manual layout reserves space across screens and successive device additions',()=>{
+  const routes=[{name:'Home',route:'/'},{name:'Settings',route:'/settings'}];
+  const phone={name:'Phone',width:390,height:844};
+  for(const positions of [[[900,0],[0,1500]],[[0,600],[470,600]]]){
+    const e=new WorkspaceEditor();
+    e.onboard('App','http://127.0.0.1:5174',routes,[phone]);
+    positions.forEach(([x,y],i)=>{
+      e.select(e.document.views[i].id);
+      e.property('x',String(x));e.property('y',String(y));
+    });
+    const before=e.document;
+    e.restoreLayout(routes,['/','/settings'],[phone,{name:'Tablet',width:768,height:1024},{name:'Desktop',width:1440,height:900}],false);
+    const frames=e.shownFrames;
+    expect(frames).toHaveLength(6);
+    expect(frames.slice(0,2).map(v=>[v.x,v.y])).toEqual(positions);
+    for(const [i,a] of frames.entries())for(const b of frames.slice(i+1)){
+      expect(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y).toBe(true);
+    }
+    e.undo();
+    expect(e.document).toEqual(before);
+  }
+});
+
+test('layout review keeps live heights without saving them and places new screens below measured content',()=>{
+  const e=new WorkspaceEditor(),url='http://127.0.0.1:5174';
+  const routes=[{name:'Home',route:'/'}],devices=[{name:'Phone',width:390,height:844}];
+  e.onboard('App',url,routes,devices);
+  e.select(e.view.id);e.property('x','10');e.property('y','610');
+  const measure=(index:number,height:number)=>e.contentSizes.set(e.document.views[index].id,
+    {source:url+routes[index].route,width:390,viewportHeight:844,height});
+  measure(0,1800);
+  const apply=(fresh=false)=>e.restoreLayout(routes,routes.map(r=>r.route),devices,fresh);
+  apply();
+  expect(e.frames[0].height).toBe(1800);
+  routes.push({name:'Next',route:'/next'},{name:'Last',route:'/last'});
+  apply();
+  measure(1,3206);
+  const [home,next,last]=e.frames;
+  expect(home).toMatchObject({x:10,y:610,height:1800});
+  expect(next.y).toBeGreaterThanOrEqual(home.y+home.height);
+  expect(next.x).toBeGreaterThanOrEqual(home.x+home.width);
+  expect(last.x).toBeGreaterThanOrEqual(next.x+next.width);
+  apply(true);
+  expect(e.frames[0].height).toBe(1800);
+  expect(e.document.views.map(v=>v.height)).toEqual([844,844,844]);
+});
+
+test('added auto-height phones can grow past the next manual desktop row',()=>{
+  const e=new WorkspaceEditor(),url='http://127.0.0.1:5174';
+  const routes=[{name:'Home',route:'/'},{name:'More',route:'/more'}];
+  const desktop={name:'Desktop',width:1440,height:900};
+  e.onboard('App',url,routes,[desktop]);
+  e.document.views.forEach((v,i)=>{e.select(v.id);e.property('y',String(i*1000));});
+  e.restoreLayout(routes,['/','/more'],[desktop,{name:'Phone',width:390,height:844}],false);
+  const first=e.frames.find(v=>v.name==='Phone')!;
+  e.contentSizes.set(first.id,{source:url+'/',width:390,viewportHeight:844,height:3206});
+  const [a,b]=e.frames.filter(v=>v.name==='Phone');
+  expect(a.height).toBe(3206);
+  expect(b.x).toBeGreaterThanOrEqual(a.x+a.width);
+  expect(e.frames.slice(0,2).map(v=>v.y)).toEqual([0,1000]);
+});

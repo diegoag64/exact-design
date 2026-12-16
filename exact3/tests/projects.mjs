@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,7 +13,7 @@ const temp = await mkdtemp(resolve(tmpdir(), 'studio projects-'));
 const starter = resolve(temp, 'Starter'), hello = resolve(temp, 'Hello');
 const read = dir => readFile(resolve(dir, 'app.contract'), 'utf8');
 const port = process.env.DESIGN_PORT || '5773';
-let child, browser, dev;
+let child, context, dev;
 async function startDev(cwd, port) {
   dev = spawn(cli, ['dev', 'web', '--port', String(port), '--no-interactive'], {
     cwd, env: { ...process.env, EXACT_ROOT: sdk, EXACT_TS_TOOLS_DIR: resolve(target, 'ts-tools') },
@@ -37,11 +37,7 @@ async function stop(proc) {
   proc.kill();
   await stopped;
 }
-try {
-  await cp(resolve(sdk, 'apps/forma-starter'), starter, { recursive: true });
-  await cp(resolve(sdk, 'apps/hello'), hello, { recursive: true });
-  const before = await read(starter), other = await read(hello);
-  const origin = await startDev(starter, 0);
+async function startStudio() {
   child = spawn('bun', ['exact3/run.ts', '--project=' + hello], {
     env: { ...process.env, DESIGN_PORT: port }, stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -56,14 +52,29 @@ try {
   }
   child.stdout.resume();
   assert.ok(link);
+  return link;
+}
+async function launch() {
+  context = await chromium.launchPersistentContext(resolve(temp, 'profile'), {
+    channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined),
+    viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
+  });
+  context.setDefaultTimeout(15000);
+}
+try {
+  await cp(resolve(sdk, 'apps/forma-starter'), starter, { recursive: true });
+  await cp(resolve(sdk, 'apps/hello'), hello, { recursive: true });
+  const source = resolve(starter, 'app.contract');
+  await writeFile(source, (await read(starter)).replace('routes nav:', 'routes nav:\n  former "/former" render=build'));
+  const before = await read(starter), other = await read(hello);
+  const origin = await startDev(starter, 0);
+  const link = await startStudio();
   const second = link.searchParams.get('connect');
   const routes = await (await fetch(second + '/routes.json')).json();
   assert.deepEqual(routes.routes, [{ name: 'Home', pattern: '/' }]);
   const version = async () => (await fetch(second + '/__dev/digest')).text();
   const original = await version();
-  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || (process.platform === 'darwin' ? 'chrome' : undefined) });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
-  context.setDefaultTimeout(15000);
+  await launch();
   const page = await context.newPage();
   await page.goto(link.origin);
   const get = id => page.getByTestId(id);
@@ -102,8 +113,9 @@ try {
   link.searchParams.set('skip', '1');
   const secondPage = await context.newPage();
   await secondPage.goto(link.href);
-  await secondPage.getByTestId('edit-app').click();
   const home = secondPage.frameLocator('iframe[src*="__ed_frame="]').first();
+  await home.getByText('Hello world', { exact: true }).waitFor();
+  await secondPage.getByTestId('edit-app').click();
   await home.locator('#exact-inspect').waitFor({ state: 'attached' });
   await home.getByText('Hello world', { exact: true }).evaluate(el => {
     const box = el.getBoundingClientRect();
@@ -167,8 +179,47 @@ try {
   console.log('PASS cancel and confirm a saved app moving onto another project’s port via setup link');
   console.log('PASS stopped server and same-port replacement invalidate the previous session');
   console.log('PASS external Exact3 draft, Apply and rebuild with an independent theme-free project');
+  // A completely new Studio process and Chrome session share only the saved profile.
+  await context.close();
+  await stop(child);
+  await stop(dev);
+  assert.equal((await startStudio()).origin, link.origin);
+  await launch();
+  const reopened = context.pages()[0];
+  // Wake the existing worker before navigating. Playwright can pause a cold
+  // service worker while attaching to Chrome's first controlled navigation.
+  const sessionCDP = await context.newCDPSession(reopened);
+  await sessionCDP.send('ServiceWorker.enable');
+  await sessionCDP.send('ServiceWorker.startWorker', { scopeURL: link.origin + '/' });
+  await sessionCDP.detach();
+  await reopened.goto(link.origin);
+  const saved = id => reopened.getByTestId(id);
+  assert.match(await saved('connection-message').innerText(), /isn’t running/);
+  await saved('project-connection').click();
+  await saved('project-1').filter({ hasText: new URL(origin).host }).waitFor();
+  assert.equal(await saved('project-2').count(), 0);
+  await writeFile(source, (await read(starter)).replace('former "/former"', 'current "/current"'));
+  await startDev(starter, Number(new URL(origin).port));
+  await saved('project-0').filter({ hasText: 'Starter' }).click();
+  const restored = reopened.locator('[data-testid="canvas-stage"] iframe').first().contentFrame().getByTestId('starter-rows');
+  await restored.waitFor();
+  await saved('project-connection').click();
+  await saved('menu-review-project').click();
+  assert.match(await saved('layout-missing').innerText(), /former/);
+  await reopened.getByRole('checkbox', { name: 'Add Current' }).click();
+  await saved('fresh-layout').click();
+  await saved('onboarding-finish').click();
+  await saved('onboarding').waitFor({ state: 'detached' });
+  await reopened.reload({ waitUntil: 'domcontentloaded' });
+  await reopened.locator('[data-testid="canvas-stage"] iframe[src*="/current"]').first().contentFrame().getByTestId('starter-rows').waitFor();
+  assert.equal(await reopened.locator('iframe[src*="/former"]').count(), 0);
+  await restored.waitFor();
+  await saved('project-connection').click();
+  await saved('project-1').waitFor();
+  assert.equal(await saved('project-2').count(), 0);
+  console.log('PASS saved projects, offline recovery and fresh layout across Studio and browser restarts');
 } finally {
-  await browser?.close();
+  await context?.close();
   await stop(child);
   await stop(dev);
   await rm(temp, { recursive: true, force: true });
