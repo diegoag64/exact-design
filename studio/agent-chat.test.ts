@@ -80,6 +80,45 @@ for(const phase of ['login','initialize','model/list'])test(`shutdown waits for 
   expect(()=>process.kill(child,0)).toThrow(/ESRCH|No such process/i);
 });
 
+test('shutdown waits for stalled and active chat processes that ignore SIGTERM',async()=>{
+  const {dir}=await app();
+  const phases=['thread/start','turn/start','claude'];
+  const providers=await Promise.all(phases.map(async phase=>{
+    const id=phase.replace('/','-'),program=join(dir,id);
+    await writeFile(program,`#!${process.execPath}
+      process.on('SIGTERM',()=>{});
+      setTimeout(()=>process.exit(1),9000);
+      const phase=${JSON.stringify(phase)};
+      for await(const line of console){
+        const m=JSON.parse(line);
+        if(m.method===phase||phase==='claude'){
+          await Bun.write(${JSON.stringify(program+'.pid')},String(process.pid));
+          break;
+        }
+        if(m.id!==undefined)console.log(JSON.stringify({id:m.id,result:{thread:{id:'fake'}}}));
+      }
+    `);
+    await chmod(program,0o700);
+    return {id,name:id,status:async()=>({ready:true,models:[],command:'',problem:''}),
+      open:(start:AgentStart)=>phase==='claude'?new ClaudeLine(start).open(program):new CodexLine(start).open([program])};
+  }));
+  const service=new AgentService({open:async()=>({dir,plan:async()=>({})}),providers});
+  const sends=providers.map(({id},n)=>service.chat('http://127.0.0.1:'+(5274+n)).send('first','',id+'/model',''));
+  const pids=providers.map(({id})=>join(dir,id+'.pid'));
+  try{
+    for(let n=0;n<300&&!pids.every(file=>existsSync(file));n++)await Bun.sleep(10);
+    expect(pids.every(file=>existsSync(file))).toBe(true);
+    // New chat detaches the active Codex line just before the launcher quits.
+    await service.chat('http://127.0.0.1:5275').clear();
+  }finally{await service.stop();}
+  for(const file of pids){
+    const pid=Number(await readFile(file,'utf8'));
+    expect(pid).toBeGreaterThan(0);
+    expect(()=>process.kill(pid,0)).toThrow(/ESRCH|No such process/i);
+  }
+  await Promise.all(sends);
+},8000);
+
 test('shutdown drains a two-file revert before closing the chat',async()=>{
   const a=await app({'app.contract':'new','app.forma':'new'});
   const first=Promise.withResolvers<void>(),resume=Promise.withResolvers<void>();

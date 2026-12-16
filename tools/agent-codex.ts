@@ -28,7 +28,7 @@ export class CodexLine implements AgentLine{
   private next=1;private waiting=new Map<number,{resolve(v:any):void;reject(e:Error):void}>();
   private thread='';private turn='';private busy=false;private stopped=false;private wrote=false;private lastError='';
   readonly process:Pick<JsonProcess,'start'|'write'|'stop'>;
-  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c)){
+  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c,start.trackExit)){
     this.process=make(m=>this.receive(m),problem=>{
       const error=new Error(problem||'Codex stopped.');
       for(const w of this.waiting.values())w.reject(error);this.waiting.clear();

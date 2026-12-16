@@ -19,6 +19,8 @@ export type AgentEvent=
   |{type:'done';error?:string};
 export type AgentStart={
   signal?:AbortSignal;
+  /** Register at spawn, before a provider can stall or fail its handshake. */
+  trackExit?(exited:Promise<number>):void;
   model:string;
   instructions:string;
   tools:{name:string;description:string;inputSchema:any}[];
@@ -59,12 +61,12 @@ export async function output(args:string[],timeout=15000,signal?:AbortSignal){
 export class JsonProcess{
   private child:Bun.Subprocess<'pipe','pipe','pipe'>|undefined;
   private folder='';private ended=false;private errors='';
-  constructor(private receive:(message:any)=>void,private closed:(problem:string)=>void){}
+  constructor(private receive:(message:any)=>void,private closed:(problem:string)=>void,private trackExit?:AgentStart['trackExit']){}
   async start(args:string[]){
     this.folder=await mkdtemp(resolve(tmpdir(),'exact-design-chat-'));
     if(this.ended){await rm(this.folder,{recursive:true,force:true});throw new Error('Chat stopped.');}
     this.child=Bun.spawn(args,{cwd:this.folder,env:agentEnvironment(),stdin:'pipe',stdout:'pipe',stderr:'pipe'});
-    const child=this.child;void this.read(child);
+    const child=this.child;this.trackExit?.(child.exited);void this.read(child);
     void (async()=>{for await(const chunk of child.stderr)this.errors=(this.errors+new TextDecoder().decode(chunk)).slice(-2000);})().catch(()=>{});
     return this.folder;
   }

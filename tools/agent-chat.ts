@@ -55,6 +55,7 @@ export class AgentChat{
   private compared:{id:string;shown:boolean;build:string;own:HeldBuild|null}={id:'',shown:false,build:'',own:null};private comparing=0;private preparing='';
   private state:ChatSnapshot['state']='idle';private started=0;private activity='';
   private queue:{text:string;context:string;model:string;identity:string;recover?:RecoverAnswer}[]=[];private records:(ChatRecord&{seq:number;recover?:RecoverAnswer})[]=[];private lent=new Map<number,number>();private seq=0;private swapping?:Promise<void>;
+  private exits=new Set<Promise<number>>();
   private openings=new Set<{controller:AbortController;finished:Promise<void>}>();
   private line:AgentLine|null=null;private lineModel='';private owner:object|null=null;private primed=false;private asides:string[]=[];
   private finishing?:Promise<void>;
@@ -107,7 +108,16 @@ export class AgentChat{
         const opening={controller:new AbortController(),finished:done.promise};
         this.openings.add(opening);
         try{
-          const line=await chosen.open({signal:opening.controller.signal,model:rest.join('/'),instructions:prompt,tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
+          const line=await chosen.open({
+            signal:opening.controller.signal,model:rest.join('/'),instructions:prompt,tools:toolSpecs(),
+            call:(name,input)=>this.call(name,input),
+            emit:event=>{if(this.owner===owner)this.event(event);},
+            trackExit:exited=>{
+              this.exits.add(exited);
+              const remove=()=>this.exits.delete(exited);
+              exited.then(remove,remove);
+            },
+          });
           if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
           this.spent=addUsage(this.spent,this.spending);this.spending=unused;
           this.line=line;this.lineModel=model;this.primed=false;
@@ -358,6 +368,9 @@ export class AgentChat{
       // Its original workspace owns the write, even after a project switch.
       for(const record of this.records)await record.recover?.(record);
     }finally{
+      // Even rejected opens and previously detached lines can still be waiting
+      // for the two-second force-kill timer. The launcher exits after close.
+      await Promise.allSettled(this.exits);
       this.unload();for(const id of this.changes.keys())this.release(id);clearTimeout(this.timer);
     }
   }

@@ -27,7 +27,7 @@ export class ClaudeLine implements AgentLine{
   private busy=false;private wrote=false;private stopped=false;
   readonly process:Pick<JsonProcess,'start'|'write'|'stop'>;
   private server:ReturnType<typeof toolServer>;
-  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c)){
+  constructor(private start:AgentStart,make:(receive:(m:any)=>void,closed:(p:string)=>void)=>Pick<JsonProcess,'start'|'write'|'stop'>=(r,c)=>new JsonProcess(r,c,start.trackExit)){
     this.server=toolServer(start);
     this.process=make(m=>this.receive(m),problem=>{this.server.stop();this.finish(problem||'Claude stopped.');});
   }
