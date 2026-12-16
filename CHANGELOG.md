@@ -118,7 +118,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
-- The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when the panels leave too little space.
+- The Exact3 Mac editor centers the canvas toolbar and moves zoom controls above it when space is tight. Chat and Native preview leave room for both bars.
 
 - Full Exact3 Studio now passes `bun run check:exact3:macos` after a fix to the spacing labels’ borders.
 
