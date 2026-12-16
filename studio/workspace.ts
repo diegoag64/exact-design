@@ -386,6 +386,34 @@ export class WorkspaceEditor {
     this.settling=this.document!==before;
     return this.document.screens.filter(s=>s.route).length;
   }
+  /** Stage layout changes separately so a rejected device or frame limit leaves
+   *  the saved arrangement and its undo stack intact. Never copy preview data. */
+  restoreLayout(routes:NewScreen[],offered:string[],devices:DeviceSize[],fresh:boolean){
+    const staged=new WorkspaceEditor();
+    staged.document=structuredClone(this.document);
+    staged.active=this.active;
+    staged.review(routes,offered,devices);
+    const next=staged.document;
+    if(fresh){
+      delete next.filter;
+      next.arranged=true;
+      next.arrangedCollage=false;
+      for(const screen of next.screens)delete screen.hidden;
+      for(const view of next.views){
+        delete view.hidden;
+        view.x=0;view.y=0;
+      }
+      next.views=staged.frames;
+    }
+    // Adding a device normally tidies all rows. A manual canvas keeps its anchors.
+    else if(!this.document.arranged)delete next.arranged;
+    this.change(d=>{Object.assign(d,next);if(!next.filter)delete d.filter;});
+    this.settling=false;
+    this.contentSizes.clear();
+    this.selected='';
+    if(!this.isShown(this.active))this.active=this.shownFrames[0]?.id??this.active;
+    this.refocus();
+  }
   /** Connect a project and add each of its routes the library lacks, replacing an untouched starter screen; one undo step.
    *  A non-empty `show` (screen names or routes) leaves only the matching project screens visible; with no match, visibility is unchanged. */
   setupProject(name: string, url: string, routes: NewScreen[], choice: string, show: string[] = [], identity = '') {

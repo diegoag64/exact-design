@@ -2214,6 +2214,57 @@ test "reviewing a project's screens and devices applies the difference in one un
   expect state doc.groups.length == 2
   expect state doc.groups.0.views.length == 1
 
+test "saved project layout can start fresh and removal waits for confirmation"
+  at "/?connect=http://127.0.0.1:5176&name=Saved&viewports=Phone&skip=1"
+  size 1440x900
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/saved","name":"Saved"}
+  reload
+  clock data
+  clock settle
+  tap "add-screen"
+  clock data
+  type "new-screen-name" "Old"
+  type "new-screen-route" "/old"
+  tap "create-screen"
+  clock data
+  clock settle
+  reload
+  clock data
+  clock settle
+  expect state doc.groups.length == 3
+  tap "project-connection"
+  tap "menu-review-project"
+  clock data
+  clock settle
+  expect tree has "layout-missing"
+  tap "fresh-layout"
+  tap "onboarding-finish"
+  clock data
+  clock settle
+  expect state doc.groups.length == 2
+  expect state missingRoutes.length == 0
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  tap "remove-project"
+  tap "cancel-remove-project"
+  clock settle
+  expect state doc.projectName == "Saved"
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  tap "remove-project"
+  tap "confirm-remove-project"
+  clock data
+  clock settle
+  expect state doc.projectUrl == ""
+  reload
+  clock data
+  expect state doc.projectUrl == ""
+  expect state doc.projects.length == 1
+  // The following chat fixture has no verified folder.
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal"}
+
 test "the chat changes the app, undoes it and keeps a timeline"
   size 1440x900
   at "/?connect=http://127.0.0.1:5176&name=Chat%20app&viewports=Phone&skip=1"

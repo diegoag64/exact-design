@@ -433,7 +433,12 @@ test('a tab returning to a project another tab edited works from that edit, not 
 });
 
 test('routes match as the router does',async()=>{
-  const {routeServed}=await import('./discovery');
+  const {routeServed,missingRoutes,parseRoutes}=await import('./discovery');
+  const manifest=parseRoutes({routes:[
+    {name:'Note',pattern:'/notes/:id'},
+    {name:'Empty',pattern:'/notes/1?__ed_state=empty',state:'empty',path:'/notes/1'},
+  ]});
+  expect(missingRoutes(['/notes/1?__ed_state=empty','/notes/1?__ed_state=old','/notes/3?tab=b',''],manifest)).toEqual(['/notes/1?__ed_state=old']);
   expect(routeServed('/activity','/activity')).toBe(true);expect(routeServed('/activity/','/activity')).toBe(false);
   expect(routeServed('/note/7?tab=a#x','/note/:id')).toBe(true);expect(routeServed('/note/','/note/:id')).toBe(false);
   expect(routeServed('/files/a/b','/files/*path')).toBe(true);expect(routeServed('/','/')).toBe(true);expect(routeServed('/x','/')).toBe(false);
@@ -471,4 +476,73 @@ test('onboarding opens in the app’s own workspace, fills it once, and a review
   doc=await call('document',[a.project,1]);
   expect(doc.groups.map((g:any)=>g.route)).toEqual(['/']);
   expect(doc.views.map((v:any)=>[v.name,v.width])).toEqual([['Phone',440]]);
+});
+
+test('removing a project survives an index rebuild and other tabs without deleting work',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174',other='http://127.0.0.1:5194';
+  helper.apps.set(url,lumen);helper.apps.set(other,tide);
+  const a=await setup(call,'','Lumen',url),b=await setup(call,a.project,'Tide',other);
+  const oldTab=await tab(d.storage);
+  const doc=await oldTab('document',[a.project,1]);
+  const session=await call('design',['open','',url+'/',0,doc.views[0].id,a.project,clock++]);
+  await call('design',['edit',session.session,'',1,'0','24',clock++]);
+  const files=projectFiles(a.project);
+  const drafts=d.files.get(files.drafts),entries=read(d,files.history).entries;
+  expect(drafts).toContain('24');expect(entries.length).toBeGreaterThan(0);
+  expect((await call('library',[a.project,'layout','Lumen',url,'Phone=390x844','/','fresh',clock++])).ok).toBe(true);
+  expect(d.files.get(files.drafts)).toBe(drafts);
+  const history=d.files.get(files.history);
+  const after=read(d,files.history).entries;
+  expect(after.slice(0,-1)).toEqual(entries);
+  expect(after.at(-1).kind).toBe('workspace-layout');
+  helper.apps.delete(other);
+  const remove=(key:string)=>call('library',[key,'remove-project','','','','','',clock++]);
+  expect(await remove(a.project)).toMatchObject({ok:true,project:b.project});
+  await oldTab('camera',[b.project,0,0,1,a.project]);
+  d.files.delete(REGISTRY_FILE);
+  const restarted=await tab(d.storage);
+  const saved=await restarted('document',['',1]);
+  expect(saved.projectKey).toBe(b.project);
+  expect(saved.projects.map((p:any)=>p.key)).toEqual([b.project]);
+  expect((await restarted('document',[a.project,1])).projectName).toBe('Lumen');
+  expect(d.files.get(files.drafts)).toBe(drafts);expect(d.files.get(files.history)).toBe(history);
+  const starter=await remove(b.project);
+  expect(starter.ok).toBe(true);
+  expect((await (await tab(d.storage))('document',['',1])).projectUrl).toBe('');
+});
+
+test('review after restart retains matching positions or resets them and refuses stale route or app changes',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
+  helper.apps.set(url,lumen);
+  const a=await setup(call,'','Lumen',url),key=a.project;
+  const initial=await call('document',[key,1]);
+  await call('edit',[key,'select',initial.views[0].id,'',0,0,clock++]);
+  await call('edit',[key,'property','x','235',0,0,clock++]);
+  const before=workspaceOf(d,key);
+  const restart=await tab(d.storage);
+  const changed={...lumen,routes:[lumen.routes[0],{name:'Stats',route:'/stats'}]};
+  helper.apps.set(url,changed);
+  const apply=(mode:string,removed='/activity')=>restart('library',[key,'layout','Lumen',url,'Phone=390x844','/\n/stats',mode+'\n'+removed,clock++]);
+  expect((await apply('keep','')).ok).toBe(false);
+  helper.apps.set(url,tide);
+  expect((await apply('fresh')).ok).toBe(false);
+  helper.apps.delete(url);
+  expect((await apply('fresh')).ok).toBe(false);
+  expect(workspaceOf(d,key)).toEqual(before);
+  helper.apps.set(url,changed);
+  expect((await apply('keep')).ok).toBe(true);
+  const kept=workspaceOf(d,key);
+  expect(kept.screens.map((s:any)=>s.route)).toEqual(['/','/stats']);
+  expect(kept.views[0]).toMatchObject({id:initial.views[0].id,x:235});
+  expect((await apply('fresh','')).ok).toBe(true);
+  expect(workspaceOf(d,key).views[0].x).toBe(0);
+  await restart('edit',[key,'undo','','',0,0,clock++]);
+  expect(workspaceOf(d,key)).toEqual(kept);
+  expect((await restart('discover',[url,['/?__ed_state=old','/'],2])).missing).toEqual(['/?__ed_state=old']);
+  const devices='Phone=390x844\nDesktop=1440x900';
+  expect((await restart('library',[key,'layout','Lumen',url,devices,'/\n/stats','keep',clock++])).ok).toBe(true);
+  const expanded=workspaceOf(d,key);
+  expect(expanded.arranged).toBeFalsy();
+  expect(expanded.views[0].x).toBe(235);
+  expect(expanded.views.length).toBe(4);
 });

@@ -6,7 +6,7 @@ import {draftBucket} from './draft-storage';
 import {draftReview} from './draft-review';
 import { emptySpacing } from './spacing';
 import { screenSource,localPreview,projectUrl } from './project';
-import { coveredRoutes, parseRoutes, routeServed, type DiscoveredScreen } from './discovery';
+import { coveredRoutes, parseRoutes, missingRoutes, type DiscoveredScreen } from './discovery';
 import { noShared, testDataView, type TestDataView } from './test-data';
 import { snapTargets } from './snapping';
 import { deviceOptions, nativeDevice, DEFAULT_NATIVE_DEVICE, deviceKinds, kindOfWidth, slug, type DeviceKind } from './devices';
@@ -399,7 +399,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const previewOrigin=projectUrl(owner);
         const result=await discoverProject(owner,revision), added=new Set(existing), covered=coveredRoutes(result.routes);
         // Screens whose route the app no longer lists are flagged instead of loading its not-found page.
-        const missing=result.error?[]:[...new Set(existing)].filter(route=>route&&!result.routes.some(r=>routeServed(route,r.route)));
+        const missing=result.error?[]:missingRoutes(existing,result.routes);
         return {owner,routes:result.routes.map((route,i)=>({...route,added:added.has(route.route),covered:covered.has(route.route),
           // One onboarding preview at a time, at a phone's height; the dialog sizes the frame to the chosen device.
           // Each screen has its own frame id, since onboarding keeps the last screen loaded under the next one. Onboarding
@@ -437,9 +437,13 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
       const ws=await project(storage,key);
       if(validKey(key)&&ws.key!==key)return reply(ws,false,'That project is no longer saved in this browser.');
       try {
+        if(op==='remove-project'){
+          const next=await store.remove(storage.fs,ws.key);
+          return reply(ws,false,'',{project:next.key});
+        }
         await ws.history.load(storage.fs);
         let target=ws,before=JSON.stringify(ws.editor.document),opened=false,fit=op==='add'||op==='blank'||op==='add-all',message='',onboard=false;
-        if(op==='connect'||op==='new'||op==='open'||op==='adopt'||op==='setup'||op==='prepare'||op==='onboard') {
+        if(op==='layout'||op==='connect'||op==='new'||op==='open'||op==='adopt'||op==='setup'||op==='prepare'||op==='onboard') {
           // `connect` edits this project's connection; `new` and `open` open the app's own workspace; `adopt` confirms
           // that the app now answering is this project's; `setup` opens the app's workspace and adds its screens.
           // `prepare` opens the workspace an onboarding is for without adding screens, and says whether it needs one:
@@ -447,7 +451,9 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
           // devices onboarding chose, or applies a review of a project that already holds the app's screens.
           const url=op==='adopt'?ws.editor.document.project.url:value;
           if(!url)return reply(ws,false,'Connect a project first.');
-          const needsRoutes=op==='setup'||op==='onboard';
+          const layout=op==='layout';
+          const needsRoutes=op==='setup'||op==='onboard'||layout;
+          if(layout&&(url!==ws.record.url||!await ownApp(ws)))return reply(ws,false,'Check the project address before reviewing its layout.');
           let found:Awaited<ReturnType<typeof discoverProject>>|undefined;
           if(needsRoutes||op==='open'||op==='prepare'){
             // A different app may now own the same dev-server URL.
@@ -457,7 +463,10 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
             if(found&&!found.routes.some(r=>!r.dynamic))found=needsRoutes?found:undefined;
           }
           const intent:Intent=op==='new'||(op==='prepare'&&preset==='new')?'new':op==='open'||op==='setup'||(op==='prepare'&&preset==='setup')?'setup':'connect';
-          const result=await connectTarget(storage,ws,intent,op==='adopt'?ws.editor.document.project.name:name,url,op==='adopt'?'adopt':decision,needsRoutes||op==='prepare'||(op==='open'&&!!found));
+          // A layout choice belongs only to the project that opened the review.
+          const result=layout?{target:ws,live:await identify(url),created:false,before}:await connectTarget(storage,ws,intent,op==='adopt'?ws.editor.document.project.name:name,url,op==='adopt'?'adopt':decision,needsRoutes||op==='prepare'||(op==='open'&&!!found));
+          if(layout&&(result.live.state==='offline'||result.live.identity!==ws.record.identity||found?.error))
+            return reply(ws,false,'The app changed or is unavailable. Refresh screens and try again.');
           if(!result.target)return reply(ws,false,result.message,{choice:result.choice,options:result.options});
           target=result.target;before=result.before;opened=true;
           // The routes were read before the identity: the same app must still answer, or they may be another app's.
@@ -471,13 +480,20 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
             onboard=fresh;
             if(onboard)message='';
           }
-          else if(op==='onboard'){
+          else if(op==='onboard'||layout){
             // `preset` carries the chosen devices one per line as `Name=WIDTHxHEIGHT`, `show` the chosen routes one per line.
             const devices:DeviceSize[]=preset.split('\n').filter(Boolean).map(line=>{const m=/^(.+)=(\d+)x(\d+)$/.exec(line);return {name:m?.[1]??'',width:Number(m?.[2]),height:Number(m?.[3])};});
             if(devices.length>12||!devices.every(validDevice))return reply(target,false,'Use a width and height from 100 to 10000 for each device.',{project:target.key});
             const routes=new Set(show.split('\n')),listed=found!.routes.filter(r=>!r.dynamic),chosen=listed.filter(r=>routes.has(r.route)).map(r=>({name:r.name,route:r.route}));
             const start=JSON.stringify(target.editor.document);
-            if(!fresh&&target.editor.document.project.url===projectUrl(url))target.editor.review(chosen,listed.map(r=>r.route),devices);
+            if(layout){
+              const [mode,...removed]=decision.split('\n');
+              const missing=missingRoutes(ws.editor.document.screens.map(s=>s.route),found!.routes);
+              if(!['keep','fresh'].includes(mode)||chosen.length!==routes.size||missing.join('\n')!==removed.join('\n'))
+                return reply(ws,false,'The route list changed. Refresh screens and review the changes.');
+              ws.editor.restoreLayout(chosen,[...listed.map(r=>r.route),...missing],devices,mode==='fresh');
+            }
+            else if(!fresh&&target.editor.document.project.url===projectUrl(url))target.editor.review(chosen,listed.map(r=>r.route),devices);
             else target.editor.onboard(name||result.live.name,url,chosen,devices,identity);
             fit=JSON.stringify(target.editor.document)!==start;
           }
