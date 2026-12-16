@@ -67,7 +67,7 @@ test('the helper identifies an app by its folder, not its port, and never reads 
   const register=(dir:string)=>builds.set(origin,{dir,files:{},map:{digest:'test',nodes:[]},ir:{tokens:[]}} as any);
   try{
     expect(await identifyApp(origin,app)).toMatchObject({state:'unverified',identity:''});
-    await expect(designRequest({op:'open',url:origin})).rejects.toThrow('registered');
+    await expect(designRequest({op:'open',url:origin})).rejects.toThrow('--project=/path/to/app');
     register(dir);
     const {identity}=await identifyApp(origin,app);
     expect(identity).toMatch(/^app-[a-f\d]{24}$/);

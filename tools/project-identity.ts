@@ -3,12 +3,14 @@ import {createHash} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {projectUrl} from '../studio/project';
 
+export const unregisteredProject = 'This app is not registered for editing. Restart Studio with --project=/path/to/app and connect to the printed address.';
+// Non-editable previews may supply an identity from a trusted local adapter.
+export const previewIdentities=new Map<string,string>();
+
 /** What the helper learned about the app at a project address.
  *  `verified`: the launcher registered the app's folder, so `identity` names that folder.
  *  `unverified`: something answers at the address, but it does not say which app it is.
  *  `offline`: nothing answers at the address. */
-// Non-editable previews may supply an identity from a trusted local adapter.
-export const previewIdentities=new Map<string,string>();
 export type AppIdentity={state:'verified'|'unverified'|'offline';identity:string;name:string;error:string};
 
 // Never trust a served manifest or a remote path as authority to edit a folder.
@@ -21,7 +23,7 @@ export async function identifyApp(value:string,request:typeof fetch=fetch,resolv
   const identity=previewIdentities.get(origin);
   if(identity&&name.reached)return {state:'verified',identity,name:name.value,error:''};
   return {state:name.reached?'unverified':'offline',identity:'',name:name.value,
-    error:name.reached?'This preview is not registered with Exact3 Studio.':'Couldn’t reach the app.'};
+    error:name.reached?unregisteredProject:'Couldn’t reach the app.'};
 }
 /** A stable, opaque identity for an app folder: the studio never stores or shows the path itself. */
 export async function folderIdentity(dir:string,resolveDir:(dir:string)=>Promise<string>=realpath){

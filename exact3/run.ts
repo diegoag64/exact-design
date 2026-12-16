@@ -1,6 +1,7 @@
 import { previewMode, previewRegistry, previewProjects, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
-import { publishEmber, type Site } from './published-ember';
+import { publishProject, type Site } from './published-project';
+import { localProjects } from './projects';
 import { mkdtemp, realpath, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -24,15 +25,11 @@ if (
 // runtime overrides, including the signature tools for web publication.
 process.env.EXACT_ROOT = sdk;
 process.env.EXACT_TS_TOOLS_DIR ||= resolve(target, 'ts-tools');
-if (process.argv[2] === '--dev-macos' || process.argv[2] === '--test-macos') {
-  const { runMacWorkspace } = await import('./mac-workspace');
-  const projects = process.argv.slice(3).map(arg => {
-    if (!arg.startsWith('--preview-project=')) throw Error('Use --preview-project=http://127.0.0.1:5174');
-    return arg.slice('--preview-project='.length);
-  });
-  await runMacWorkspace(process.argv[2] === '--test-macos', ['http://127.0.0.1:5274', ...projects]);
-  process.exit(0);
-}
+const mac = process.argv[2] === '--dev-macos' || process.argv[2] === '--test-macos';
+const folders = process.argv.slice(2).filter(arg => arg.startsWith('--project=')).map(arg => arg.slice('--project='.length));
+if (process.argv.includes('--project')) throw Error('Use --project=/path/to/app');
+if (folders.length && process.argv.some(arg => /^--(test|chat-check|build|check|publish)/.test(arg)))
+  throw Error('--project is for development only. Tests always use disposable projects.');
 const buildMac = process.argv[2] === '--build-macos';
 if (buildMac || process.argv[2] === '--check-macos') {
   const { stageMacData } = await import('./mac-data');
@@ -64,7 +61,7 @@ if (chatCheck && (process.argv[2] !== '--chat-check' || process.argv.length !== 
     !['fixture', 'codex', 'claude'].includes(provider) || process.env.EXACT_DESIGN_TEST === '1'))
   throw Error('Use bun run test:exact3:chat <fixture|codex|claude> without EXACT_DESIGN_TEST.');
 if (testing) process.env.EXACT_DESIGN_TEST = '1';
-const port = Number(process.env.DESIGN_PORT ?? (chatCheck ? 5473 : testing ? 5373 : 5273));
+const port = Number(process.env.DESIGN_PORT ?? (chatCheck ? 5473 : testing ? 5373 : mac ? 5573 : 5273));
 const helper = port + 2;
 const mode = previewMode(process.argv.slice(2));
 const discover = mode === 'discover';
@@ -86,8 +83,7 @@ if (declared) extras.push(declared.url.origin);
 // the first scenario so filtered runs never reload mid-step for discovery.
 // Runtime discovery tests use a separate, undeclared server below.
 if (fixture) extras.push(fixture.url.origin);
-const projects = paired ? previewProjects([project, ...extras], port) : new Map<string, string>();
-const registry = discover ? previewRegistry(projects, port) : null;
+
 const buildOnly = process.argv.includes('--build');
 // Browser tests use the real Apply path and file watcher. Only the private
 // copy is ever registered with the test helper, including on rebuilds.
@@ -98,6 +94,12 @@ if (testEmber) {
     recursive: true, dereference: true, filter: path => basename(path) !== '.exact',
   });
 }
+const defaults = mac ? [] : [testEmber ?? resolve(import.meta.dir, 'ember')];
+const apps = await localProjects(folders.length ? folders : defaults, port);
+const origins = apps.map(app => app.origin);
+const projects = paired && !mac ? previewProjects([...origins, ...extras], port) : new Map<string, string>();
+const registry = discover && !mac ? previewRegistry(projects, port) : null;
+const byKey = new Map(apps.map(app => [app.key, { ...app, snapshots: new Map<string, Site>() }] as const));
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
   const site = buildOnly ? resolve(outputRoot, 'ember') :
@@ -132,7 +134,6 @@ if (process.argv.includes('--check-web')) {
   }
   process.exit(failed ? 1 : 0);
 }
-const snapshots = new Map<string, Site>();
 const publishStudio = process.argv.includes('--publish-studio') || buildOnly;
 async function compile(name: string, dir: string, stage = false) {
   const before = await inputs(dir);
@@ -151,13 +152,17 @@ async function compile(name: string, dir: string, stage = false) {
   const app = metadata(dir, files);
   const map = projectMap(await Bun.file(plan + '.map.json').json(), dir, files);
   app.digest = map.digest;
-  const forma = Bun.spawnSync([bin + '/contract', 'forma', 'ir', dir], {
-    cwd: dir,
-    env: { ...process.env, EXACT_ROOT: sdk },
-    stderr: 'inherit',
-  });
-  if (!forma.success) throw Error(name + ' theme compilation failed');
-  const ir = JSON.parse(forma.stdout.toString());
+  const manifest = await Bun.file(resolve(dir, 'app.json')).json();
+  let ir = { tokens: [] };
+  if (manifest.forma || existsSync(resolve(dir, 'app.forma'))) {
+    const forma = Bun.spawnSync([bin + '/contract', 'forma', 'ir', dir], {
+      cwd: dir,
+      env: { ...process.env, EXACT_ROOT: sdk },
+      stderr: 'inherit',
+    });
+    if (!forma.success) throw Error(name + ' theme compilation failed');
+    ir = JSON.parse(forma.stdout.toString());
+  }
   app.tokens = Object.fromEntries(
     ir.tokens.map((t: { name: string; values: string[] }) => [t.name, t.values[0]]),
   );
@@ -167,7 +172,7 @@ async function compile(name: string, dir: string, stage = false) {
   return { app, map, ir, after };
 }
 async function withSource<T>(name: string, run: (dir: string) => T | Promise<T>): Promise<T> {
-  const dir = name === 'ember' && testEmber ? testEmber : resolve(import.meta.dir, name);
+  const dir = byKey.get(name)?.dir ?? resolve(import.meta.dir, name);
   if (name !== 'studio') return run(dir);
   const temp = await mkdtemp(resolve(tmpdir(), 'studio-previews-'));
   try {
@@ -253,8 +258,9 @@ async function publish(name: string, dir: string) {
       if (temp) await rm(temp, { recursive: true, force: true });
     }
   }
+  const { origin, snapshots } = byKey.get(name)!;
   const manifest = await Bun.file(dir + '/app.json').json();
-  const published = await publishEmber(dir, { app });
+  const published = await publishProject(dir, { app });
   async function hold(changes?: SourceChange[]) {
     const id = randomUUID().replaceAll('-', '');
     if (!changes) {
@@ -271,7 +277,7 @@ async function publish(name: string, dir: string) {
           else await writeFile(path, change.after);
         }
         const staged = await compile(name, temp, true);
-        snapshots.set(id, await publishEmber(temp, staged));
+        snapshots.set(id, await publishProject(temp, staged));
       } finally {
         await rm(temp, { recursive: true, force: true });
       }
@@ -283,7 +289,6 @@ async function publish(name: string, dir: string) {
       },
     };
   }
-  const origin = 'http://127.0.0.1:' + (port + 1);
   builds.set(origin, {
     dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
   });
@@ -299,7 +304,7 @@ async function publish(name: string, dir: string) {
         plan: app.digest,
         tokens: Object.fromEntries(Object.entries(app.tokens).map(([k, v]) => [k, [v]])),
       });
-    if (path === '/routes.json') return Response.json({ routes: app.routes });
+    if (path === '/routes.json') return Response.json({ routes: app.routes.length ? app.routes : [{ name: 'Home', pattern: '/' }] });
     if (path === '/manifest.json') return Response.json(manifest);
     if (path === '/__dev/preview.js') return new Response(Bun.file(resolve(import.meta.dir, 'published-preview.js')));
     const id = url.searchParams.get('__ed_before');
@@ -322,45 +327,61 @@ async function publish(name: string, dir: string) {
   };
 }
 if (publishStudio) { await build('studio'); process.exit(0); }
-const [studio, ember] = await Promise.all([build('studio'), build('ember')]);
+function serve(name: string, dir: string, origin: string, initial: (req: Request) => Promise<Response>) {
+  let current = initial;
+  let state = 'ready';
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: Number(new URL(origin).port),
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.origin === origin && name !== 'studio' && url.pathname === '/__dev/status')
+        return Response.json({ state }, { headers: { 'cache-control': 'no-store' } });
+      return current(req);
+    },
+  });
+  if (testEmber && name === 'studio') return server;
+  watchInputs(dir, async () => {
+    state = 'building';
+    try {
+      const next = await build(name);
+      if (next) current = next;
+      state = 'ready';
+    } catch (error) {
+      state = 'failed';
+      console.error(error);
+    }
+  });
+  return server;
+}
+async function serveApps() {
+  return Promise.all(apps.map(async app => {
+    const initial = await build(app.key);
+    if (!initial) throw Error('Missing development site for ' + app.dir);
+    return serve(app.key, app.dir, app.origin, initial);
+  }));
+}
+if (mac) {
+  const { runMacWorkspace } = await import('./mac-workspace');
+  if (process.argv.slice(3).some(arg => !/^--(preview-project|project)=/.test(arg)))
+    throw Error('Use --project=/path/to/app or --preview-project=http://127.0.0.1:5174');
+  await serveApps();
+  for (const app of apps) console.log('Editable project:', app.origin, app.dir);
+  await runMacWorkspace(process.argv[2] === '--test-macos', [...(apps.length ? origins : ['http://127.0.0.1:5274']), ...extras]);
+  process.exit(0);
+}
+const [studio, appServers] = await Promise.all([build('studio'), serveApps()]);
 if (!buildOnly) {
   if (paired) {
     for (const origin of projects.keys()) bridgeFor(origin).previewEditor = 'http://127.0.0.1:' + port;
     console.log(discover ? 'Discovering local previews. Initial projects:' : 'Fixed preview projects:', ...projects.keys());
     if (discover) console.log('For direct web URLs, restart with --module-previews.');
   }
-  if (!studio || !ember) throw Error('Missing development site');
+  if (!studio) throw Error('Missing development site');
   const agents = chatCheck && testEmber
     ? await (await import('./tests/chat-service')).chatService(provider, project, testEmber)
     : undefined;
   const service = startDiscoveryServer(helper, port, agents);
-  const servers = [service];
-  for (const [index, initial] of [studio, ember].entries()) {
-    const name = index ? 'ember' : 'studio';
-    let current = initial;
-    let state = 'ready';
-    servers.push(Bun.serve({
-      hostname: '127.0.0.1', port: port + index,
-      fetch(req) {
-        const url = new URL(req.url);
-        if (url.origin === project && index === 1 && url.pathname === '/__dev/status')
-          return Response.json({ state }, { headers: { 'cache-control': 'no-store' } });
-        return current(req);
-      },
-    }));
-    if (testEmber && name === 'studio') continue;
-    watchInputs(testEmber ?? resolve(import.meta.dir, name), async () => {
-      state = 'building';
-      try {
-        const next = await build(name);
-        if (next) current = next;
-        state = 'ready';
-      } catch (error) {
-        state = 'failed';
-        console.error(error);
-      }
-    });
-  }
+  const servers = [service, ...appServers, serve('studio', resolve(import.meta.dir, 'studio'), 'http://127.0.0.1:' + port, studio)];
   if (agents && testEmber) {
     try {
       const child = Bun.spawn(['node', resolve(import.meta.dir, 'tests/provider-chat.mjs'),
@@ -397,11 +418,8 @@ if (!buildOnly) {
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);
   }
-  console.log(
-    'http://127.0.0.1:' +
-      port +
-      '/?connect=http://127.0.0.1:' +
-      (port + 1) +
-      '&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal',
-  );
+  for (const app of apps) {
+    if (!folders.length) app.link.searchParams.set('show', 'Today,Welcome,Onboarding Goal');
+    console.log('Editable project:', app.dir, app.link.href);
+  }
 }

@@ -13,6 +13,7 @@
     "build": "bun exact3/run.ts --build",
     "verify": "bun exact3/run.ts --check-web",
     "test": "bun test tools/fetch-sdk.test.ts studio/*.test.ts exact3/tests/*.test.ts",
+    "test:projects": "node exact3/tests/projects.mjs",
     "test:ui": "bun exact3/run.ts --test",
     "icons": "bun tools/build-icons.mjs",
     "setup:exact3": "bun exact3/setup.ts",

@@ -23,6 +23,8 @@ bun run dev
 
 Open [Studio](http://127.0.0.1:5273/). The launcher serves Studio, Ember and the local helper together. On a Mac with Xcode, run `bun run mac` in a second terminal for the native workspace.
 
+To edit your own Exact3 web app, run `bun run dev --project=/path/to/app` and open the printed Studio link. Repeat `--project` for additional folders. See [Connect your app](docs/use-the-studio.md#connect-your-app).
+
 ## Try the demo
 
 Open [Studio with Ember](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) or [Ember alone](http://127.0.0.1:5274/). Apply writes to the [Ember source](exact3/ember/app.contract) in this checkout.

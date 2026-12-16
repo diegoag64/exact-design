@@ -4,9 +4,17 @@ Start the editor with the [README setup commands](../README.md#run-locally).
 
 ## Connect your app
 
-1. Run `bun run dev` at the repository root. It starts Ember and registers it for source editing and chat. Other local web projects can be previewed by URL.
+For source editing, start Studio from the repository root with the folder containing your Exact3 app’s `app.json` and `app.contract`.
+
+```sh
+bun run dev --project=../my-app
+```
+
+Open the printed Studio link to go straight to onboarding in step 4. Repeat `--project` to open multiple apps. **Apply writes to the selected folder.** The launcher compiles each app and watches it for changes. A URL alone allows previews without granting file access.
+
+1. For the bundled demo, run `bun run dev`. To connect manually, use the address of the app you launched.
 2. In the editor, click the project name above Screens and choose **Project settings…**.
-3. Enter a project name and `http://127.0.0.1:5274`, then click **Connect**.
+3. Enter a project name and the app address (by default `http://127.0.0.1:5274` for the first app), then click **Connect**.
 4. Set up the app in the onboarding that opens:
 	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
 	- **Test data** reviews what the preview states use. The left side lists each state with what it changes: an answer it replaces or adds, an address it blocks, or a store value it sets or starts without. A state with no changes shows **Shared data only**. The right side shows once what every state starts with: its store values, its answers grouped by server, and the addresses blocked on purpose, each with the file it comes from. Hover a line for the full address and response. The tab is read-only: edit the named file, then click **Refresh screens**.
@@ -121,7 +129,7 @@ Use **Preview** to scroll and interact with the full app at the viewport's devic
 
 ## Native previews
 
-The bundled Ember project supports web previews at phone, tablet and desktop sizes. It has no iOS build for the Simulator or Expo. On macOS, `bun run mac` launches Studio itself with separate workspace storage. Use the web editor for connected app edits.
+The bundled Ember project supports web previews at phone, tablet and desktop sizes. It has no iOS build for the Simulator or Expo. On macOS, `bun run mac` launches Studio itself with separate workspace storage. Use `bun run mac --project=../my-app` to serve an editable project in the native workspace. Connect to the printed app address.
 
 ## Change the app by asking
 

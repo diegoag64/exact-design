@@ -8,7 +8,7 @@ import {buildWith,holdBuild,type HeldBuild} from './app-builds';
 import {diffLines,mergeChanges,packChange,sourceFiles,swapChanges,swappedChanges,unpackChange,writeChanges,type DiffLine,type SourceChange} from './change-set';
 import {followSource,unappliedDraft} from './design-session';
 import {bridgeFor} from './element-bridge';
-import {folderIdentity} from './project-identity';
+import {folderIdentity,unregisteredProject} from './project-identity';
 
 export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
 /** One row of the transcript. `kind`: user, text, step (what the model is doing), changes (what an answer changed), error. */
@@ -21,14 +21,14 @@ type RecoverAnswer=(record:ChatRecord)=>Promise<void>;
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
 export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;preparing:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
-/** The app at an address, through its design server. It names its folder only to programs on this computer. */
+/** Chat can only use folders compiled and served by this launcher. */
 export type OpenedApp={dir:string;plan:AgentApp['plan']};
 export async function openApp(url:string):Promise<OpenedApp>{
   const origin=projectUrl(url),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw new Error('The chat can only change apps running on this computer.');
   const build=exact3Builds.get(origin);
   if(build)return {dir:build.dir,plan:ops=>propose(build,ops)};
-  throw new Error('Chat edits require a project registered with Exact3 Studio.');
+  throw new Error(unregisteredProject);
 }
 
 const empty={detail:'',files:[],swatches:[],compare:false};

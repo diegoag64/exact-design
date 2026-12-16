@@ -8,16 +8,16 @@ export type Site = Map<string, Blob>;
 
 // Only development output carries the compiler sites needed for selection.
 // Keep each snapshot independent of subsequent builds and file changes.
-export async function publishEmber(dir: string, { app }: {
+export async function publishProject(dir: string, { app }: {
   app: { digest: string; version: string };
 }) {
-  const temp = await mkdtemp(resolve(tmpdir(), 'ember-preview-'));
+  const temp = await mkdtemp(resolve(tmpdir(), 'project-preview-'));
   const site = resolve(temp, 'site');
   try {
     const proc = Bun.spawn([cli, '--static-web', 'build', dir, '--dev', '--out', site], {
       env: process.env, stdout: 'inherit', stderr: 'inherit',
     });
-    if (await proc.exited) throw Error('Ember publication failed');
+    if (await proc.exited) throw Error('Exact3 publication failed for ' + dir);
     if ((await inputs(dir)).version !== app.version)
       throw Error('Source changed during publication.');
     const files: Site = new Map();

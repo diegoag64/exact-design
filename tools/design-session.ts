@@ -10,7 +10,7 @@ import {ElementBridge,bridgeFor,liveFrames,type ElementNode} from './element-bri
 import {spacingProperties,spacingRows,spacingShorthand,expandSpacing} from '../studio/spacing';
 import {emptySpacing} from '../studio/spacing';
 import {PreviewChannel} from './preview-channel';
-import {folderIdentity} from './project-identity';
+import {folderIdentity,unregisteredProject} from './project-identity';
 import {DesignDraft,applyDesignDraft,bindingTargets,bindingKey,previewValue,type DesignBinding,type DesignPatch} from './design-drafts';
 
 const properties=new Set([...Object.keys(propertyCatalog),'color','background-color','font-size','font-weight','line-height','letter-spacing','border-radius','opacity','font-family','text-content']);
@@ -478,7 +478,7 @@ export async function designRequest(body:any) {
     const origin=projectUrl(body.url),u=new URL(origin);
     if(u.protocol!=='http:' || !['127.0.0.1','localhost','[::1]'].includes(u.hostname)) throw new Error('Source editing currently supports Exact dev servers on this computer.');
     const inspect=previewInspections.get(origin);
-    if(!exact3Builds.has(origin)&&!inspect)throw new Error('Source editing requires a project registered with Exact3 Studio.');
+    if(!exact3Builds.has(origin)&&!inspect)throw new Error(unregisteredProject);
     const session=new DesignSession(origin,inspect);session.bridge=bridgeFor(origin);session.preferredFrame=typeof body.row==='string'?body.row:'';
     await session.start();
     // Source writes stay with the project that owns the screen: the app answering at this address must be the one the
