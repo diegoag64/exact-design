@@ -49,3 +49,31 @@ test('imported map locations only resolve to the exact project path', () => {
   expect(map.component_uses?.[0].file).toBe('cards.contract');
   expect(node.bindings[0].at.file).toBe('/outside/cards.contract');
 });
+
+test('project registration resolves local folders and keeps setup links distinct', async () => {
+  const { localProjects } = await import('../projects');
+  const root = await mkdtemp(resolve(tmpdir(), 'design-projects-'));
+  try {
+    const one = resolve(root, 'one'), two = resolve(root, 'two'), alias = resolve(root, 'alias');
+    for (const dir of [one, two]) {
+      await mkdir(dir);
+      await writeFile(resolve(dir, 'app.json'), JSON.stringify({ name: 'Notes & lists #1' }));
+      await writeFile(resolve(dir, 'app.contract'), '');
+    }
+    await symlink(one, alias);
+    const apps = await localProjects([alias, two], 5273);
+    expect(apps.map(a => a.origin)).toEqual(['http://127.0.0.1:5274', 'http://127.0.0.1:5276']);
+    for (const app of apps) {
+      expect(app.link.searchParams.get('connect')).toBe(app.origin);
+      expect(app.link.searchParams.get('name')).toBe('Notes & lists #1');
+    }
+    await expect(localProjects([one, alias], 5273)).rejects.toThrow('Duplicate project');
+    await expect(localProjects([''], 5273)).rejects.toThrow('--project');
+    await expect(localProjects([root], 5273)).rejects.toThrow('app.contract');
+    await rm(resolve(two, 'app.contract'));
+    await symlink(resolve(one, 'app.contract'), resolve(two, 'app.contract'));
+    await expect(localProjects([two], 5273)).rejects.toThrow('app.contract');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

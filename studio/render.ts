@@ -1,4 +1,4 @@
-import type { Ctx2D, Frame } from './app.contract.d.ts';
+import type { Ctx2D, Frame } from './host';
 import type { Workspace } from './workspace';
 import { snapTargets, type SnapTarget } from './snapping';
 import { resolveLayer } from './model';

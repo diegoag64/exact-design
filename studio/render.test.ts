@@ -1,7 +1,7 @@
 import {test, expect} from 'bun:test';
 import {render} from './render';
 import {createWorkspace} from './workspace';
-import type {Ctx2D, Frame} from './app.contract.d.ts';
+import type {Ctx2D, Frame} from './host';
 
 function context() {
   const labels: string[] = [];

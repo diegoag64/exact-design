@@ -92,13 +92,6 @@ async function run(origin, body) {
       if (!started) {
         const entry = new URL(JSON.parse(config('at') || '"/"'), origin);
         await page.goto(entry.href);
-        // A focused scenario can be the first to register the fixture.
-        // Discovery reloads Studio before it can mount that project's frame.
-        if (process.env.DISCOVERY_APP && origin === studio &&
-            entry.searchParams.get('connect') === fixture && entry.searchParams.get('skip') === '1') {
-          await page.locator('[data-testid="canvas-stage"] iframe[src*="__ed_frame="]').first()
-            .waitFor({ state: 'attached', timeout: 15000 });
-        }
         started = true;
         await settle();
         if (line === 'reload') continue;
@@ -235,12 +228,6 @@ async function connection() {
     }
     const frames = await Promise.all(today.map((el) => el.contentFrame()));
     assert.ok(frames.length >= 2, 'Expected multiple Today viewports');
-    if (await page.evaluate(() => typeof SharedWorker === 'function')) {
-      const engine = page.locator('iframe[title="Project data runtime"]');
-      await engine.first().waitFor({ state: 'attached' });
-      assert.equal(await engine.count(), 1, 'Expected one project runtime iframe');
-      assert.equal(new URL(await engine.getAttribute('src')).origin, new URL(frames[0].url()).origin);
-    }
     await get('preview').click();
     const preview = get('live-screen').locator('iframe[title="Live app preview"]');
     await preview.contentFrame().getByTestId('water-count').first().waitFor();
@@ -892,7 +879,7 @@ try {
       passed++;
     }
     if (matches('tabs')) {
-      if (engine === browser) await projectTabs(engine, fixture);
+      if (!process.env.DISCOVERY_APP) await projectTabs(engine, fixture);
       else await withLocalApp(origin => projectTabs(engine, origin));
       console.log('PASS', name, 'independent edits across two Studio tabs, reload and project switch');
       passed++;
@@ -912,7 +899,7 @@ try {
     const suite = (
       await readFile(
         new URL(
-          name === 'studio' ? '../studio/app.test.contract' : '../examples/ember/app.test.contract',
+          `tests/${name === 'studio' ? 'studio' : 'ember'}.test.contract`,
           import.meta.url,
         ),
         'utf8',

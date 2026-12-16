@@ -1,3 +1,4 @@
+import {sdk} from '../exact3/sdk.mjs';
 import {builds as exact3Builds} from './exact3-inspection';
 import {folderIdentity,identifyApp} from './project-identity';
 import {createHash} from 'node:crypto';
@@ -32,7 +33,6 @@ export class BuildProgress {
   private line(raw:string){
     const line=raw.trim(),m=/^Compiling ([\w.-]+)/.exec(line);
     if(m){this.crates++;this.detail=`Compiling Rust · ${m[1]} · ${this.crates} ${this.crates===1?'crate':'crates'}`;return true;}
-    if(line.startsWith('host/apple: baked')){this.detail='Compiling Swift…';return true;}
     if(line.startsWith('Build complete!')){this.detail='Packaging the app…';return true;}
     return false;
   }
@@ -121,8 +121,7 @@ export class NativePreviews {
   }
   private apps=new Map<string,Promise<AppPreviews>>();private mappings=new Map<string,{dir:string;until:number}>();private version?:Promise<string>;
   constructor(readonly options:NativeOptions={}){this.run=options.run??command;this.target=options.target??new Simulators(this.run);this.cache=options.cache??process.env.EXACT_DESIGN_NATIVE_CACHE??join(root,'.exact/native-previews');
-    // EXACT_DESIGN_NATIVE_READINESS=pixel never opens a touch runner.
-    this.readiness=options.readiness??new NativeReadiness({mode:process.env.EXACT_DESIGN_NATIVE_READINESS==='pixel'?'pixel':'ax',
+    this.readiness=options.readiness??new NativeReadiness({mode:'pixel',
       shoot:async udid=>{const path=join(this.cache,'probe',`${udid.replace(/[^A-Za-z0-9-]/g,'')}.bmp`);await mkdir(join(this.cache,'probe'),{recursive:true});await this.target.screenshot(udid,path,'bmp');return readFile(path);},
       notice:(udid,reason)=>this.notice(udid,reason),
     });}
@@ -132,7 +131,7 @@ export class NativePreviews {
     const cold=devices.filter(d=>!d.booted).length,available=cold?await this.memoryAvailable():undefined;
     return deviceParallelism({devices:devices.length,cold,cap,available});
   }
-  versions(){return this.version??=Promise.all([this.run(['git','-C',join(root,'.exact-sdk'),'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
+  versions(){return this.version??=Promise.all([this.run(['git','-C',sdk,'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
   async project(project:string){
     if(exact3Builds.has(project))throw new Error('This Exact3 web build has no iOS data host. Native previews require a simulator build of this app.');
     if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');
@@ -142,7 +141,7 @@ export class NativePreviews {
     if(!this.options.requireVerifiedFolder&&cached&&cached.until>Date.now())return this.app(cached.dir);
     const unknown='No unique registered native app matches this project. Set EXACT_DESIGN_NATIVE_APPS to its app directory.';
     let m:any;try{m=await manifest(project,this.options.fetch);}catch(e){throw new Error(`${unknown} ${brief(e)}`);}
-    const dirs=[...new Set(await Promise.all((this.options.apps??[join(root,'examples/ember'),join(root,'examples/lumen'),...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];
+    const dirs=[...new Set(await Promise.all((this.options.apps??[...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];
     const matches=[];for(const dir of dirs){try{const a=JSON.parse(await readFile(join(dir,'app.json'),'utf8'));if(a.name===m.name&&normalized(a.protocol_handlers)===normalized(m.protocol_handlers))matches.push(dir);}catch{}}
     if(matches.length!==1)throw new Error(unknown);
     if(this.options.requireVerifiedFolder){
@@ -191,7 +190,7 @@ export class AppPreviews {
   private async save(){await writeFile(join(this.dir,'state.json.tmp'),JSON.stringify(this.disk));await rename(join(this.dir,'state.json.tmp'),join(this.dir,'state.json'));}
   /** A frame's state: a job's status while it runs or after it failed, else what its latest screenshot says. */
   private frameState(key:string):FrameStatus{const shot=this.disk.shots[key],status=this.statuses.get(key);return status?.state==='ready'||!status?(shot?(shot.signature===this.signature?'ready':'stale'):'empty'):status.state;}
-  snapshot(frames:NativeFrame[],origin='http://127.0.0.1:5175'){
+  snapshot(frames:NativeFrame[],origin='http://127.0.0.1:5275'){
     // Only capture has a real fraction: the screens done. Building and preparing a simulator report -1.
     const capturing=this.steps.find(s=>s.id==='capture')?.state==='active',progress=capturing&&this.total?this.done/this.total:-1;
     return {state:this.state,phase:this.phase,message:this.message,error:this.error,done:this.done,total:this.total,
@@ -223,7 +222,7 @@ export class AppPreviews {
    *  Native captures and Expo Simulators sessions share it; run it inside `service.enqueue` so builds never overlap. */
   async build(app:{name:string},inputSignature:string,hooks:BuildHooks):Promise<string>{
     if(this.disk.signature===inputSignature&&this.disk.app&&existsSync(this.disk.app)){hooks.step('skipped','Up to date');return this.disk.app;}
-    // Cold: neither this helper nor the SDK's CLI (`bun exact.mjs ios`, or an interrupted refresh) has built the app for
+    // Cold: neither this helper nor the SDK's CLI (`exact build ios --sdk simulator`, or an interrupted refresh) has built the app for
     // the iOS Simulator in this checkout, so every crate and Swift target compiles.
     const built=!!this.disk.app&&existsSync(this.disk.app),cold=!built&&!existsSync(join(this.appDir,'target','aarch64-apple-ios-sim'));
     const fs=await statfs(this.appDir);const free=this.service.options.free?await this.service.options.free(this.appDir):fs.bavail*fs.bsize;const min=cold?20:10;
@@ -232,7 +231,7 @@ export class AppPreviews {
     hooks.message(cold?`Building ${app.name} for iOS. The first build in this checkout takes several minutes.`:built?`Rebuilding ${app.name} with your changes…`:`Building ${app.name} for iOS…`);
     hooks.estimate(Math.round(((cold?this.disk.coldMs:this.disk.buildMs)??0)/1000));
     const reader=new BuildProgress();hooks.step('active',reader.detail);let output='';const started=this.service.now();
-    try{output=await this.service.run([process.execPath,join(root,'tools/native-build.mjs'),this.appDir,...this.service.target.buildArgs],{PATH:`${homedir()}/.cargo/bin:${process.env.PATH}`,EXACT_FEEDBACK:'0'},text=>{if(reader.feed(text))hooks.step('active',reader.detail);});await writeFile(join(this.dir,'build.log'),output);const bundle=/host\/apple:\s+(.+?\.app)(?:\s|$)/.exec(output)?.[1];if(!bundle||!existsSync(bundle))throw new Error('Build did not produce an app bundle.');this.disk.app=bundle;this.disk.signature=inputSignature;const took=this.service.now()-started;this.disk.buildMs=took;if(cold)this.disk.coldMs=took;await this.save();await this.refresh();hooks.estimate(0);hooks.step('done',`Built in ${Math.max(1,Math.round(took/1000))} s`);return bundle;}
+    try{output=await this.service.run([process.execPath,join(root,'tools/native-build.mjs'),this.appDir,...this.service.target.buildArgs],{PATH:`${homedir()}/.cargo/bin:${process.env.PATH}`,EXACT_FEEDBACK:'0'},text=>{if(reader.feed(text))hooks.step('active',reader.detail);});await writeFile(join(this.dir,'build.log'),output);const bundle=/EXACT_SIMULATOR_BUNDLE=\s*(.+?\.app)(?:\s|$)/.exec(output)?.[1];if(!bundle||!existsSync(bundle))throw new Error('Build did not produce an app bundle.');this.disk.app=bundle;this.disk.signature=inputSignature;const took=this.service.now()-started;this.disk.buildMs=took;if(cold)this.disk.coldMs=took;await this.save();await this.refresh();hooks.estimate(0);hooks.step('done',`Built in ${Math.max(1,Math.round(took/1000))} s`);return bundle;}
     catch(e){await writeFile(join(this.dir,'build.log'),output+'\n'+message(e));hooks.step('failed','Build failed');throw new Error(`${brief(e)} Full log: ${join(this.dir,'build.log')}`);}
   }
   private async job(frames:NativeFrame[],capture:string[]){
@@ -241,7 +240,7 @@ export class AppPreviews {
       this.service.checkRunning();
       try{await this.service.target.available();}catch(e){this.state='unavailable';throw e;}
       const app=JSON.parse(await readFile(join(this.appDir,'app.json'),'utf8'));const scheme=linkScheme(app);
-      if(!scheme)throw new Error('Add protocol_handlers and an /open route to open native screens. See the Ember example.');if(!app.app?.id)throw new Error('Set app.id in app.json.');appId=app.app.id;
+      if(!scheme)throw new Error('Add protocol_handlers and an /open route to open native screens.');if(!app.app?.id)throw new Error('Set app.id in app.json.');appId=app.app.id;
       const inputSignature=await this.refresh();this.service.checkRunning();
       // Refresh all skips frames already current for this build; a list of ids captures exactly those frames.
       const chosen=new Map<string,Job>();for(const frame of frames){const key=frameKey(frame);if(chosen.has(key))continue;if(capture.length?capture.includes(frame.id):this.frameState(key)!=='ready')chosen.set(key,{key,frame});}

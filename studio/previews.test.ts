@@ -39,7 +39,7 @@ test('preview subscriptions ignore stale route and width measurements and releas
     expect(bridge.size(frame,{height:100000,width:390,viewportHeight:844,fullHeight:true,url:'/library'})).toBe(false);
     await reader.cancel();expect(bridge.feedback.size).toBe(0);
   }finally{await reader.cancel().catch(()=>{});stopElementBridges();}
-  expect(previewPath('/library?__ed_full=1&__exactDev=nonce&filter=all')).toBe('/library?filter=all');
+  expect(previewPath('/library?__ed_full=1&__ed_frame=phone&filter=all')).toBe('/library?filter=all');
 });
 
 test('external previews retain their source URL and fixed fallback height',async()=>{

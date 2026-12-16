@@ -1,3 +1,4 @@
+import {createStudioService} from './studio-service';
 import {test,expect,afterAll} from 'bun:test';
 import {chmod,mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
@@ -215,8 +216,8 @@ test('only source inside the app can be reached',async()=>{
   const a=await app(),outside=await app({'secret.contract':'x'});
   await symlink(outside.dir,join(a.dir,'link'));
   for(const file of ['../x.contract','/etc/passwd','link/secret.contract','.exact/a.ts','node_modules/a.ts','app.json',''])await expect(appFile(a.dir,file)).rejects.toThrow();
-  await expect(appFile(a.dir,'other.ts',true)).rejects.toThrow('can be edited');
-  expect((await appFile(a.dir,'screens/new.contract',true)).rel).toBe('screens/new.contract');
+  await expect(appFile(a.dir,'other.ts',true)).rejects.toThrow('read-only');
+  await expect(appFile(a.dir,'screens/new.contract',true)).rejects.toThrow('top-level');
 });
 test('an answer’s writes fold into one change, shown with each old line above its new one',async()=>{
   const merged=mergeChanges([{file:'a',before:'1',after:'2'}],[{file:'a',before:'2',after:'3'},{file:'b',before:'x',after:'y'}]);
@@ -468,7 +469,7 @@ test('the timeline keeps one entry for an answer through undo, redo, a restart a
     throw new Error(`Unexpected request ${path}`);
   }) as typeof fetch;
   try{
-    const page=await import('./app.ts?tab=chat-timeline'),call=(source:string,args:unknown[]):Promise<any>=>Promise.resolve(page.answer(source as any,args as any,{} as any,{fs} as any,{} as any));
+    const operations=createStudioService('http://127.0.0.1:5175',()=>fetch),call=(source:string,args:unknown[]):Promise<any>=>Promise.resolve(operations[source](args,{fs}));
     const chat=service.chat(url),act=(op:string,id='')=>call('chatAct',['',url,op,'','','',id]);
     void chat.send('make it blue','','codex/fixture','');await Bun.sleep(20);const card=(await idle(chat)).entries.at(-1)!;
     const source=join(chat.app!.dir,'app.forma'),read=()=>readFile(source,'utf8'),timeline=async()=>(await call('history',[''])).entries.filter((e:any)=>e.actor==='ai');

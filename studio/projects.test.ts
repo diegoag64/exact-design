@@ -1,9 +1,7 @@
+import {createStudioService} from './studio-service';
 import {test,expect,afterEach,beforeAll,afterAll} from 'bun:test';
-import {ProjectStore,resolveConnection,projectFiles,REGISTRY_FILE,LEGACY_KEY,type ProjectRecord,type LiveApp} from './projects';
-import {WORKSPACE_FILE} from './persistence';
-import {LEGACY_DRAFTS_FILE} from './draft-storage';
-import {LEGACY_HISTORY_FILE} from './design-history';
-import {createWorkspace,WorkspaceEditor} from './workspace';
+import {ProjectStore,resolveConnection,projectFiles,REGISTRY_FILE,type ProjectRecord,type LiveApp} from './projects';
+import {createWorkspace} from './workspace';
 
 // Two apps, each identified by its folder, never by its port.
 const LUMEN='app-'+'a'.repeat(24),TIDE='app-'+'b'.repeat(24);
@@ -41,11 +39,11 @@ beforeAll(()=>{globalThis.fetch=fake;});
 afterAll(()=>{globalThis.fetch=original;});
 afterEach(()=>{helper.apps.clear();helper.design=[];});
 
-let tabs=0;
+
 /** A studio tab: its own copy of the data module, sharing the browser's storage. */
 async function tab(storage:any){
-  const page=await import(`./app.ts?tab=${++tabs}`);
-  return (source:string,args:unknown[]):Promise<any>=>Promise.resolve(page.answer(source as any,args as any,{} as any,storage,{} as any));
+  const operations=createStudioService('http://127.0.0.1:5175',()=>fetch);
+  return (source:string,args:unknown[]):Promise<any>=>Promise.resolve(operations[source](args,storage));
 }
 const read=(d:ReturnType<typeof disk>,path:string)=>JSON.parse(d.files.get(path)!);
 const workspaceOf=(d:ReturnType<typeof disk>,key:string)=>read(d,projectFiles(key).workspace).workspace;
@@ -167,92 +165,6 @@ test('manual connect opens another app in its own workspace, follows a moved app
   expect(kept.project).toBe(b.project);expect(workspaceOf(d,b.project).project).toEqual({name:'Tide',url:'http://127.0.0.1:6000',identity:TIDE});
   const fresh=await connect(call,b.project,'Elsewhere','http://127.0.0.1:6001','new');
   expect(fresh.project).not.toBe(b.project);expect(workspaceOf(d,fresh.project).project).toEqual({name:'Elsewhere',url:'http://127.0.0.1:6001',identity:''});
-});
-
-function legacyDisk(){
-  const d=disk(),editor=new WorkspaceEditor();
-  editor.connectProject('Ember','http://127.0.0.1:5174');
-  editor.addScreen('Today','/','Phone',true);editor.addView('Desktop');editor.move(40,80);
-  const legacy={version:1,workspace:editor.document,active:editor.active,selected:editor.selected};
-  d.files.set(WORKSPACE_FILE,JSON.stringify(legacy));
-  d.files.set(LEGACY_DRAFTS_FILE,JSON.stringify({version:1,drafts:{'http://127.0.0.1:5174':'ember-draft','http://127.0.0.1:5176':'other-draft'}}));
-  const entry=(id:string,project:string)=>({id,parent:'',time:'2026-11-01T10:00:00.000Z',actor:'user',kind:'draft',project,label:'Edit gap',target:'Card',changes:[],beforeState:'',afterState:''});
-  d.files.set(LEGACY_HISTORY_FILE,JSON.stringify({version:1,entries:[entry('1',''),entry('2','http://127.0.0.1:5174'),entry('3','http://127.0.0.1:5176')]}));
-  return {d,legacy,originals:new Map(d.files)};
-}
-
-test('saved single-workspace data migrates into projects without losing screens, layout, drafts or timeline',async()=>{
-  const {d,legacy,originals}=legacyDisk();
-  // Two tabs open the upgraded studio at once.
-  const [one,two]=[new ProjectStore(),new ProjectStore()];
-  await Promise.all([one.load(d.fs),two.load(d.fs)]);
-  expect(one.records).toEqual(two.records);
-  const other=one.records[1].key;expect(other).toMatch(/^p-legacy-[a-f\d]{16}$/);
-  expect(one.records).toEqual([{key:LEGACY_KEY,name:'Ember',url:'http://127.0.0.1:5174',identity:''},{key:other,name:'127.0.0.1:5176',url:'http://127.0.0.1:5176',identity:''}]);
-  expect(read(d,REGISTRY_FILE).last).toBe(LEGACY_KEY);
-  const ws=await one.open(d.fs,LEGACY_KEY);
-  expect(ws.editor.document).toEqual({...legacy.workspace,project:{...legacy.workspace.project,identity:''}});
-  expect(ws.editor.active).toBe(legacy.active);expect(ws.editor.selected).toBe(legacy.selected);
-  expect(read(d,projectFiles(LEGACY_KEY).drafts).drafts).toEqual({'origin:http://127.0.0.1:5174':'ember-draft'});
-  expect(read(d,projectFiles(other).drafts).drafts).toEqual({'origin:http://127.0.0.1:5176':'other-draft'});
-  expect(read(d,projectFiles(LEGACY_KEY).history).entries.map((e:any)=>e.id)).toEqual(['1','2']);
-  expect(read(d,projectFiles(other).history).entries.map((e:any)=>e.id)).toEqual(['3']);
-  for(const [path,text] of originals)expect(d.files.get(path)).toBe(text);
-  // The list exists now, so a later load reads it rather than migrating again.
-  d.files.set(WORKSPACE_FILE,'{"changed":true}');
-  const later=new ProjectStore();await later.load(d.fs);expect(later.records.length).toBe(2);
-  expect((await later.open(d.fs,LEGACY_KEY)).editor.document.screens.length).toBe(legacy.workspace.screens.length);
-});
-
-test('an unreadable earlier save is copied unchanged and opens paused, as before',async()=>{
-  const d=disk();d.files.set(WORKSPACE_FILE,'{incomplete');d.files.set(LEGACY_DRAFTS_FILE,'not json');
-  const store=new ProjectStore();await store.load(d.fs);
-  expect(store.error).toContain('design-drafts.json');
-  const ws=await store.open(d.fs,LEGACY_KEY);
-  expect(ws.persistence.error).toContain('Could not open');
-  expect(d.files.get(projectFiles(LEGACY_KEY).workspace)).toBe('{incomplete');
-  expect(await ws.persistence.save(d.fs)).toBe(false);expect(d.files.get(LEGACY_DRAFTS_FILE)).toBe('not json');
-});
-
-test('migrated work is tied to a verified app only by choice, and its drafts follow that choice',async()=>{
-  for(const decision of ['adopt','new']){
-    const {d}=legacyDisk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
-    helper.apps.set(url,{...lumen,name:'Ember'});
-    const shown=await call('document',['',1]);expect(shown.projectKey).toBe(LEGACY_KEY);
-    expect((await call('connection',[LEGACY_KEY,url,1])).state).toBe('confirm');
-    expect((await call('design',['open','',url+'/',0,shown.views[0].id,LEGACY_KEY,clock++])).error).toContain('Confirm');
-    const asked=await setup(call,LEGACY_KEY,'Ember',url);
-    expect(asked.ok).toBe(false);expect(asked.choice).toBe(LEGACY_KEY);expect(asked.error).toContain('can’t tell');
-    expect(workspaceOf(d,LEGACY_KEY).project.identity).toBe('');
-    const chosen=await setup(call,LEGACY_KEY,'Ember',url,'',decision);
-    expect(chosen.ok).toBe(true);
-    if(decision==='adopt'){
-      expect(chosen.project).toBe(LEGACY_KEY);expect(workspaceOf(d,LEGACY_KEY).project.identity).toBe(LUMEN);
-      expect(read(d,projectFiles(LEGACY_KEY).drafts).drafts).toEqual({[LUMEN]:'ember-draft'});
-      expect((await call('connection',[LEGACY_KEY,url,2])).state).toBe('ok');
-    }else{
-      expect(chosen.project).not.toBe(LEGACY_KEY);expect(workspaceOf(d,LEGACY_KEY).project.identity).toBe('');
-      expect(read(d,projectFiles(LEGACY_KEY).drafts).drafts).toEqual({'origin:http://127.0.0.1:5174':'ember-draft'});
-      expect(workspaceOf(d,chosen.project).project.identity).toBe(LUMEN);
-    }
-  }
-  // Confirming from the project's own notice does the same.
-  const {d}=legacyDisk(),call=await tab(d.storage),url='http://127.0.0.1:5174';
-  helper.apps.set(url,lumen);
-  await call('document',['',1]);await call('connection',[LEGACY_KEY,url,1]);
-  expect((await call('library',[LEGACY_KEY,'adopt','','','','','',clock++])).ok).toBe(true);
-  expect(workspaceOf(d,LEGACY_KEY).project.identity).toBe(LUMEN);
-  // An app that cannot say which it is reopens migrated work at its address only when the person chooses to; its drafts
-  // stay with that address.
-  const plain=legacyDisk();const callPlain=await tab(plain.d.storage);
-  helper.apps.set(url,{identity:'',name:'',routes:lumen.routes});
-  const unsure=await setup(callPlain,'','Ember',url,'','','open');
-  expect(unsure.ok).toBe(false);expect(unsure.choice).toBe(LEGACY_KEY);expect(unsure.error).toContain('can’t confirm');
-  const reopened=await setup(callPlain,'','Ember',url,'','adopt','open');
-  expect(reopened.project).toBe(LEGACY_KEY);
-  const doc=await callPlain('document',[LEGACY_KEY,1]);
-  await callPlain('design',['open','',url+'/',0,doc.views[0].id,LEGACY_KEY,clock++]);
-  expect(helper.design.at(-1)).toMatchObject({identity:'',draftState:'ember-draft'});
 });
 
 test('two tabs on different projects never overwrite each other’s workspace, drafts, timeline or project list',async()=>{
@@ -411,28 +323,6 @@ test('requests a fresh page sends at once share one starter workspace',async()=>
   expect(read(d,REGISTRY_FILE).projects.length).toBe(1);
 });
 
-test('migrated drafts follow their project when its app is confirmed at a new port, and distinct origins stay apart',async()=>{
-  const {d}=legacyDisk(),call=await tab(d.storage);
-  helper.apps.set('http://127.0.0.1:5180',lumen);
-  await call('document',['',1]);
-  const asked=await connect(call,LEGACY_KEY,'Ember','http://127.0.0.1:5180');
-  expect(asked.choice).toBe(LEGACY_KEY);expect(workspaceOf(d,LEGACY_KEY).project.url).toBe('http://127.0.0.1:5174');
-  const adopted=await connect(call,LEGACY_KEY,'Ember','http://127.0.0.1:5180','adopt');
-  expect(adopted.project).toBe(LEGACY_KEY);
-  expect(workspaceOf(d,LEGACY_KEY).project).toEqual({name:'Ember',url:'http://127.0.0.1:5180',identity:LUMEN});
-  expect(read(d,projectFiles(LEGACY_KEY).drafts).drafts).toEqual({[LUMEN]:'ember-draft'});
-  const doc=await call('document',[LEGACY_KEY,1]);
-  await call('design',['open','','http://127.0.0.1:5180/',0,doc.views[0].id,LEGACY_KEY,clock++]);
-  expect(helper.design.at(-1)).toMatchObject({identity:LUMEN,draftState:'ember-draft'});
-  // Origins that differ only in punctuation migrate into separate projects.
-  const two=disk();
-  two.files.set(LEGACY_DRAFTS_FILE,JSON.stringify({version:1,drafts:{'http://my-app:5174':'one','http://my.app:5174':'two'}}));
-  const store=new ProjectStore();await store.load(two.fs);
-  expect(store.records.map(r=>r.url).sort()).toEqual(['http://my-app:5174','http://my.app:5174']);
-  expect(new Set(store.records.map(r=>r.key)).size).toBe(2);
-  for(const r of store.records)expect(Object.values(read(two,projectFiles(r.key).drafts).drafts)).toEqual([r.url==='http://my-app:5174'?'one':'two']);
-});
-
 test('reopening an app’s link keeps the person’s layout and visibility, and the route list cannot change a paused project',async()=>{
   const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5177';
   helper.apps.set(url,lumen);helper.apps.set('http://127.0.0.1:5194',tide);
@@ -480,20 +370,13 @@ test('a tab returning to a project another tab edited works from that edit, not 
   expect(read(d,projectFiles(b.project).workspace).camera).toEqual({x:-10,y:-20,zoom:0.5});
 });
 
-test('routes match as the router does, and a migration finishing late never replaces newer work',async()=>{
+test('routes match as the router does',async()=>{
   const {routeServed}=await import('./discovery');
   expect(routeServed('/activity','/activity')).toBe(true);expect(routeServed('/activity/','/activity')).toBe(false);
   expect(routeServed('/note/7?tab=a#x','/note/:id')).toBe(true);expect(routeServed('/note/','/note/:id')).toBe(false);
   expect(routeServed('/files/a/b','/files/*path')).toBe(true);expect(routeServed('/','/')).toBe(true);expect(routeServed('/x','/')).toBe(false);
-  const {d}=legacyDisk(),fast=new ProjectStore();await fast.load(d.fs);
-  const ws=await fast.open(d.fs,LEGACY_KEY);ws.editor.addView('Desktop');await ws.persistence.save(d.fs);
-  const newer=d.files.get(projectFiles(LEGACY_KEY).workspace);
-  // A slow tab still sees no list when it starts, then writes after the fast tab saved.
-  const slow=new ProjectStore(),read0=d.fs.readFile;let hide=true;
-  d.fs.readFile=async(path:string)=>{if(hide&&path===REGISTRY_FILE)throw {code:'ENOENT'};return read0(path);};
-  const loading=slow.load(d.fs);hide=false;await loading;d.fs.readFile=read0;
-  expect(d.files.get(projectFiles(LEGACY_KEY).workspace)).toBe(newer);
 });
+
 test('onboarding opens in the app’s own workspace, fills it once, and a review applies the difference',async()=>{
   const d=disk(),call=await tab(d.storage);
   helper.apps.set('http://127.0.0.1:5177',lumen);helper.apps.set('http://127.0.0.1:5194',tide);

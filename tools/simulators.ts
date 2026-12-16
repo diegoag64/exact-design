@@ -49,7 +49,7 @@ export interface NativeTarget {
 }
 type Listed={udid:string;name:string;deviceTypeIdentifier:string;isAvailable:boolean;state:string;runtime:string};
 export class Simulators implements NativeTarget {
-  readonly buildArgs=['ios','--no-install'];
+  readonly buildArgs=['ios','--sdk','simulator'];
   private owned=new Set<string>();private started=new Set<string>();private version?:Promise<string>;private simctl?:Promise<string>;
   private runtimeList?:Runtime[];private listing?:Map<string,Listed>;private destinations=new Map<string,string>();private ready=false;
   constructor(readonly run:Runner=command,readonly platform=process.platform){}

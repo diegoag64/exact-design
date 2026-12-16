@@ -1,8 +1,7 @@
-import {join,resolve} from 'node:path';
 /**
  * When a native screen is ready to capture after a link, a launch or an appearance switch.
  *
- * `ax` (default) reads the app's accessibility tree through the SDK's touch runner (`.exact-sdk/host/apple/touches.mjs`),
+ * An injected accessibility provider reads the app's accessibility tree,
  * one session per device, kept until `close()`. The session opens in the background when `prepare` is called; nothing
  * waits for it: a wait that starts before it is ready uses pixels. One that fails to open or breaks is opened once more
  * at the next `prepare`, so the caller decides when (after the app has settled). A screen is ready when the app is in front, shows
@@ -14,7 +13,6 @@ import {join,resolve} from 'node:path';
  * `pixel` is the fallback for a device whose runner cannot open or answer: BMP screenshots until two in a row match and,
  * unless the unchanged window has passed, differ from the screen before the link.
  */
-const root=resolve(import.meta.dir,'..');
 export type Outcome='ready'|'timeout'|'quit';
 export type TouchSession={ask(request:Record<string,unknown>,ms?:number):Promise<any>;close():Promise<void>};
 export type Bitmap={width:number;height:number;samples:Uint8Array};
@@ -88,10 +86,6 @@ export function pixelChange(a:Bitmap,b:Bitmap){
   return changed/(s.length/3||1);
 }
 const isBitmap=(b:Baseline):b is Bitmap=>typeof b==='object'&&b!==null;
-async function sdkTouches(udid:string,appId:string):Promise<TouchSession>{
-  const {openTouches}=await import(join(root,'.exact-sdk/host/apple/touches.mjs'));
-  return openTouches({udid,appId,foldable:false});
-}
 type Slot={appId:string;attempts:number;opening?:Promise<void>;session?:TouchSession};
 export class NativeReadiness implements Readiness {
   private slots=new Map<string,Slot>();private pixel=new Set<string>();private settled=new Map<string,Bitmap>();private closed=false;
@@ -100,7 +94,7 @@ export class NativeReadiness implements Readiness {
   private now:()=>number;private sleep:(ms:number)=>Promise<void>;
   constructor(readonly options:ReadinessOptions){const d=readinessDefaults();this.poll=options.poll??d.poll;this.pixelPoll=options.pixelPoll??d.pixelPoll;this.stable=options.stable??d.stable;this.unchanged=options.unchanged??d.unchanged;this.deadline=options.deadline??d.deadline;this.now=options.now??Date.now;this.sleep=options.sleep??(ms=>Bun.sleep(ms));}
   /** Whether a device is on pixels for good: forced, or its runner failed twice. */
-  usesPixels(udid:string){return this.options.mode==='pixel'||this.pixel.has(udid);}
+  usesPixels(udid:string){return !this.options.open||this.options.mode==='pixel'||this.pixel.has(udid);}
   /** Whether a device's touch-runner session is open now. */
   axReady(udid:string){return !!this.slots.get(udid)?.session;}
   needsOpen(udid:string,appId:string){if(this.closed||this.usesPixels(udid))return false;const slot=this.slots.get(udid);return !slot||slot.appId!==appId||(!slot.session&&!slot.opening);}
@@ -118,7 +112,7 @@ export class NativeReadiness implements Readiness {
     slot.opening=(async()=>{
       if(closing)await closing;
       if(this.closed||this.slots.get(udid)!==slot)return;
-      try{slot.session=await (this.options.open??sdkTouches)(udid,slot.appId);}
+      try{slot.session=await this.options.open!(udid,slot.appId);}
       catch(e){if(!this.closed&&this.slots.get(udid)===slot)this.lost(udid,slot,`the accessibility runner did not open (${String((e as Error)?.message??e).split('\n')[0].slice(0,300)})`);}
     })().finally(()=>{slot.opening=undefined;});
   }

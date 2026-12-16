@@ -1,10 +1,11 @@
+import {inspectionFixture} from './inspection-fixture';
 import {test,expect} from 'bun:test';
 import {mkdtemp,writeFile,readFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {digest,literalAt,patchLayout,layoutValue,writeLayout,undoLayout,checkLayout,type LayoutSite} from '../tools/layout-source';
 import {DesignSession} from '../tools/design-session';
-const source='component App\n  view\n    column gap=12 padding="8px 16px"\n      text "Hello"\n';
+const source='component App:\n  view:\n    column gap=12 padding="8px 16px":\n      text "Hello"\n';
 const site=(text=source,attr='gap'):LayoutSite=>{
   const line=text.split('\n').findIndex(l=>l.includes(attr+'=')),prefix=text.split('\n')[line].split(attr+'=')[0];
   return {file:'app.contract',line:line+1,col:Buffer.byteLength(prefix)+1,attr,sha256:digest(text),shared:false};
@@ -31,18 +32,20 @@ test('layout values accept sizing and spacing without accepting expressions or c
   for(const [attr,value] of [['gap','-1'],['padding','calc(2px)'],['width','100000'],['gap','1; color=red'],['align-items','bogus']]) expect(()=>layoutValue(attr,value)).toThrow();
 });
 test('a design session joins real layout source and applies a staged draft',async()=>{
-  const app=await mkdtemp(join(tmpdir(),'exact-layout-session-'));let events:any[]=[];
+  const app=await mkdtemp(join(tmpdir(),'exact-layout-session-'));
+  await writeFile(join(app,'app.json'),JSON.stringify({name:'Test',app:{id:'dev.exactdesign.test',name:'Test'},host:{web:{}}}));
+  let events:any[]=[];
   await writeFile(join(app,'app.contract'),source);
   const files=async()=>({'app.contract':digest(await readFile(join(app,'app.contract'),'utf8'))});
   const request=(async(url:string,init:any)=>{
     const body=JSON.parse(init.body);
     if(url.endsWith('/events')){const reply={files:await files(),events,seq:1,epoch:'run'};events=[];return Response.json(reply);}
-    if(body.method==='hello')return Response.json({ok:{protocol:'forma/1.18',files:await files(),local:true,app}});
+    if(body.method==='hello')return Response.json({ok:{files:await files(),local:true,app}});
     if(body.method==='inspect')return Response.json({ok:{builds:['page']}});
     throw new Error('Layout edits must not use the appearance transaction API.');
   }) as typeof fetch;
   try {
-    const s=new DesignSession('http://localhost:5174','fixture',request);await s.start();
+    const s=new DesignSession('http://localhost:5174',inspectionFixture(request));await s.start();
     const location=site();
     events=[{event:'selection',build:'page',source:{file:'app.contract',line:3},rows:[{name:'gap',source:'authored',origin:'own',layout:true,attr:'gap',at:{file:join(app,'app.contract'),line:location.line,col:location.col,sha256:location.sha256},editable:{rung:null}}]}];
     const selected=await s.poll();expect(selected.rows[0]).toMatchObject({name:'Gap',value:'12',group:'Spacing',shared:false});
@@ -52,6 +55,8 @@ test('a design session joins real layout source and applies a staged draft',asyn
 });
 test('checks a staged source and writes atomically; undo preserves intervening edits',async()=>{
   const app=await mkdtemp(join(tmpdir(),'exact-layout-'));
+  await writeFile(join(app,'app.json'),JSON.stringify({name:'Test',app:{id:'dev.exactdesign.test',name:'Test'},host:{web:{}}}));
+
   try {
     await writeFile(join(app,'app.contract'),source);
     const inverse=await writeLayout(app,site(),'24');
@@ -75,13 +80,15 @@ test('cannot write sources outside the connected app, including through symlinks
   } finally {await rm(root,{recursive:true,force:true});}
 });
 test('on-canvas spacing drafts preserve shorthand sides before Apply',async()=>{
-  const app=await mkdtemp(join(tmpdir(),'exact-canvas-spacing-'));let events:any[]=[];
+  const app=await mkdtemp(join(tmpdir(),'exact-canvas-spacing-'));
+  await writeFile(join(app,'app.json'),JSON.stringify({name:'Test',app:{id:'dev.exactdesign.test',name:'Test'},host:{web:{}}}));
+  let events:any[]=[];
   await writeFile(join(app,'app.contract'),source);
   const files=async()=>({'app.contract':digest(await readFile(join(app,'app.contract'),'utf8'))});
   const request=(async(url:string,init:any)=>{
     const body=JSON.parse(init.body);
     if(url.endsWith('/events')){const reply={files:await files(),events,seq:1,epoch:'run'};events=[];return Response.json(reply);}
-    if(body.method==='hello')return Response.json({ok:{protocol:'forma/1.18',files:await files(),local:true,app}});
+    if(body.method==='hello')return Response.json({ok:{files:await files(),local:true,app}});
     if(body.method==='inspect')return Response.json({ok:{builds:['page']}});
     throw new Error('Spacing must use checked source writes.');
   }) as typeof fetch;
@@ -89,7 +96,7 @@ test('on-canvas spacing drafts preserve shorthand sides before Apply',async()=>{
     const at=site(source,attr);return {name:attr,source:'authored',origin:'own',layout:true,attr,at:{file:join(app,'app.contract'),line:at.line,col:at.col,sha256:at.sha256},editable:{rung:null}};
   })}];};
   try{
-    const session=new DesignSession('http://localhost:5174','fixture',request);await session.start();select();
+    const session=new DesignSession('http://localhost:5174',inspectionFixture(request));await session.start();select();
     let selected=await session.poll();
     await session.editSpacing(selected.version,'padding-top','24');
     expect(await readFile(join(app,'app.contract'),'utf8')).toBe(source);await session.apply();

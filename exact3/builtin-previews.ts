@@ -85,7 +85,7 @@ function previewDocument(html: string, previous: string, next: string) {
   return html;
 }
 
-export function previewRegistry(initial: Map<string, string>, port: number) {
+export function previewRegistry(initial: Map<string, string>, port: number, attach?: (origin: string) => Promise<unknown>) {
   const editor = 'http://127.0.0.1:' + port;
   const original = origins(initial).join(' ');
   const projects = new Map(initial);
@@ -100,6 +100,7 @@ export function previewRegistry(initial: Map<string, string>, port: number) {
           // Validate the address before requesting its manifest. Only local apps
           // with readable routes can add a bridge to subsequent documents.
           previewProjects([...projects.keys(), origin], port);
+          await attach?.(origin);
           await readRoutes(origin);
           // Another tab may have registered a project during the read.
           const next = previewProjects([...projects.keys(), origin], port);

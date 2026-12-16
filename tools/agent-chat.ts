@@ -1,6 +1,7 @@
+import {checkLayout} from './layout-source';
 import {builds as exact3Builds,propose} from './exact3-inspection';
 import {readFile} from 'node:fs/promises';
-import {isAbsolute,resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {projectUrl} from '../studio/project';
 import {agentTools,instructions,runTool,toolSpecs,type AgentApp,type ThemeSwatch} from './agent-tools';
 import type {AgentEvent,AgentUsage,AgentLine,AgentModel,AgentProvider} from './agent-provider';
@@ -8,7 +9,7 @@ import {buildWith,holdBuild,type HeldBuild} from './app-builds';
 import {diffLines,mergeChanges,packChange,sourceFiles,swapChanges,swappedChanges,unpackChange,writeChanges,type DiffLine,type SourceChange} from './change-set';
 import {followSource,unappliedDraft} from './design-session';
 import {bridgeFor} from './element-bridge';
-import {folderIdentity} from './project-identity';
+import {folderIdentity,unregisteredProject} from './project-identity';
 
 export type ChatFile={file:string;added:number;removed:number;lines:DiffLine[]};
 /** One row of the transcript. `kind`: user, text, step (what the model is doing), changes (what an answer changed), error. */
@@ -21,24 +22,20 @@ type RecoverAnswer=(record:ChatRecord)=>Promise<void>;
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
 export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;preparing:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
-/** The app at an address, through its design server. It names its folder only to programs on this computer. */
-export type OpenedApp={dir:string;plan:AgentApp['plan']};
-export async function openApp(url:string,request:typeof fetch=fetch):Promise<OpenedApp>{
+/** Chat uses launcher projects and verified local Exact dev sessions. */
+export type OpenedApp={check?:typeof checkLayout;dir:string;plan:AgentApp['plan']};
+export async function openApp(url:string):Promise<OpenedApp>{
   const origin=projectUrl(url),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw new Error('The chat can only change apps running on this computer.');
   const build=exact3Builds.get(origin);
-  if(build)return {dir:build.dir,plan:ops=>propose(build,ops)};
-  const offline=()=>{throw new Error('The app’s server isn’t running. Start it, then try again.');};
-  const token=String((await request(`${origin}/__forma/token`,{redirect:'error',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null))?.token??'')||offline();
-  const call=async(body:object)=>{
-    const r=await request(`${origin}/__forma`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{'content-type':'application/json','x-exact-forma-token':token as string},body:JSON.stringify(body)});
-    const data:any=await r.json();
-    if(!r.ok||data.error){const d=data.error?.diagnostics?.[0];throw new Error(d?`${d.file}:${d.line}: ${d.message}`:data.error?.message??'The design server refused this change.');}
-    return data.ok??data;
-  };
-  const hello=await call({method:'hello'});
-  if(hello.local!==true||typeof hello.app!=='string'||!isAbsolute(hello.app))throw new Error('This app doesn’t say where its source is, so the chat can’t change it.');
-  return {dir:hello.app,plan:async ops=>(await call({method:'propose',texts:true,ops})).texts??{}};
+  if(build){
+    await build.dev?.verify();
+    return {dir:build.dir,plan:ops=>propose(build,ops),check:async(...args)=>{
+      await checkLayout(...args);
+      await build.dev?.verify();
+    }};
+  }
+  throw new Error(unregisteredProject);
 }
 
 const empty={detail:'',files:[],swatches:[],compare:false};
@@ -182,7 +179,7 @@ export class AgentChat{
       // The build before this answer's first save is what Before shows. Saves made at the same time wait for it too.
       await (turn.build??=this.deps.hold(this.url,app.dir).catch(()=>null));
       if(stopped())throw new Error('Stopped by the person.');
-      return this.deps.write(app.dir,changes);
+      return this.deps.write(app.dir,changes,app.check);
     }},name,input);
     if(result.changes?.length){
       turn.files=mergeChanges(turn.files,result.changes);turn.summaries.push(activity.label);
@@ -291,7 +288,7 @@ export class AgentChat{
       if(made&&folder!==made)throw new Error('This change was made in a different app, so it can’t be reverted here.');
       if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
       this.unload();
-      await this.deps.swap(app.dir,files,redo);
+      await this.deps.swap(app.dir,files,redo,app.check);
       done();this.touch();
     }finally{
       this.swapping=undefined;swapped.resolve();
@@ -385,7 +382,7 @@ export class AgentService{
   constructor(deps:Partial<Deps>&Pick<Deps,'providers'>){
     // The person's selected element stays selected through the chat's saves, so a follow-up is about the same thing.
     const follow=(dir:string,changes:SourceChange[])=>{followSource(dir,changes);return changes;};
-    this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
+    this.deps={open:openApp,write:async(dir,changes,check)=>follow(dir,await writeChanges(dir,changes,check)),swap:async(dir,changes,redo,check)=>follow(dir,await swapChanges(dir,changes,redo,check)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
   }
   chat(url:string){
     if(this.stopped)throw new Error('Studio is shutting down.');
@@ -468,15 +465,3 @@ export async function agentService(){
   return service;
 }
 export async function stopAgents(){shuttingDown=true;await service?.stop();}
-
-// A real turn from a terminal: bun tools/agent-chat.ts http://127.0.0.1:5174 "make it blue" [--model claude/sonnet]
-if(import.meta.main){
-  const args=process.argv.slice(2),at=args.indexOf('--model'),model=at<0?'codex/':args.splice(at,2)[1],[url,...words]=args;
-  if(!url||!words.length){console.error('Usage: bun tools/agent-chat.ts <app address> "<message>" [--model codex/<id>|claude/<id>]');process.exit(1);}
-  const chat=(await agentService()).chat(url),began=Date.now();let shown='';
-  chat.subscribe(()=>{const row=chat.snapshot().entries.filter(e=>e.kind==='step').map(e=>`${e.state==='active'?'…':'✓'} ${e.text}`).at(-1)??'';if(row!==shown){shown=row;console.log(`${((Date.now()-began)/1000).toFixed(1)}s ${row}`);}});
-  await chat.send(words.join(' '),'',model,'');
-  while(chat.snapshot().state!=='idle')await Bun.sleep(100);
-  for(const e of chat.snapshot().entries)if(e.kind!=='step')console.log(`\n[${e.kind}] ${e.text}${e.files.map(f=>`\n  ${f.file} +${f.added} −${f.removed}`).join('')}`);
-  chat.close();process.exit(0);
-}

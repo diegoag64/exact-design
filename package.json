@@ -7,18 +7,14 @@
     "url": "git+https://github.com/diegoag64/exact-design.git"
   },
   "scripts": {
-    "setup": "bun tools/setup.mjs",
-    "demo": "bun tools/demo.mjs",
-    "demo:waymark": "bun tools/demo.mjs --app waymark",
-    "demo:lumen": "bun tools/demo.mjs --app lumen",
-    "dev": "bun tools/run.mjs web --port 5173",
-    "mac": "bun tools/run.mjs mac --run --no-live",
-    "build": "bun tools/run.mjs web-build --out dist",
-    "test": "bun tools/platform.mjs && bun test tools/fetch-sdk.test.ts exact3/tests/builtin-previews.test.ts exact3/tests/inputs.test.ts tools/verify-isolated.test.ts studio/render.test.ts studio/theme-contrast.test.ts studio/draft-review.test.ts studio/model.test.ts studio/workspace.test.ts studio/persistence.test.ts studio/projects.test.ts studio/snapping.test.ts studio/spacing.test.ts studio/plan.test.ts studio/number-fields.test.ts studio/project.test.ts studio/previews.test.ts studio/event-stream.test.ts studio/shared-runtime.test.ts studio/discovery.test.ts studio/design-session.test.ts studio/design-drafts.test.ts studio/layout-source.test.ts studio/element-bridge.test.ts studio/preview-states.test.ts studio/design-history.test.ts studio/source-properties.test.ts studio/native-previews.test.ts studio/expo-sessions.test.ts studio/agent-chat.test.ts",
-    "test:preview": "bun tools/platform.mjs && bun test studio/preview-loading.test.ts studio/shared-preview.test.ts studio/selection-reveal.test.ts studio/studio-ui.test.ts studio/project-tabs.test.ts studio/size-switch.test.ts studio/design-editing.test.ts studio/precision-editing.test.ts studio/plan-view.test.ts",
-    "test:ui": "bun tools/verify-isolated.mjs test web",
-    "verify": "bun tools/verify-isolated.mjs verify",
-    "profile:canvas": "bun tools/platform.mjs && bun tools/profile-canvas.mjs",
+    "setup": "bun exact3/setup.ts",
+    "dev": "bun exact3/run.ts",
+    "mac": "lockf -t 0 \"$HOME/Library/Application Support/Exact Design Exact3.lock\" bun exact3/run.ts --dev-macos",
+    "build": "bun exact3/run.ts --build",
+    "verify": "bun exact3/run.ts --check-web",
+    "test": "bun test tools/fetch-sdk.test.ts studio/*.test.ts exact3/tests/*.test.ts",
+    "test:projects": "node exact3/tests/projects.mjs",
+    "test:ui": "bun exact3/run.ts --test",
     "icons": "bun tools/build-icons.mjs",
     "setup:exact3": "bun exact3/setup.ts",
     "dev:exact3": "bun exact3/run.ts",
@@ -33,8 +29,7 @@
     "test:exact3": "bun exact3/run.ts --test",
     "test:exact3:chat": "bun exact3/run.ts --chat-check",
     "test:exact3:mac-views": "bun exact3/tests/mac-views.ts",
-    "test:exact3:mac-data": "bun test exact3/tests/mac-data-service.test.ts && bun exact3/tests/mac-data.ts",
-    "compare:exact3": "node exact3/compare.mjs"
+    "test:exact3:mac-data": "bun test exact3/tests/mac-data-service.test.ts && bun exact3/tests/mac-data.ts"
   },
-  "packageManager": "bun@1.4.2"
+  "packageManager": "bun@1.4.5"
 }

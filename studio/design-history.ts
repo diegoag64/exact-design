@@ -1,11 +1,9 @@
 import {historyIcon} from './history-icons';
-import type {FileSystem} from './app.contract.d.ts';
+import type {FileSystem} from './host';
 export type HistoryChange={target:string;property:string;before:string;after:string};
 /** A chat answer (`kind: 'ai'`) also has `ref`, the helper's name for its change; `kept`, the change itself as the helper
  *  packed it, which is what reverting hands back; and `state`, whether the change is in the code now. */
 export type HistoryEntry={id:string;parent:string;time:string;actor:'user'|'ai';kind:string;project:string;label:string;target:string;changes:HistoryChange[];beforeState:string;afterState:string;ref?:string;kept?:string;state?:'applied'|'reverted'};
-/** The shared timeline of earlier releases. Read once to migrate it, then left unchanged. */
-export const LEGACY_HISTORY_FILE='app:/data/design-history.json';
 export function parseHistory(text:string):HistoryEntry[]{
   const data=JSON.parse(text);
   if(data.version!==1||!Array.isArray(data.entries)||data.entries.some((e:any)=>!e||typeof e.id!=='string'||typeof e.time!=='string'||!['user','ai'].includes(e.actor)||typeof e.beforeState!=='string'||typeof e.afterState!=='string'||!Array.isArray(e.changes)))throw new Error('Could not read the design timeline.');
@@ -29,7 +27,7 @@ export class DesignHistory {
   entries:HistoryEntry[]=[];
   private loading?:Promise<void>;
   private writes:Promise<unknown>=Promise.resolve();
-  constructor(readonly file=LEGACY_HISTORY_FILE){}
+  constructor(readonly file:string){}
   load(fs:FileSystem){return this.loading??=this.read(fs).then(entries=>{this.entries=entries;}).catch(error=>{this.loading=undefined;throw error;});}
   private async read(fs:FileSystem):Promise<HistoryEntry[]>{
     try{return parseHistory(new TextDecoder().decode(await fs.readFile(this.file)));}
