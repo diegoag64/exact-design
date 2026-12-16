@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export const revision = 'e5527fa52028004d0982632c7c1e27a6262d5671';
+export const revision = 'e4fd9cbfee498c45341e78d144c39624d40dfc93';
 const root = resolve(import.meta.dirname, '..');
 export const cache = resolve(root, '.exact/exact3-sdk-' + revision);
 // Cargo can reuse generated tables from a different checkout when that
