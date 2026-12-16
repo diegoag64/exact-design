@@ -42,8 +42,11 @@ let first = preview.browser!
 
 @MainActor func checkViewport(_ size: NSSize) {
   preview.layoutSubtreeIfNeeded()
-  precondition(preview.browser === first && first.pageZoom == 1 && first.frame == preview.bounds)
-  let width = Int(preview.bounds.width), height = Int(preview.bounds.height)
+  precondition(preview.browser === first && first.pageZoom == 1)
+  let width = ceil(preview.bounds.width), height = ceil(preview.bounds.height)
+  precondition(first.frame.size == NSSize(width: width, height: height), "WebKit needs whole points")
+  precondition(first.frame.minX == preview.bounds.minX && first.frame.maxY == preview.bounds.maxY)
+  precondition(preview.clipsToBounds)
   waitFor("scaled canvas") {
     evaluate("""
       var rectForTest = document.querySelector('iframe').getBoundingClientRect();
@@ -55,6 +58,11 @@ let first = preview.browser!
 }
 precondition(project("document.title") as? String == "Settled")
 precondition(project("!window.navigation || !!navigation.currentEntry") as? Bool == true)
+// Half-point edges land on physical pixels on Retina displays.
+preview.setFrameSize(NSSize(width: 81.5, height: 177.5))
+checkViewport(phone)
+preview.setFrameSize(NSSize(width: 292.5, height: 633))
+checkViewport(phone)
 preview.setFrameSize(NSSize(width: 82, height: 178))
 checkViewport(phone)
 project("document.querySelector('button').click()")
@@ -118,7 +126,7 @@ preview.display(source, title: "Remounted")
 waitFor("same-origin remount") { ready == 2 }
 let remounted = preview.browser!
 precondition(remounted !== first && remounted.title == "Settled")
-preview.setFrameSize(NSSize(width: 800, height: 600))
+preview.setFrameSize(NSSize(width: 800.5, height: 600.5))
 preview.layoutSubtreeIfNeeded()
 precondition(remounted.frame == preview.bounds && remounted.pageZoom == 1)
 precondition(!remounted.configuration.websiteDataStore.isPersistent)

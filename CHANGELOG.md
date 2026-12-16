@@ -122,6 +122,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Mac Studio no longer shows a thin light line along the right or bottom of dark canvas previews at fractional zoom sizes.
+
 - Zooming the Mac Studio canvas now preserves the device’s page layout, so labels stay in proportion at low zoom and text stays sharp when magnified. Zooming in and out preserves the scroll position of responsive pages and nested panels.
 
 - Mac Studio centers the selected frame’s size badge and hides crowded badges and titles until there’s room for them.
