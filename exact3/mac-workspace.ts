@@ -5,7 +5,7 @@ import { startDiscoveryServer } from '../tools/discovery-server';
 import { bridgeFor, stopElementBridges } from '../tools/element-bridge';
 import { localPreview, projectUrl } from '../studio/project';
 import { stopExpoSessions } from '../tools/expo-sessions';
-import { stopNativePreviews } from '../tools/native-previews';
+import { nativePreviews, stopNativePreviews } from '../tools/native-previews';
 import { stopAgents } from '../tools/agent-chat';
 import { stageMacStudio } from './mac-previews';
 import { stageMacData, startMacData } from './mac-data';
@@ -33,6 +33,8 @@ export async function runMacWorkspace(testing: boolean, projects: string[]) {
   // Reuse compiler work only. A fresh service address and token go into each build.
   const out = resolve(import.meta.dir, '../.exact', `mac-${testing ? 'test' : 'dev'}-${revision}`);
   await mkdir(out, { recursive: true, mode: 0o700 });
+  // This process cannot see the web launcher's registry of web-only builds.
+  nativePreviews.options.requireVerifiedFolder = true;
   const helper = startDiscoveryServer(0, null);
   let data: Awaited<ReturnType<typeof startMacData>> | undefined;
   try {

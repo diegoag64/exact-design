@@ -1,4 +1,5 @@
 import {builds as exact3Builds} from './exact3-inspection';
+import {folderIdentity,identifyApp} from './project-identity';
 import {createHash} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
 import {mkdir,readFile,readdir,realpath,stat,statfs,writeFile,rename,unlink} from 'node:fs/promises';
@@ -58,6 +59,7 @@ export async function manifest(origin:string,request:typeof fetch=fetch){
 export function linkScheme(app:any):string{const handler=Array.isArray(app?.protocol_handlers)?app.protocol_handlers.find((h:any)=>typeof h?.protocol==='string'&&!['http','https'].includes(h.protocol.toLowerCase())&&!h.distribution_only&&typeof h.url==='string'&&h.url.includes('%s')):undefined;return handler?handler.protocol:'';}
 const normalized=(v:any):string=>JSON.stringify(Array.isArray(v)?v.map(x=>JSON.parse(JSON.stringify(x,Object.keys(x).sort()))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):[]);
 export type NativeOptions={target?:NativeTarget;run?:Runner;cache?:string;apps?:string[];fetch?:typeof fetch;free?:(dir:string)=>Promise<number>;
+  requireVerifiedFolder?:boolean;
   /** How screens are judged ready; the default reads the accessibility tree and falls back to screenshots. */
   readiness?:Readiness;
   /** Reduce Motion on managed simulators (EXACT_DESIGN_NATIVE_REDUCE_MOTION=0 turns it off). */
@@ -133,12 +135,22 @@ export class NativePreviews {
   versions(){return this.version??=Promise.all([this.run(['git','-C',join(root,'.exact-sdk'),'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
   async project(project:string){
     if(exact3Builds.has(project))throw new Error('This Exact3 web build has no iOS data host. Native previews require a simulator build of this app.');
-    if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');const cached=this.mappings.get(project);if(cached&&cached.until>Date.now())return this.app(cached.dir);
+    if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');
+    // A restarted server can reuse an address and the same manifest. Never
+    // use the address cache for captures or Expo in the separate Mac helper.
+    const cached=this.mappings.get(project);
+    if(!this.options.requireVerifiedFolder&&cached&&cached.until>Date.now())return this.app(cached.dir);
     const unknown='No unique registered native app matches this project. Set EXACT_DESIGN_NATIVE_APPS to its app directory.';
     let m:any;try{m=await manifest(project,this.options.fetch);}catch(e){throw new Error(`${unknown} ${brief(e)}`);}
     const dirs=[...new Set(await Promise.all((this.options.apps??[join(root,'examples/ember'),join(root,'examples/lumen'),...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];
     const matches=[];for(const dir of dirs){try{const a=JSON.parse(await readFile(join(dir,'app.json'),'utf8'));if(a.name===m.name&&normalized(a.protocol_handlers)===normalized(m.protocol_handlers))matches.push(dir);}catch{}}
-    if(matches.length!==1)throw new Error(unknown);this.mappings.set(project,{dir:matches[0],until:Date.now()+5000});return this.app(matches[0]);
+    if(matches.length!==1)throw new Error(unknown);
+    if(this.options.requireVerifiedFolder){
+      const app=await identifyApp(project,this.options.fetch);
+      if(app.state!=='verified'||app.identity!==await folderIdentity(matches[0]))
+        throw new Error('Cannot verify the registered app folder. Native previews and Expo require a matching local Exact editing server.');
+    }else this.mappings.set(project,{dir:matches[0],until:Date.now()+5000});
+    return this.app(matches[0]);
   }
   async app(dir:string){dir=await realpath(dir);let app=this.apps.get(dir);if(!app){app=AppPreviews.open(this,dir);this.apps.set(dir,app);}return app;}
   /** Stop after the active step, skip queued jobs, restore accessibility, and shut down owned simulators. */

@@ -59,7 +59,7 @@ export class AgentChat{
   private listeners=new Set<()=>void>();private timer:ReturnType<typeof setTimeout>|undefined;private clock:ReturnType<typeof setInterval>|undefined;
   // Tokens of this conversation: programs that have ended, and the one answering now.
   private spent=unused;private spending=unused;
-  private next=1;private turns=0;
+  private next=1;private turns=0;private closed=false;
   app:OpenedApp|null=null;
   constructor(readonly url:string,private deps:Deps){}
 
@@ -81,27 +81,33 @@ export class AgentChat{
   private get last(){return this.entries.at(-1);}
 
   async send(text:string,context:string,model:string,identity:string){
+    if(this.closed)return;
     if(this.state!=='idle'||this.swapping){this.queue.push({text,context,model,identity});this.touch();return;}
     this.unload();this.state='working';this.started=Date.now();this.activity='Thinking';
     this.add({kind:'user',text,detail:context.split('\n')[0]??''});
     const id=++this.turns;this.turn={files:[],summaries:[],swatches:new Map(),id,calls:new Set()};
     this.clock=setInterval(()=>this.touch(),1000);this.clock.unref?.();
     try{
-      this.app=await this.deps.open(this.url);
-      if(identity&&await folderIdentity(this.app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
+      const app=await this.deps.open(this.url);
+      if(identity&&await folderIdentity(app.dir)!==identity)throw new Error('A different app is running at this project’s address.');
+      if(this.turn?.id!==id)return;
+      this.app=app;
       if(this.line&&this.lineModel!==model)this.endLine();
       if(!this.line){
         const [provider,...rest]=model.split('/'),chosen=this.deps.providers.find(p=>p.id===provider);
         if(!chosen)throw new Error('Choose a model first.');
         // Only the program this conversation is using now is heard; one that was stopped stays quiet.
+        const prompt=await instructions(app.dir);
+        if(this.turn?.id!==id)return;
         const owner={};this.owner=owner;
-        const line=await chosen.open({model:rest.join('/'),instructions:await instructions(this.app.dir),tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
+        const line=await chosen.open({model:rest.join('/'),instructions:prompt,tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
         if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
         this.spent=addUsage(this.spent,this.spending);this.spending=unused;
         this.line=line;this.lineModel=model;this.primed=false;
       }
       if((this.state as string)==='stopping'){await this.finish();return;}
-      this.line.send(await this.message(text,context));
+      const message=await this.message(text,context);
+      if(this.turn?.id===id)this.line?.send(message);
     }catch(e){if(this.turn?.id===id)await this.finish(e instanceof Error?e.message:'The chat could not start.');}
   }
   /** What the model reads: the app on a conversation's first message, then where the person is looking and what they undid. */
@@ -325,10 +331,14 @@ export class AgentChat{
     this.spent=this.spending=unused;
     this.entries=[];this.changes.clear();this.queue=[];this.asides=[];this.state='idle';this.started=0;this.activity='';this.touch();
   }
-  close(){this.unload();for(const id of this.changes.keys())this.release(id);this.endLine();clearInterval(this.clock);clearTimeout(this.timer);}
+  close(){
+    this.closed=true;this.turn=null;this.queue=[];
+    this.unload();for(const id of this.changes.keys())this.release(id);this.endLine();clearInterval(this.clock);clearTimeout(this.timer);
+  }
 }
 
 export class AgentService{
+  private stopped=false;
   private chats=new Map<string,AgentChat>();private providers:ChatProvider[]=[];private checked=false;private checking:Promise<void>|null=null;
   private listeners=new Set<()=>void>();
   readonly deps:Deps;
@@ -337,7 +347,10 @@ export class AgentService{
     const follow=(dir:string,changes:SourceChange[])=>{followSource(dir,changes);return changes;};
     this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
   }
-  chat(url:string){const key=projectUrl(url);let chat=this.chats.get(key);if(!chat){chat=new AgentChat(key,this.deps);this.chats.set(key,chat);}return chat;}
+  chat(url:string){
+    if(this.stopped)throw new Error('Studio is shutting down.');
+    const key=projectUrl(url);let chat=this.chats.get(key);if(!chat){chat=new AgentChat(key,this.deps);this.chats.set(key,chat);}return chat;
+  }
   /** Asks each program whether it can answer. Runs again whenever the drawer opens, and when the person presses Check again. */
   check(){return this.checking??=Promise.all(this.deps.providers.map(async p=>({id:p.id,name:p.name,...await p.status().catch(()=>({ready:false,problem:`Couldn’t check ${p.name}.`,command:'',models:[]}))})))
     .then(found=>{this.providers=found.map(p=>({...p,models:p.models.map(m=>({...m,id:`${p.id}/${m.id}`}))}));this.checked=true;for(const l of this.listeners)l();}).finally(()=>{this.checking=null;});}
@@ -379,17 +392,25 @@ export class AgentService{
       throw new Error('Unknown chat action.');
     }catch(e){return {ok:false,error:e instanceof Error?e.message:'That did not work.',text:'',records:[]};}
   }
-  stop(){for(const chat of this.chats.values())chat.close();this.chats.clear();}
+  stop(){this.stopped=true;for(const chat of this.chats.values())chat.close();this.chats.clear();}
 }
 
 let service:AgentService|undefined;
+let shuttingDown=false;
 export async function agentService(){
   if(service)return service;
-  if(process.env.EXACT_DESIGN_TEST==='1')return service=(await import('./agent-fixture')).fixtureService();
-  const [{codex},{claude}]=await Promise.all([import('./agent-codex'),import('./agent-claude')]);
-  return service??=new AgentService({providers:[codex,claude]});
+  if(process.env.EXACT_DESIGN_TEST==='1'){
+    const {fixtureService}=await import('./agent-fixture');
+    service??=fixtureService();
+  }else{
+    const [{codex},{claude}]=await Promise.all([import('./agent-codex'),import('./agent-claude')]);
+    service??=new AgentService({providers:[codex,claude]});
+  }
+  // A request can still be loading provider modules when the helper closes.
+  if(shuttingDown)service.stop();
+  return service;
 }
-export const stopAgents=()=>service?.stop();
+export function stopAgents(){shuttingDown=true;service?.stop();}
 
 // A real turn from a terminal: bun tools/agent-chat.ts http://127.0.0.1:5174 "make it blue" [--model claude/sonnet]
 if(import.meta.main){

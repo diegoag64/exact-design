@@ -8,7 +8,7 @@ import {instructions,runTool,themeTokens,toolSpecs,type AgentApp} from '../tools
 import {CodexLine,serversOff} from '../tools/agent-codex';
 import {ClaudeLine,toolServer} from '../tools/agent-claude';
 import {agentEnvironment,programPath,type AgentEvent,type AgentStart} from '../tools/agent-provider';
-import {openApp,type AgentChat} from '../tools/agent-chat';
+import {AgentService,openApp,type AgentChat,type OpenedApp} from '../tools/agent-chat';
 import {fixtureService} from '../tools/agent-fixture';
 import {builds,type Build} from '../tools/exact3-inspection';
 import {chatService} from '../exact3/tests/chat-service';
@@ -21,6 +21,32 @@ async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\
   for(const [f,t]of Object.entries(files))await writeFile(join(dir,f),t);
   return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
 }
+
+test('shutdown cancels a pending app lookup and closes a provider that opens late',async()=>{
+  const {dir}=await app();
+  for(const stage of ['lookup','provider']){
+    const lookup=Promise.withResolvers<OpenedApp>();
+    const opening=Promise.withResolvers<void>(),ready=Promise.withResolvers<void>();
+    const events:string[]=[];
+    const service=new AgentService({open:()=>lookup.promise,providers:[{
+      id:'fake',name:'Fake',status:async()=>({ready:true,models:[],command:'',problem:''}),
+      async open(){
+        events.push('open');opening.resolve();await ready.promise;
+        return {send(){events.push('send');},interrupt(){},stop(){events.push('stop');}};
+      },
+    }]});
+    const url='http://127.0.0.1:5274',chat=service.chat(url);
+    const pending=chat.send('first','','fake/model','');
+    await chat.send('queued','','fake/model','');
+    lookup.resolve({dir,plan:async()=>({})});
+    if(stage==='provider')await opening.promise;
+    service.stop();
+    ready.resolve();
+    await pending;
+    expect(events).toEqual(stage==='lookup'?[]:['open','stop']);
+    expect((await service.action({op:'send',project:url,text:'late',model:'fake/model'})).ok).toBe(false);
+  }
+});
 
 test('the provider check confines chat to its private Exact3 app and keeps TypeScript read-only',async()=>{
   const origin='http://127.0.0.1:5988';
