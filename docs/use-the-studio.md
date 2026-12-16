@@ -94,7 +94,15 @@ Some screens need a server to show anything: a signed-in session, a record with 
 
 3. Connect the app, or click **Refresh screens**. Each state appears under Available screens with its name and a **Fixtures** tag. A setup link and **Add all** add the states. Each route a state opens stays in the list to add by hand, without fixtures.
 
-Each state seeds a private in-memory `localStorage` for that frame. It resets on reload. Matching browser fetches use the declared answers. Unmatched requests still go to the network. IndexedDB, cookies and server rendering do not use these fixtures. If `preview-states.json` has a mistake, a notice above the screen list names it, and the app's routes still list. Edit the file and click **Refresh screens**, then reload a preview to apply changed answers.
+Each state seeds a private in-memory `localStorage` for that frame. It resets on reload. Matching browser fetches use the declared answers. Unmatched fetches go to the network by default. IndexedDB, cookies and server rendering do not use these fixtures. If `preview-states.json` has a mistake, a notice above the screen list names it, and the app's routes still list. Edit the file and click **Refresh screens**, then reload a preview to apply changed answers.
+
+### Simulate a device without connecting it
+
+Run `bun run dev --project=exact3/tests/songs` and open the printed setup link. Add **Library** marked **Live** alongside the six **Fixtures**. Compare the unpaired, loading, populated, empty, unreachable and no-match screens. In the populated screen, **Simulate send** and **Simulate delete** change only a message in that frame. The [Songs app](../exact3/tests/songs/app.contract) contains no device or service adapter.
+
+For your app, set `"blockUnmatchedFetch": true` at the top level of [preview-states.json](../exact3/tests/songs/preview-states.json) to reject undeclared window fetches in all fixture frames. Studio still exchanges inspection, sizing and development messages with its local bridge. Live screens keep normal network access.
+
+This option cannot isolate native calls, workers, other network APIs or server code. Use a simulation build with those operations replaced by local actions before testing device controls. Never rely on a fixture tag alone to prevent real writes.
 
 ## Arrange screens
 
@@ -129,9 +137,9 @@ To work on one size of your app, choose **Phone**, **Tablet** or **Desktop** und
 - The choice is saved with the workspace. It is not an undo step, and undo leaves it alone.
 - Adding a viewport of another size, or resizing one out of the chosen range, returns to **All** so that frame stays visible. New screens keep the choice when they include a viewport of that size.
 
-For local previews, use **Auto** beside Height to expand frames to their rendered content. Enter a height to test a fixed device viewport. Modal routes keep the device height. Auto height does not load unrendered items in infinite feeds or virtualized lists.
+For local previews, use **Auto** beside Height to expand frames to their rendered content. Enter a height to test a fixed device viewport. Modal routes keep the device height. An app may load more pages when the end of its list becomes visible. Use a small sample to keep the end outside the visible area.
 
-Connected Exact lists show a sample of the first five repeated rows on the canvas. Select a viewport and use **List preview** to choose 5, 10, 20, or **All loaded rows**. The choice is saved per viewport. Samples clip vertical row groups inside Exact lists; horizontal carousels, grids, and ordinary page content keep their layout. Rows outside the sample remain in the app's data. Sampling does not create fixtures or load missing rows.
+Connected Exact lists show a sample of the first five repeated rows on the canvas. Select a viewport and use **List preview** to choose 5, 10, 20, or **All loaded rows**. The choice is saved per viewport. Samples clip vertical row groups inside Exact lists; horizontal carousels, grids, and ordinary page content keep their layout. Rows outside the sample remain in the app's data. With **All loaded rows**, Auto height may expose a pagination trigger.
 
 Use **Preview** to scroll and interact with the full app at the viewport's device height, without the canvas sample. Local previews share supported app data and root state, while navigation and scroll remain separate for each frame.
 

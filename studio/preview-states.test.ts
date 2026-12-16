@@ -41,6 +41,23 @@ test('fixture frames isolate local storage and intercept only matching requests'
   await expect(context.fetch('https://blocked.test/')).rejects.toThrow('blocked');
 });
 
+test('opt-in fixture fetch policy blocks unmatched operations before network dispatch',async()=>{
+  expect(()=>previewState({id:'library',blockUnmatchedFetch:'true'})).toThrow('boolean');
+  const state=previewState({...signedIn,blockUnmatchedFetch:true});
+  const requests:string[]=[];
+  const context:any={URL,Response,location:new URL('http://localhost:1234/'),document:{readyState:'loading',
+    createElement:()=>({setAttribute(){}}),documentElement:{append(){}}},addEventListener(){},setTimeout(){},
+    fetch:async(url:string)=>{requests.push(url);return new Response('live');}};
+  context.window=context;
+  runInNewContext(stateScript(state).replace(/^<script[^>]*>|<\/script>$/g,''),context);
+  expect(await (await context.fetch('https://api.test/rpc/me')).json()).toEqual({name:'Ada'});
+  await expect(context.fetch('/device/send',{method:'POST'})).rejects.toThrow('blocked');
+  await expect(context.fetch(new Request('https://device.test/songs',{method:'DELETE'}))).rejects.toThrow('blocked');
+  await expect(context.fetch('https://device.test/__exact_design/tree',{method:'POST'})).rejects.toThrow('blocked');
+  await context.fetch('/__exact_design/feedback',{method:'POST'});
+  expect(requests).toEqual(['/__exact_design/feedback']);
+});
+
 test('only live Ember frames join the shared form controls channel',async()=>{
   const bridge=await Bun.file(new URL('../exact3/published-preview.js',import.meta.url)).text();
   const plan=crypto.randomUUID();
@@ -245,7 +262,7 @@ test('discovered states keep their readable path, and frames compare routes with
     {name:'Note seven: full',route:'/notes/7?__ed_state=note',dynamic:false,state:'note',path:'/notes/7'},
     {name:'Sneaky',route:'/x',dynamic:false,state:'',path:'/x'},
   ]);
-  expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f')).toBe('/notes/7');
+  expect(previewPath('http://127.0.0.1:9/notes/7?__ed_state=note&__ed_frame=f')).toBe('/notes/7?__ed_state=note');
   expect(previewPath('http://127.0.0.1:9/notes/7?agent=1&storage=mine')).toBe('/notes/7?agent=1&storage=mine');
 });
 

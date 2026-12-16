@@ -10,8 +10,22 @@ export function fullPage(report){
   function sampleLists(root){
     if(!rows)return;
     const bounded=new Set(),rules=[];
+    // Exact3 windows mount only the visible slots plus overscan. Bound the
+    // scroll port before Auto height expands it and triggers another page.
+    for(const list of root.querySelectorAll('[data-exact-list]')){
+      const rail=list.querySelector(':scope > [data-k="window-rail"]');
+      const first=rail?.querySelector(':scope > [aria-setsize]');
+      if(!first||Number(first.getAttribute('aria-setsize'))<rows)continue;
+      const last=rail.querySelector(`:scope > [aria-posinset="${rows}"]`);
+      const estimate=Number(list.dataset.exactEstimate);
+      const height=last?Math.ceil(last.getBoundingClientRect().bottom-list.getBoundingClientRect().top):estimate*rows;
+      if(!(height>0))continue;
+      const id=String(bounded.size);bounded.add(list);
+      if(list.dataset.edListSample!==id)list.dataset.edListSample=id;
+      rules.push(`#exact-root [data-exact-list][data-ed-list-sample="${id}"]{${enabled?`height:${height}px!important;`:""}max-height:${height}px!important;min-height:0!important;overflow:clip!important;flex-shrink:0!important}`);
+    }
     for(const parent of root.querySelectorAll('[data-exact-list], [data-exact-list] *')){
-      if(parent.parentElement?.closest('[data-ed-list-sample]'))continue;
+      if(bounded.has(parent)||parent.parentElement?.closest('[data-ed-list-sample]'))continue;
       const groups=new Map();
       for(const child of parent.children){
         const site=child.getAttribute('data-site');if(site===null)continue;
@@ -27,7 +41,7 @@ export function fullPage(report){
         const height=Math.ceil(boxes[rows-1].bottom-box.top+(parseFloat(css.borderBottomWidth)||0));
         const id=String(bounded.size);bounded.add(parent);
         if(parent.dataset.edListSample!==id)parent.dataset.edListSample=id;
-        rules.push(`#exact-root [data-ed-list-sample="${id}"]{max-height:${height}px!important;min-height:0!important;overflow:clip!important;box-sizing:border-box!important}[data-ed-list-sample="${id}"]>*{flex-shrink:0!important}`);
+        rules.push(`#exact-root [data-ed-list-sample="${id}"]{${enabled?"height:auto!important;":""}max-height:${height}px!important;min-height:0!important;overflow:clip!important;box-sizing:border-box!important}[data-ed-list-sample="${id}"]>*{flex-shrink:0!important}`);
         break;
       }
     }

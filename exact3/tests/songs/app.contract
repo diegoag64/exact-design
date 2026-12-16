@@ -1,0 +1,48 @@
+routes nav:
+  tab discover "/"
+  tab library "/library"
+
+component Songs:
+  state count = 20
+  state result = ""
+  derive scenario = searchParam(top(nav), "library")
+  action more(event: IntersectionObserverEntry):
+    if event.isIntersecting && count < 60:
+      count = count + 20
+  // No device adapter or service. Even a live route has no hardware capability.
+  action simulate(message: string):
+    result = message
+  view:
+    main:
+      if top(nav).name == "library":
+        column gap=12:
+          text "Library"
+          text (scenario == "" ? "Live" : scenario) testId="scenario"
+          if scenario == "populated":
+            text "Night train"
+            text "Sunrise"
+            button press=simulate("Sent") testId="send":
+              text "Simulate send"
+            button press=simulate("Deleted") testId="delete":
+              text "Simulate delete"
+            text result testId="result"
+          elif scenario == "loading":
+            text "Loading songs…"
+          elif scenario == "empty":
+            text "No songs yet"
+          elif scenario == "unreachable":
+            text "Headset unreachable"
+          elif scenario == "search":
+            text "No matches"
+          else:
+            text "No headset paired"
+      else:
+        column:
+          text `Discover · ${count}` testId="count"
+          list virtualized=true estimated-item-height=112 listStyle="none" display="block" height=600 overflow-y="auto" testId="songs":
+            for i in range(count) key=i:
+              row height=112 gap=12 testId=`song-${i}`:
+                text (i == 1 ? "No cover" : "♪") width=72
+                text (i == 0 ? "A long title that wraps on narrow screens including the extended live recording" : `Song ${i + 1}`) flex=1
+                if i == count - 1:
+                  text "More" intersect=more

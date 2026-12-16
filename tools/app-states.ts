@@ -135,7 +135,7 @@ export async function readStates(dir:string,run=compileTests):Promise<Omit<AppSt
     if(hasRouteParameters(path.split('?')[0]))throw new Error(`${label} needs a concrete route, such as /chat/7, not a pattern.`);
     if(new URL(path,'http://x').searchParams.has(STATE_PARAM)||path.includes('#'))throw new Error(`${label} route cannot carry a state or a fragment.`);
     const own=list(entry.fetch,`${label} "fetch"`),ownStore=object(entry.store,`${label} "store"`);
-    const state=previewState({id:entry.id,fetch:merge(shared,own),store:mergeStore(sharedStore,ownStore)});
+    const state=previewState({id:entry.id,blockUnmatchedFetch:file.blockUnmatchedFetch,fetch:merge(shared,own),store:mergeStore(sharedStore,ownStore)});
     if(ids.has(state.id))throw new Error(`State ids must be unique: "${state.id}" repeats.`);
     ids.add(state.id);states.push(state);screens.push({name,route:stateRoute(path,state.id),path,state:state.id});
     testData.states[state.id]={

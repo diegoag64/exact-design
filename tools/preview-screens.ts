@@ -2,8 +2,8 @@ import {bridgeFor,type ElementBridge} from './element-bridge';
 import {localPreview} from '../studio/project';
 import {validSource} from '../studio/workspace';
 export type PreviewRequest={id:string;url:string;width:number;height:number;auto:boolean;listRows?:number};
-/** A frame's route without Studio's parameters. */
-export function previewPath(value:string){const u=new URL(value,'http://localhost');for(const key of [...u.searchParams.keys()])if(key.startsWith('__ed_'))u.searchParams.delete(key);return u.pathname+u.search;}
+/** A frame's route including its fixture identity but without canvas parameters. */
+export function previewPath(value:string){const u=new URL(value,'http://localhost');for(const key of [...u.searchParams.keys()])if(key.startsWith('__ed_')&&key!=='__ed_state')u.searchParams.delete(key);return u.pathname+u.search;}
 /** A workspace subscribes before its frames load, independent of inspect mode. */
 export function previewScreens(body:any,request:Request){
   if(!Array.isArray(body)||body.length>200)throw new Error('Invalid preview screens.');
