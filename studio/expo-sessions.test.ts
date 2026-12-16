@@ -77,6 +77,18 @@ test('shutdown rejects a second project whose lookup finishes after the session 
   expect(a.calls.filter(c=>c[0]==='simulator:stop')).toEqual([['simulator:stop','--id','session-1']]);
 });
 
+test('a failed reuse check keeps the existing simulator until a later quit',async()=>{
+  const h=await harness();
+  await h.session.setup('expo_token');
+  await h.session.start('first','test','native-iphone-17','/');
+  h.calls.length=0;h.setGetFails(true);
+  await h.session.start('retry','test','native-iphone-17','/');
+  await h.session.shutdown();
+  expect(commands(h.calls)).toEqual(['simulator:get --id','simulator:stop --id']);
+  expect(h.calls[1]![2]).toBe('session-1');
+  expect(sessionStatus('UNRECOGNIZED')).toBe('unknown');
+});
+
 test('a failed reuse check during quit still stops the existing simulator',async()=>{
   const checking=Promise.withResolvers<void>(),reply=Promise.withResolvers<void>();
   const h=await harness({onGet:()=>{checking.resolve();return reply.promise;}});

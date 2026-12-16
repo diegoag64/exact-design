@@ -18,6 +18,7 @@ export type AgentEvent=
   |{type:'writing'}
   |{type:'done';error?:string};
 export type AgentStart={
+  signal?:AbortSignal;
   model:string;
   instructions:string;
   tools:{name:string;description:string;inputSchema:any}[];
@@ -45,8 +46,9 @@ export function agentEnvironment(){
   if(process.env.CLAUDE_CONFIG_DIR)env.CLAUDE_CONFIG_DIR=process.env.CLAUDE_CONFIG_DIR;
   return {...env,PATH:programPath()};
 }
-export async function output(args:string[],timeout=15000){
-  const run=Bun.spawn(args,{env:agentEnvironment(),cwd:tmpdir(),stdin:'ignore',stdout:'pipe',stderr:'pipe'}),timer=setTimeout(()=>run.kill(),timeout);
+export async function output(args:string[],timeout=15000,signal?:AbortSignal){
+  signal?.throwIfAborted();
+  const run=Bun.spawn(args,{signal,env:agentEnvironment(),cwd:tmpdir(),stdin:'ignore',stdout:'pipe',stderr:'pipe'}),timer=setTimeout(()=>run.kill(),timeout);
   try{const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);return {out,err,code};}
   finally{clearTimeout(timer);}
 }
@@ -58,6 +60,7 @@ export class JsonProcess{
   constructor(private receive:(message:any)=>void,private closed:(problem:string)=>void){}
   async start(args:string[]){
     this.folder=await mkdtemp(resolve(tmpdir(),'exact-design-chat-'));
+    if(this.ended){await rm(this.folder,{recursive:true,force:true});throw new Error('Chat stopped.');}
     this.child=Bun.spawn(args,{cwd:this.folder,env:agentEnvironment(),stdin:'pipe',stdout:'pipe',stderr:'pipe'});
     const child=this.child;void this.read(child);
     void (async()=>{for await(const chunk of child.stderr)this.errors=(this.errors+new TextDecoder().decode(chunk)).slice(-2000);})().catch(()=>{});

@@ -22,6 +22,28 @@ async function app(files:Record<string,string>={'app.contract':'one\ntwo\nthree\
   return {dir,read:(f:string)=>readFile(join(dir,f),'utf8')};
 }
 
+test('shutdown drains a two-file revert before closing the chat',async()=>{
+  const a=await app({'app.contract':'new','app.forma':'new'});
+  const first=Promise.withResolvers<void>(),resume=Promise.withResolvers<void>();
+  const events:string[]=[];
+  const service=new AgentService({open:async()=>({dir:a.dir,plan:async()=>({})}),drafting:()=>false,
+    async swap(dir,files,redo){
+      const written=await swapChanges(dir,files.slice(0,1),redo,async()=>{});
+      events.push('first');first.resolve();await resume.promise;
+      written.push(...await swapChanges(dir,files.slice(1),redo,async()=>{}));
+      events.push('second');return written;
+    }});
+  const change=packChange({id:'pair',identity:'',files:['app.contract','app.forma'].map(file=>({file,before:'old',after:'new'}))});
+  const pending=service.action({project:'http://127.0.0.1:5274',op:'revert',change});
+  await first.promise;
+  const stopped=service.stop().then(()=>events.push('closed'));
+  await Bun.sleep(5);resume.resolve();
+  expect((await pending).ok).toBe(true);
+  await stopped;
+  expect(events).toEqual(['first','second','closed']);
+  expect(await a.read('app.forma')).toBe('old');
+});
+
 test('shutdown cancels a pending app lookup and closes a provider that opens late',async()=>{
   const {dir}=await app();
   for(const stage of ['lookup','provider']){
@@ -40,9 +62,11 @@ test('shutdown cancels a pending app lookup and closes a provider that opens lat
     await chat.send('queued','','fake/model','');
     lookup.resolve({dir,plan:async()=>({})});
     if(stage==='provider')await opening.promise;
-    service.stop();
+    const stopped=service.stop().then(()=>events.push('closed'));
+    await Bun.sleep(5);
     ready.resolve();
-    await pending;
+    await Promise.all([pending,stopped]);
+    expect(events.pop()).toBe('closed');
     expect(events).toEqual(stage==='lookup'?[]:['open','stop']);
     expect((await service.action({op:'send',project:url,text:'late',model:'fake/model'})).ok).toBe(false);
   }
@@ -134,6 +158,23 @@ function line(){
   const make=(r:typeof receive,c:typeof closed)=>{receive=r;closed=c;return {start:async()=>'/tmp/x',stop(){},write(m:any){sent.push(m);if(m.id!==undefined&&m.method)queueMicrotask(()=>receive({id:m.id,result:m.method==='thread/start'?{thread:{id:'t'}}:m.method==='turn/start'?{turn:{id:'u'}}:{}}));}};};
   return {events,sent,calls,start,make,receive:(m:any)=>receive(m),closed:(p:string)=>closed(p)};
 }
+test('shutdown cancels a Codex handshake without waiting for its timeout',async()=>{
+  const {dir}=await app(),opening=Promise.withResolvers<void>();
+  const events:string[]=[];
+  const service=new AgentService({open:async()=>({dir,plan:async()=>({})}),providers:[{
+    id:'fake',name:'Fake',status:async()=>({ready:true,models:[],command:'',problem:''}),
+    async open(start){
+      return new CodexLine(start,()=>({start:async()=>dir,
+        write(){opening.resolve();},stop(){events.push('stop');}})).open(['fake']);
+    },
+  }]});
+  const pending=service.chat('http://127.0.0.1:5274').send('first','','fake/model','');
+  await opening.promise;
+  await service.stop();
+  expect(events).toEqual(['stop']);
+  await pending;
+});
+
 test('Codex gets the studio’s tools and nothing else',async()=>{
   const l=line(),codex=new CodexLine(l.start,l.make);await codex.open(['codex']);
   const thread=l.sent.find(m=>m.method==='thread/start').params;

@@ -15,9 +15,10 @@ type Operations = {
   [K in Source]: (args: Args<K>, storage: Storage) => Result<K> | Promise<Result<K>>;
 };
 
-type AnswerRecord=Pick<HistoryEntry,'time'|'label'|'target'|'changes'|'ref'|'kept'>;
+type AnswerRecord=Pick<HistoryEntry,'kind'|'time'|'label'|'target'|'changes'|'ref'|'kept'>;
 type SendChat=(body:object,recover:(record:AnswerRecord)=>Promise<void>)=>Promise<{ok:boolean;error:string;text:string}>;
 function saveAnswer(ws:ProjectWorkspace,storage:Storage,url:string,item:AnswerRecord){
+  if(item.kind!=='ai')return ws.history.mark(storage.fs,{ref:item.ref},item.kind==='ai-undo'?'reverted':'applied');
   return ws.history.append(storage.fs,{time:item.time,actor:'ai',kind:'ai',project:new URL(url).origin,label:item.label,target:item.target,changes:item.changes,beforeState:'',afterState:'',ref:typeof item.ref==='string'?item.ref:'',kept:typeof item.kept==='string'?item.kept:'',state:'applied'});
 }
 
@@ -277,7 +278,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
           if(!url||!change)return {op,ok:false,error:url?'The timeline didn’t keep this change’s code, so it can’t be reverted from here.':'Connect this project’s app first.',text:''};
         }
         const body=timeline?{project:url,op,change,identity}:{project:url,op,text,context,model,id,identity};
-        const r=sendChat&&op==='send'
+        const r=sendChat&&(op==='send'||timeline||op==='undo'||op==='redo')
           ?await sendChat(body,item=>saveAnswer(ws,storage,url,item))
           :await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),exactTimeout:60000})).json();
         // The code has changed by now, so a timeline that can't be saved is reported as that.
@@ -293,11 +294,7 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
         const ws=await project(storage,key);await ws.history.load(storage.fs);
         const r=await (await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'records'}),exactTimeout:8000})).json();
         const records=r.records??[];
-        for(const item of records){
-          const ref=typeof item.ref==='string'?item.ref:'';
-          if(item.kind==='ai')await saveAnswer(ws,storage,url,item);
-          else if(ref)await ws.history.mark(storage.fs,{ref},item.kind==='ai-undo'?'reverted':'applied');
-        }
+        for(const item of records)await saveAnswer(ws,storage,url,item);
         // The helper keeps each record until the timeline has it.
         if(records.length)await getFetch()(`${DISCOVERY_API}/agent/action`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:url,op:'recorded',seqs:records.map((item:{seq:number})=>item.seq)}),exactTimeout:8000});
         return none;

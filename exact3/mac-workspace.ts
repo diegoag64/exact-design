@@ -65,10 +65,10 @@ export async function runMacWorkspace(testing: boolean, projects: string[]) {
       }
     }
   } finally {
-    data?.stop();
+    const drained = data?.stop();
     helper.stop(true);
     try {
-      const results = await Promise.allSettled([stopAgents(), stopSimulators()]);
+      const results = await Promise.allSettled([stopAgents(), stopSimulators(), drained]);
       for (const result of results) if (result.status === 'rejected') throw result.reason;
     } finally {
       stopElementBridges();

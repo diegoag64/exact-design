@@ -65,6 +65,9 @@ export async function startMacData(root: string, helper: string, agents = agentS
   const token = randomUUID();
   const { sources } = metadata(resolve(import.meta.dir, 'studio'), ['app.contract']);
   let active: { dispatch: ReturnType<typeof dataSession>; close: () => void } | undefined;
+  // A Timeline revert marks its entry after the agent has written the files.
+  // Keep that last storage write alive even after the client disconnects.
+  const pending = new Set<Promise<unknown>>();
   const server = Bun.serve({
     hostname: '127.0.0.1', port: 0, idleTimeout: 150,
     async fetch(req) {
@@ -99,14 +102,23 @@ export async function startMacData(root: string, helper: string, agents = agentS
       const name = url.pathname.match(/^\/_studio\/(\w+)$/)?.[1];
       if (req.method !== 'POST' || !name || !Object.hasOwn(sources, name))
         return new Response(null, { status: 404 });
-      if (!active) return new Response(null, { status: 409 });
+      const session = active;
+      if (!session) return new Response(null, { status: 409 });
       try {
-        const value = await active.dispatch(name, await req.json());
+        const body = await req.json();
+        if (active !== session) return new Response(null, { status: 409 });
+        const result = session.dispatch(name, body);
+        if (name === 'chatAct' || name === 'chatRecord') {
+          pending.add(result);
+          const done = () => pending.delete(result);
+          result.then(done, done);
+        }
+        const value = await result;
         return Response.json(name === 'chat' ? formatReplies(value) : value ?? null, { headers: { 'cache-control': 'no-store' } });
       } catch (error) {
         return new Response(null, { status: error instanceof Error && error.name === 'AbortError' ? 409 : 500 });
       }
     },
   });
-  return { origin: server.url.origin, token, stop() { active?.close(); server.stop(true); } };
+  return { origin: server.url.origin, token, stop() { active?.close(); server.stop(true); return Promise.allSettled(pending); } };
 }

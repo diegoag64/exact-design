@@ -15,8 +15,8 @@ export function serversOff(listing:string){
   }
   return entries.size?[`mcp_servers={${[...entries.values()].join(',')}}`]:[];
 }
-async function args(program:string){
-  const listed=await output([program,'mcp','list','--json']);
+async function args(program:string,signal?:AbortSignal){
+  const listed=await output([program,'mcp','list','--json'],15000,signal);
   let off:string[];
   try{if(listed.code!==0)throw new Error('failed');off=serversOff(listed.out);}
   catch{throw new Error('Codex was not started, because its own MCP servers could not be turned off for this chat.');}
@@ -44,13 +44,21 @@ export class CodexLine implements AgentLine{
     });
   }
   async open(command:string[]){
-    const folder=await this.process.start(command);
-    await this.request('initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}},60000);
-    this.process.write({method:'initialized'});
-    const opened=await this.request('thread/start',{cwd:folder,approvalPolicy:'never',sandbox:'read-only',ephemeral:true,baseInstructions:this.start.instructions,
-      dynamicTools:this.start.tools.map(t=>({type:'function',...t})),...(this.start.model?{model:this.start.model}:{})},60000);
-    this.thread=opened.thread.id;
-    return this;
+    const {signal}=this.start;
+    signal?.throwIfAborted();
+    const cancel=()=>this.stop();
+    signal?.addEventListener('abort',cancel);
+    try{
+      const folder=await this.process.start(command);
+      signal?.throwIfAborted();
+      await this.request('initialize',{clientInfo:{name:'exact_design',title:'Exact Design',version:'1.0.0'},capabilities:{experimentalApi:true}},60000);
+      signal?.throwIfAborted();
+      this.process.write({method:'initialized'});
+      const opened=await this.request('thread/start',{cwd:folder,approvalPolicy:'never',sandbox:'read-only',ephemeral:true,baseInstructions:this.start.instructions,
+        dynamicTools:this.start.tools.map(t=>({type:'function',...t})),...(this.start.model?{model:this.start.model}:{})},60000);
+      this.thread=opened.thread.id;
+      return this;
+    }finally{signal?.removeEventListener('abort',cancel);}
   }
   send(text:string){
     this.busy=true;this.stopped=false;this.wrote=false;this.turn='';this.lastError='';
@@ -60,7 +68,12 @@ export class CodexLine implements AgentLine{
     this.stopped=true;
     if(this.turn)void this.request('turn/interrupt',{threadId:this.thread,turnId:this.turn}).catch(()=>{});
   }
-  stop(){this.busy=false;this.process.stop();}
+  stop(){
+    this.busy=false;
+    for(const w of this.waiting.values())w.reject(new Error('Codex stopped.'));
+    this.waiting.clear();
+    this.process.stop();
+  }
   private finish(error=''){if(!this.busy)return;this.busy=false;this.start.emit(error?{type:'done',error}:{type:'done'});}
   private receive(m:any){
     if(m.method===undefined){
@@ -128,6 +141,6 @@ export const codex:AgentProvider={
   async open(start){
     const program=findProgram('codex');if(!program)throw new Error('Codex isn’t installed.');
     const line=new CodexLine(start);
-    try{return await line.open(await args(program));}catch(e){line.stop();throw e;}
+    try{return await line.open(await args(program,start.signal));}catch(e){line.stop();throw e;}
   },
 };

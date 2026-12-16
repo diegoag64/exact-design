@@ -49,12 +49,13 @@ const plural=(n:number,word:string)=>`${n} ${word}${n===1?'':'s'}`;
 type Deps={providers:AgentProvider[];open(url:string):Promise<OpenedApp>;write:typeof writeChanges;swap:typeof swapChanges;drafting(dir:string):boolean;hold:typeof holdBuild;without(url:string,dir:string,changes:SourceChange[]):Promise<HeldBuild>;compare(url:string,build:string,shown:boolean):void};
 
 export class AgentChat{
-  private entries:ChatEntry[]=[];private changes=new Map<string,{files:SourceChange[];summaries:string[];build:HeldBuild|null;exact:boolean;ref:string}>();
+  private entries:ChatEntry[]=[];private changes=new Map<string,{recover?:RecoverAnswer;files:SourceChange[];summaries:string[];build:HeldBuild|null;exact:boolean;ref:string}>();
   // What Before shows: a kept build, and the one made for it when the answer isn't the latest. `comparing` counts
   // requests, so one overtaken while its build was made is dropped.
   private compared:{id:string;shown:boolean;build:string;own:HeldBuild|null}={id:'',shown:false,build:'',own:null};private comparing=0;private preparing='';
   private state:ChatSnapshot['state']='idle';private started=0;private activity='';
-  private queue:{text:string;context:string;model:string;identity:string;recover?:RecoverAnswer}[]=[];private records:(ChatRecord&{seq:number;recover?:RecoverAnswer})[]=[];private lent=new Map<number,number>();private seq=0;private swapping=false;
+  private queue:{text:string;context:string;model:string;identity:string;recover?:RecoverAnswer}[]=[];private records:(ChatRecord&{seq:number;recover?:RecoverAnswer})[]=[];private lent=new Map<number,number>();private seq=0;private swapping?:Promise<void>;
+  private openings=new Set<{controller:AbortController;finished:Promise<void>}>();
   private line:AgentLine|null=null;private lineModel='';private owner:object|null=null;private primed=false;private asides:string[]=[];
   private finishing?:Promise<void>;
   private turn:{recover?:RecoverAnswer;files:SourceChange[];summaries:string[];swatches:Map<string,ThemeSwatch>;id:number;build?:Promise<HeldBuild|null>;calls:Set<Promise<unknown>>}|null=null;
@@ -102,10 +103,15 @@ export class AgentChat{
         const prompt=await instructions(app.dir);
         if(this.turn?.id!==id)return;
         const owner={};this.owner=owner;
-        const line=await chosen.open({model:rest.join('/'),instructions:prompt,tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
-        if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
-        this.spent=addUsage(this.spent,this.spending);this.spending=unused;
-        this.line=line;this.lineModel=model;this.primed=false;
+        const done=Promise.withResolvers<void>();
+        const opening={controller:new AbortController(),finished:done.promise};
+        this.openings.add(opening);
+        try{
+          const line=await chosen.open({signal:opening.controller.signal,model:rest.join('/'),instructions:prompt,tools:toolSpecs(),call:(name,input)=>this.call(name,input),emit:event=>{if(this.owner===owner)this.event(event);}});
+          if(this.turn?.id!==id||this.owner!==owner){line.stop();if(this.owner===owner)this.owner=null;return;}
+          this.spent=addUsage(this.spent,this.spending);this.spending=unused;
+          this.line=line;this.lineModel=model;this.primed=false;
+        }finally{this.openings.delete(opening);done.resolve();}
       }
       if((this.state as string)==='stopping'){await this.finish();return;}
       const message=await this.message(text,context);
@@ -197,7 +203,7 @@ export class AgentChat{
       const summary=turn.summaries[0]+(turn.summaries.length>1?` and ${plural(turn.summaries.length-1,'more change')}`:'');
       const entry=this.add({kind:'changes',text:summary,state:'applied',files,swatches:[...turn.swatches.values()],compare:!!build});
       const ref=crypto.randomUUID();
-      this.changes.set(entry.id,{files:turn.files,summaries:turn.summaries,build,exact:true,ref});
+      this.changes.set(entry.id,{recover:turn.recover,files:turn.files,summaries:turn.summaries,build,exact:true,ref});
       // Only the newest answer's kept build can be shown as is; earlier answers are built when asked for.
       for(const [id]of [...this.changes].filter(([,c])=>c.build).slice(0,-1))this.release(id);
       // The timeline keeps the change with the folder it was made in, so it is only ever taken back from that app.
@@ -267,7 +273,8 @@ export class AgentChat{
   private async flip(files:SourceChange[],redo:boolean,identity:string,made:string,done:()=>void){
     if(this.state!=='idle'||this.swapping)throw new Error('Wait for the answer to finish.');
     // A message sent meanwhile waits, so it never reads the source halfway through.
-    this.swapping=true;
+    const swapped=Promise.withResolvers<void>();
+    this.swapping=swapped.promise;
     try{
       const app=this.app=await this.deps.open(this.url),folder=identity||made?await folderIdentity(app.dir):'';
       if(identity&&folder!==identity)throw new Error('A different app is running at this project’s address.');
@@ -277,7 +284,7 @@ export class AgentChat{
       await this.deps.swap(app.dir,files,redo);
       done();this.touch();
     }finally{
-      this.swapping=false;
+      this.swapping=undefined;swapped.resolve();
       const queued=this.queue.shift();
       if(queued)void this.send(queued.text,queued.context,queued.model,queued.identity,queued.recover);
     }
@@ -291,7 +298,7 @@ export class AgentChat{
       for(const [other,c]of this.changes)if(other!==id)c.exact=false;
       entry.state=redo?'applied':'undone';
       this.asides.push(`The person ${redo?'put back':'undid'} your change “${entry.text}”. Read the source again before editing it.`);
-      if(record)this.record(redo?'ai-redo':'ai-undo',entry,change.ref);
+      if(record)this.record(redo?'ai-redo':'ai-undo',entry,change.ref,'',change.recover);
     });
   }
   /** Reverts or reapplies a change from the timeline, with what its entry kept. While the change's card is still in the
@@ -342,9 +349,11 @@ export class AgentChat{
     if(this.turn)this.state='stopping';
     // Detach the turn synchronously, then wait for any write already accepted.
     const finished=this.finish();
+    const openings=[...this.openings];
+    for(const opening of openings)opening.controller.abort();
     this.endLine();clearInterval(this.clock);
     try{
-      await finished;
+      await Promise.all([finished,this.swapping,...openings.map(o=>o.finished)]);
       // The Mac UI can disconnect before requesting or acknowledging the record.
       // Its original workspace owns the write, even after a project switch.
       for(const record of this.records)await record.recover?.(record);

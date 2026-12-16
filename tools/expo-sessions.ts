@@ -19,7 +19,7 @@ export const IDLE_MINUTES=15,MAX_MINUTES=60;
 /** How often a running session is checked with Expo, so one ended on expo.dev or by its limits leaves the drawer. */
 export const WATCH_MS=Number(process.env.EXACT_DESIGN_EXPO_WATCH_MS)||20000;
 /** Expo's session status: still `running`, explicitly `ended` (stopped, errored, finished), or `unknown` when the check failed. */
-export function sessionStatus(status:unknown):'running'|'ended'|'unknown'{const s=String(status??'').toLowerCase().replace(/[-_ ]/g,'');return !s?'unknown':['new','queued','starting','inprogress'].includes(s)?'running':'ended';}
+export function sessionStatus(status:unknown):'running'|'ended'|'unknown'{const s=String(status??'').toLowerCase().replace(/[-_ ]/g,'');return ['new','queued','starting','inprogress','running'].includes(s)?'running':['stopped','errored','finished','failed','expired','canceled','cancelled','completed'].includes(s)?'ended':'unknown';}
 export type Eas=(args:string[],options:{cwd:string;token:string})=>Promise<string>;
 const NOISE=/eas-cli@|npm install|outdated version|version control|git rev-parse|Falling back|EAS_PROJECT_ROOT|^\s*$|^\s*[-✔⏳🚀]/;
 /** The failing line of an EAS CLI run, without update notices and progress lines. */
@@ -102,7 +102,7 @@ export class AppSession {
   async check(){
     const s=this.session;if(!s||this.checking||this.state==='working')return;this.checking=true;
     try{const token=await this.token();if(!token)return;
-      let status:'running'|'ended'|'unknown'='unknown';try{status=sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status);}catch{}
+      const status=await this.status(s,token);
       if(status==='ended'&&this.session===s&&this.state!=='working'){this.session=undefined;this.unwatch();this.state='idle';this.error='';this.message='The cloud iPhone ended on expo.dev.';this.publish();}
     }finally{this.checking=false;}
   }
@@ -112,14 +112,19 @@ export class AppSession {
   async shutdown(){
     // Close admission before waiting for a build or EAS response.
     this.closing=true;
-    try{await this.tail;}finally{await this.stopSession();}
+    try{await this.tail;}finally{this.unwatch();await this.stopSession();}
   }
   async stopSession(){
-    this.unwatch();
-    const s=this.session;if(!s)return;this.session=undefined;this.publish();
-    const token=await this.token();if(token)await this.run(['simulator:stop','--id',s.id],{cwd:this.link,token});
+    const s=this.session;if(!s)return;
+    const token=await this.token();
+    if(!token)throw new Error('Check running simulators on expo.dev.');
+    await this.run(['simulator:stop','--id',s.id],{cwd:this.link,token});
+    if(this.session===s){this.unwatch();this.session=undefined;this.publish();}
   }
-  private async alive(s:Session,token:string){try{return sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status)==='running';}catch{return false;}}
+  private async status(s:Session,token:string){
+    try{return sessionStatus(easJson(await this.run(['simulator:get','--id',s.id,'--json','--non-interactive'],{cwd:this.link,token})).status);}
+    catch{return 'unknown' as const;}
+  }
   private async test(device:string,route:string){
     if(this.closing)return;
     const remote=nativeDevice(device)?.remote,name=nativeDevice(device)?.name.replace(/^Native /,'')??'iPhone';
@@ -138,12 +143,12 @@ export class AppSession {
       if(this.closing)return;
       this.service.checkRunning();if(!bundle)throw new Error('Expo Simulators are stopping.');
       // One session per app: reuse it on the same device while Expo still runs it.
-      if(this.session&&(this.session.device!==device||!(await this.alive(this.session,token)))){
-        // A failed status request isn't proof that Expo stopped this device.
-        // Leave its ID for shutdown even if quit arrived during simulator:get.
+      if(this.session&&this.session.device!==device)await this.stopSession();
+      else if(this.session){
+        const status=await this.status(this.session,token);
         if(this.closing||this.service.stopping)return;
-        const old=this.session;this.session=undefined;this.unwatch();
-        if(old.device!==device)await this.run(['simulator:stop','--id',old.id],{cwd:this.link,token}).catch(()=>{});
+        if(status==='unknown')throw new Error('Could not check the cloud iPhone. Try again or stop it before starting another.');
+        if(status==='ended'){this.session=undefined;this.unwatch();}
       }
       if(!this.session){
         if(this.closing)return;
