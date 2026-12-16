@@ -1926,13 +1926,21 @@ test "a saved app on a reused port waits for a switch and allows cancellation"
   clock settle
   expect state doc.projectName == "Beta"
   expect state doc.projects.0.url == "http://127.0.0.1:9"
+  // A different server takes the address while the New workspace prompt is open.
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/gamma","name":"Gamma"}
   tap "project-connection"
   tap "menu-new-project"
   clock settle
-  type "project-name" "Alpha"
+  type "project-name" "Gamma"
   type "project-url" "http://127.0.0.1:5176"
   tap "save-project"
   clock data
+  expect text "choice-new" == "Start a new workspace"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  tap "choice-new"
+  clock data
+  expect state doc.projectName == "Beta"
+  expect state doc.projects.0.url == "http://127.0.0.1:9"
   expect text "choice-new" == "Open saved workspace"
   tap "choice-new"
   clock data
@@ -1940,6 +1948,60 @@ test "a saved app on a reused port waits for a switch and allows cancellation"
   expect state doc.projectName == "Alpha"
   expect state doc.projectUrl == "http://127.0.0.1:5176"
   expect state doc.projects.length == 2
+  expect state doc.groups.length == 2
+
+test "confirm on a reopened unverified project offers the saved app"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Alpha&viewports=Phone&skip=1"
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  reload
+  clock data
+  clock +600 real
+  clock data
+  tap "project-connection"
+  tap "menu-project-settings"
+  clock settle
+  type "project-url" "http://127.0.0.1:9"
+  tap "save-project"
+  clock data
+  tap "choice-adopt"
+  clock data
+  clock settle
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","name":"Beta"}
+  tap "project-connection"
+  tap "menu-new-project"
+  clock settle
+  type "project-name" "Beta"
+  type "project-url" "http://127.0.0.1:5176"
+  tap "save-project"
+  clock data
+  clock settle
+  tap "onboarding-connect-only"
+  clock data
+  clock settle
+  expect state doc.projectName == "Beta"
+  expect state doc.projectVerified == false
+  request POST "http://127.0.0.1:5176/mode" {"mode":"normal","app":"/exact-design-fixture/alpha","name":"Alpha"}
+  reload
+  clock data
+  clock settle
+  expect state linkState == "confirm"
+  tap "confirm-app"
+  clock data
+  expect tree has "workspace-choice"
+  expect text "choice-new" == "Open saved"
+  tap "choice-dismiss"
+  clock settle
+  expect state doc.projectName == "Beta"
+  expect state doc.projects.0.url == "http://127.0.0.1:9"
+  tap "confirm-app"
+  clock data
+  tap "choice-new"
+  clock data
+  clock settle
+  expect state doc.projectName == "Alpha"
+  expect state doc.projects.length == 2
+  expect state doc.projectUrl == "http://127.0.0.1:5176"
   expect state doc.groups.length == 2
 
 test "screens whose routes the app dropped are flagged and can be removed"

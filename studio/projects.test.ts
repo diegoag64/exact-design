@@ -171,6 +171,26 @@ test('a saved app moving onto another project’s port waits for confirmation an
   expect(await setup(call,b.project,'Tide',url)).toMatchObject({ok:true,project:b.project});
 });
 
+test('a new workspace decision cannot switch to a saved app that replaced the server',async()=>{
+  const d=disk(),call=await tab(d.storage),url='http://127.0.0.1:5174',other='http://127.0.0.1:5194';
+  helper.apps.set(url,lumen);
+  helper.apps.set(other,tide);
+  const a=await setup(call,'','Lumen',url),b=await setup(call,a.project,'My Tide',other);
+  const before=[a,b].map(p=>workspaceOf(d,p.project));
+  helper.apps.set(url,{...lumen,name:'Third',identity:'app-'+'c'.repeat(24)});
+  expect(await setup(call,a.project,'Third',url)).toMatchObject({ok:false,options:'new'});
+  helper.apps.set(url,lumen);
+  expect((await setup(call,a.project,'Third',url,'','new')).ok).toBe(false);
+  helper.apps.set(url,tide);
+  const next=await setup(call,a.project,'Third',url,'','new');
+  expect(next).toMatchObject({ok:false,choice:b.project,options:'switch'});
+  expect(next.error).toContain('My Tide');
+  expect([a,b].map(p=>workspaceOf(d,p.project))).toEqual(before);
+  expect(await setup(call,a.project,'Third',url,'','switch:'+b.project)).toMatchObject({ok:true,project:b.project});
+  expect(workspaceOf(d,b.project).project).toEqual({name:'My Tide',url,identity:TIDE});
+  expect(workspaceOf(d,a.project)).toEqual(before[0]);
+});
+
 test('manual connect opens another app in its own workspace, follows a moved app, and asks before tying unverified work',async()=>{
   const d=disk(),call=await tab(d.storage);
   helper.apps.set('http://127.0.0.1:5177',lumen);helper.apps.set('http://127.0.0.1:5194',tide);

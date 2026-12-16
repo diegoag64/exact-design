@@ -180,9 +180,14 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
   async function connectTarget(storage:any,ws:ProjectWorkspace,intent:Intent,name:string,value:string,decision:string,deferConnect=false){
     const url=projectUrl(value),live=await identify(url);
     await store.sync(storage.fs);
-    let resolution=resolveConnection(store.records,ws.record,url,live,intent,decision==='adopt'||decision==='new'?decision:'',ws.editor.isPristine());
+    const choice=decision==='adopt'||decision==='new'||decision==='separate'?decision:'';
+    let resolution=resolveConnection(store.records,ws.record,url,live,intent,choice,ws.editor.isPristine());
     // Re-identify on confirmation. A different server may have taken the port while the prompt was open.
-    if(decision?.startsWith('switch:')){
+    // The original app may also have returned. A request for a new workspace
+    // never authorizes reopening a saved one, even at its usual address.
+    if(choice==='new'&&resolution.kind==='open')return {message:'The app at this address changed. Try connecting again.'};
+    const switching=decision?.startsWith('switch:');
+    if(switching){
       if(resolution.kind!=='choose'||!resolution.options.includes('switch')||decision!=='switch:'+resolution.key)
         return {message:'The app at this address changed. Try connecting again.'};
       resolution={kind:'open',key:resolution.key,adopt:false};
@@ -202,7 +207,9 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
     // confirmed as. Opening another project from this one's settings keeps that project's own name.
     // The project being edited takes the submitted name; another project opened from its settings keeps its own.
     const own=target===ws&&intent==='connect';
-    const label=resolution.kind==='open'&&intent==='connect'&&!own?record.name:name.trim()||record.name||live.name||'Project';
+    // A setup link can still contain the previous server's name.
+    const keepName=switching||(resolution.kind==='open'&&!own&&(intent==='connect'||decision==='separate'));
+    const label=keepName?record.name:name.trim()||record.name||live.name||'Project';
     if(!(deferConnect&&resolution.kind==='here')&&(resolution.kind==='here'||record.url!==url||(identity&&record.identity!==identity)||(own&&label!==record.name))){
       target.editor.connectProject(label,url,identity);
     }

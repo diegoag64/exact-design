@@ -49,7 +49,7 @@ Each app you connect is a project with its own workspace: its screens, layout, c
 
 Studio uses the verified project folder to distinguish apps that reuse the same port. Unregistered URLs have no verified source folder. Keep them in separate workspaces.
 
-If another saved app moves to your project’s address, Studio shows the address and both project names. Choose **Open saved workspace** to switch to that app with its own screens and drafts, or close the dialog to leave both projects unchanged. For a setup link, choose **Open saved** or **Cancel**.
+If another saved app moves to your project’s address, Studio shows the address and both project names. Choose **Open saved workspace** to switch to that app with its own screens and drafts, or close the dialog to leave both projects unchanged. For a setup link, choose **Open saved** or **Cancel**. When reopening an unverified project, choose **Confirm** only if you recognize the running app. If it already has a saved workspace, Studio asks before switching to it.
 
 While another app answers at a project's address, its route list is not offered: **Add all** and **Remove** wait until the project's own app is back.
 
