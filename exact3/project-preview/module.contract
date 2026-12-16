@@ -3,5 +3,6 @@ module:
     prop previewUrl: string
     prop frameTitle: string
     prop route: string
-    prop magnification: number
+    prop viewportWidth: number
+    prop viewportHeight: number
     event shown(value: string)

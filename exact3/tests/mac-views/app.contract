@@ -70,4 +70,4 @@ component App:
           column width=64 height=4 background-color="accent" opacity=(still ? 0.5 : 1) animation=(still ? "none" : "nativeSlide 1.2s ease-in-out infinite")
       if live:
         text status
-        project-preview(previewUrl="http://127.0.0.1:43962/?__ed_frame=probe", frameTitle="Live project", route="Loaded", shown=ready, magnification=1, width=390, height=300)
+        project-preview(previewUrl="http://127.0.0.1:43962/?__ed_frame=probe", frameTitle="Live project", route="Loaded", shown=ready, viewportWidth=0, viewportHeight=0, width=390, height=300)

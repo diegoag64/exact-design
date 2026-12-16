@@ -4,8 +4,8 @@ import { ElementBridge } from '../../tools/element-bridge';
 
 export async function testLivePreview(dir: string) {
   let escaped = false;
-  let redirected = false;
-  let downloaded = false;
+  let redirected = 0;
+  let downloaded = 0;
   const second = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
     if (new URL(req.url).pathname === '/escape') escaped = true;
     return new Response(`<html><head></head><body><script>
@@ -14,14 +14,16 @@ export async function testLivePreview(dir: string) {
   } });
   const other = new ElementBridge(second.url.origin);
   const project = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
-    const path = new URL(req.url).pathname;
+    const { pathname: path, search } = new URL(req.url);
+    if (path === '/activity') return Response.redirect(project.url.origin + '/activity/' + search, 301);
+    if (path === '/nested') escaped = true;
     if (path === '/unavailable') return new Response('App unavailable', { status: 502 });
     if (path === '/file.bin') {
-      downloaded = true;
+      downloaded++;
       return new Response('data', { headers: { 'content-type': 'application/octet-stream' } });
     }
     if (path === '/redirect') {
-      redirected = true;
+      redirected++;
       return Response.redirect(other.origin + '/escape');
     }
     return new Response(`<html><head><style data-exact-design-hold></style></head>
@@ -44,7 +46,9 @@ export async function testLivePreview(dir: string) {
     ].join('\n'));
     const run = Bun.spawn(['xcrun', 'swift', '-swift-version', '6', file, bridge.origin, other.origin],
       { stdout: 'inherit', stderr: 'inherit' });
-    if (await run.exited !== 0 || escaped || !redirected || !downloaded) throw Error('Live navigation check failed');
+    // Both modes try a cross-bridge redirect at startup and after load, then a download on a loaded page.
+    if (await run.exited !== 0 || escaped || redirected !== 4 || downloaded !== 2)
+      throw Error(`Live navigation check failed (escaped=${escaped}, redirects=${redirected}, downloads=${downloaded})`);
     if (!bridge.frames.has('native-test')) throw Error('No inspector frame reported to the bridge');
     console.log('PASS inspector registration on the project bridge');
   } finally {

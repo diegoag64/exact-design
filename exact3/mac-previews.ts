@@ -40,9 +40,9 @@ export async function stageMacStudio(source: string, app: string, projects: Map<
   // Like --module-previews, adapt only the host elements. Keep the enclosing
   // keyed loops, visibility, frame identity and camera state in Studio.
   const bindings = [
-    'project-preview(previewUrl=frame.previewSource, frameTitle=frame.name, magnification=1, route=frame.route, shown=onboardFrameShown, position="absolute", inset=0, z-index=(frame.route == onboardShownRoute ? 2 : 1), testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous"))',
-    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", magnification=1, width="100%", height="100%", flex-shrink=0, testId=`${prefix}-app`)',
-    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", magnification=zoom, width="100%", height="100%", flex-shrink=0, testId="canvas-preview")',
+    'project-preview(previewUrl=frame.previewSource, frameTitle=frame.name, viewportWidth=0, viewportHeight=0, route=frame.route, shown=onboardFrameShown, position="absolute", inset=0, z-index=(frame.route == onboardShownRoute ? 2 : 1), testId=(frame.route == onboardShownRoute ? "onboarding-frame" : "onboarding-frame-previous"))',
+    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", viewportWidth=0, viewportHeight=0, width="100%", height="100%", flex-shrink=0, testId=`${prefix}-app`)',
+    'project-preview(previewUrl=url, route="", frameTitle="Live app preview", viewportWidth=width, viewportHeight=height, width="100%", height="100%", flex-shrink=0, testId="canvas-preview")',
   ];
   let count = 0;
   const native = macEditorControls(macDrawer(contract)).replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,

@@ -4,8 +4,10 @@ import WebKit
 // Each mounted document gets its own ephemeral browser. The existing bridge
 // injects the inspector and handles commands. No native script handler is exposed.
 @MainActor final class LivePreview: NSView, WKNavigationDelegate {
+  private var viewport: NSSize?
   private var source: String?
   private var port: Int?
+  private var pendingHost: URL?
   private var hasDocument = false
   private(set) var browser: WKWebView?
   var shown: (() -> Void)?
@@ -17,8 +19,46 @@ import WebKit
     return port
   }
 
-  func display(_ address: String, title: String, zoom: Double) {
-    if source != address {
+  // Only the outer document follows the camera. A transform lets WebKit
+  // paint at display resolution without resizing the project's CSS viewport.
+  private func canvas(_ url: URL, size: NSSize) -> WKUserScript {
+    let src = String(decoding: try! JSONEncoder().encode(url.absoluteString), as: UTF8.self)
+    return WKUserScript(source: """
+      const frame = document.createElement('iframe');
+      frame.sandbox = 'allow-scripts allow-same-origin allow-forms';
+      frame.style.cssText = 'display:block;border:0;transform-origin:top left';
+      frame.src = \(src);
+      function fit() {
+        frame.style.transform = 'scale(' + innerWidth / frame.offsetWidth + ',' +
+          innerHeight / frame.offsetHeight + ')';
+      }
+      function resizeDevice(width, height) {
+        frame.style.width = width + 'px';
+        frame.style.height = height + 'px';
+        fit();
+      }
+      document.body.append(frame);
+      addEventListener('resize', fit);
+      resizeDevice(\(size.width), \(size.height));
+      """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+  }
+
+  override func layout() {
+    super.layout()
+    if !bounds.isEmpty { browser?.frame = bounds }
+  }
+
+  private func resizeDevice() {
+    guard let viewport else { return }
+    browser?.callAsyncJavaScript("""
+      resizeDevice(width, height);
+      """, arguments: ["width": viewport.width, "height": viewport.height], in: nil, in: .defaultClient)
+  }
+
+  func display(_ address: String, title: String, viewport: NSSize? = nil) {
+    let previous = self.viewport
+    self.viewport = viewport
+    if source != address || (previous == nil) != (viewport == nil) {
       close()
       source = address
       guard let url = URL(string: address), let bridge = Self.bridge(url) else {
@@ -29,21 +69,30 @@ import WebKit
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
+      if let viewport {
+        config.userContentController.addUserScript(canvas(url, size: viewport))
+      }
       let web = WKWebView(frame: bounds, configuration: config)
-      web.autoresizingMask = [.width, .height]
       web.navigationDelegate = self
       addSubview(web)
       browser = web
-      web.load(URLRequest(url: url))
+      if viewport != nil {
+        pendingHost = URL(string: "/__exact_design/mac-canvas", relativeTo: url)?.absoluteURL
+      }
+      web.load(URLRequest(url: pendingHost ?? url))
+    } else if previous != viewport {
+      resizeDevice()
     }
     browser?.setAccessibilityLabel(title)
-    if zoom > 0 && browser?.pageZoom != CGFloat(zoom) { browser?.pageZoom = zoom }
+    needsLayout = true
   }
 
   func close() {
     browser?.navigationDelegate = nil
     browser?.stopLoading()
+    browser?.removeFromSuperview()
     browser = nil
+    pendingHost = nil
     hasDocument = false
     port = nil
     source = nil
@@ -63,14 +112,31 @@ import WebKit
 
   func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-    let allowed = web === browser && action.targetFrame?.isMainFrame == true &&
-      !action.shouldPerformDownload && port != nil && Self.bridge(action.request.url) == port
-    decisionHandler(allowed ? .allow : .cancel)
+    guard web === browser, let target = action.targetFrame, !action.shouldPerformDownload,
+          let port, Self.bridge(action.request.url) == port else {
+      decisionHandler(.cancel)
+      return
+    }
+    // Only the host may open the canvas frame. Subsequent project
+    // navigations must reuse it, never replace the host or open a child.
+    if viewport == nil {
+      decisionHandler(target.isMainFrame ? .allow : .cancel)
+    } else if target.isMainFrame {
+      let initial = action.request.url == pendingHost
+      pendingHost = nil
+      decisionHandler(initial ? .allow : .cancel)
+    } else {
+      // The host can follow same-bridge redirects before the project
+      // commits. WebKit has no target URL to identify that frame yet.
+      let initial = action.sourceFrame.isMainFrame && !hasDocument
+      let existing = Self.bridge(target.request.url) == port
+      decisionHandler(initial || existing ? .allow : .cancel)
+    }
   }
 
   func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse,
                decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
-    guard web === browser, response.isForMainFrame, port != nil,
+    guard web === browser, port != nil,
           Self.bridge(response.response.url) == port else {
       decisionHandler(.cancel)
       return
@@ -82,27 +148,27 @@ import WebKit
       if !hasDocument { failure("Preview unavailable") }
       return
     }
+    if viewport == nil || !response.isForMainFrame { hasDocument = true }
     decisionHandler(.allow)
-  }
-
-  func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
-    if web === browser { hasDocument = true }
   }
 
   func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
     guard web === browser, port != nil, Self.bridge(web.url) == port else { return }
+    guard hasDocument else { failure("Preview unavailable"); return }
+    resizeDevice()
     // The bridge hides fixture documents until the first settled animation
     // frame. Observe the same marker even when a web editor owns the message port.
     web.callAsyncJavaScript("""
-      const hold = document.querySelector('[data-exact-design-hold]');
+      const page = canvas ? frames[0].document : document;
+      const hold = page.querySelector('[data-exact-design-hold]');
       if (hold) await new Promise(resolve => {
         const observer = new MutationObserver(() => {
           if (!hold.isConnected) { observer.disconnect(); resolve(); }
         });
-        observer.observe(document, {childList: true, subtree: true});
+        observer.observe(page, {childList: true, subtree: true});
       });
       return true;
-      """, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak web] result in
+      """, arguments: ["canvas": viewport != nil], in: nil, in: .defaultClient) { [weak self, weak web] result in
         guard let self, let web, web === self.browser, case .success = result else { return }
         self.shown?()
       }
