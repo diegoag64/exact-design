@@ -126,7 +126,9 @@ import WebKit
       pendingHost = nil
       decisionHandler(initial ? .allow : .cancel)
     } else {
-      let initial = action.sourceFrame.isMainFrame && !hasDocument && action.request.url?.absoluteString == source
+      // The host can follow same-bridge redirects before the project
+      // commits. WebKit has no target URL to identify that frame yet.
+      let initial = action.sourceFrame.isMainFrame && !hasDocument
       let existing = Self.bridge(target.request.url) == port
       decisionHandler(initial || existing ? .allow : .cancel)
     }

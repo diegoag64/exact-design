@@ -105,7 +105,8 @@ precondition(widths == [], "Canvas zoom changed CSS width: \(String(describing: 
 preview.display(source, title: "Tablet", viewport: NSSize(width: 768, height: 1024))
 checkViewport(NSSize(width: 768, height: 1024))
 project("const child = document.createElement('iframe'); child.src = '/nested'; document.body.append(child)")
-for destination in [other + "/escape", "/redirect", "/file.bin"] {
+let blocked = [other + "/escape", "/redirect", "/file.bin"]
+for destination in blocked {
   project("location.href = '\(destination)'")
   RunLoop.main.run(until: Date().addingTimeInterval(0.5))
   precondition(preview.browser === first && first.isDescendant(of: preview), destination)
@@ -121,16 +122,32 @@ preview.setFrameSize(NSSize(width: 800, height: 600))
 preview.layoutSubtreeIfNeeded()
 precondition(remounted.frame == preview.bounds && remounted.pageZoom == 1)
 precondition(!remounted.configuration.websiteDataStore.isPersistent)
+for destination in blocked {
+  remounted.evaluateJavaScript("location.href = '\(destination)'")
+  RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+  precondition(preview.browser === remounted && remounted.superview === preview, destination)
+  precondition(remounted.url?.absoluteString == source && remounted.title == "Settled" && ready == 2)
+}
 preview.display(other + "/?__ed_frame=second", title: "Second")
 waitFor("second bridge") { ready == 3 }
 precondition(preview.browser !== remounted && remounted.navigationDelegate == nil)
 precondition(preview.browser!.title == "Isolated")
 preview.close()
 precondition(preview.browser == nil && preview.subviews.isEmpty)
-for path in ["/?__ed_state=missing", "/unavailable"] {
-  preview.display(origin + path, title: "Error", viewport: phone)
-  waitFor("HTTP error " + path) { preview.browser == nil || ready != 3 }
-  precondition(ready == 3 && (preview.subviews.first as? NSTextField)?.stringValue == "Preview unavailable")
+for viewport in [phone, nil] {
+  for path in ["/?__ed_state=missing", "/unavailable", "/redirect"] {
+    preview.display(origin + path, title: "Error", viewport: viewport)
+    waitFor("HTTP error " + path) { preview.browser == nil || ready != 3 }
+    precondition(ready == 3 && (preview.subviews.first as? NSTextField)?.stringValue == "Preview unavailable")
+  }
 }
+// The first frame request can redirect before WebKit commits a document.
+preview.display(origin + "/activity?tab=recent&__ed_frame=activity", title: "Activity", viewport: phone)
+waitFor("canvas redirect") { ready == 4 || preview.browser == nil }
+precondition(ready == 4, "Same-bridge redirect failed")
+var landed: String?
+preview.browser!.evaluateJavaScript("frames[0].location.href") { value, _ in landed = value as? String }
+waitFor("redirect destination") { landed != nil }
+precondition(landed == origin + "/activity/?tab=recent")
 preview.close()
-print("PASS live WebKit readiness, input, zoom, blocked navigation, same-origin remount and HTTP failures")
+print("PASS live WebKit readiness, input, zoom, redirects, blocked navigation, remount and HTTP failures")
