@@ -182,7 +182,8 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
       expect(original).toContain(':active:');
       expect(staged).not.toContain(':active:');
       const controls = (text: string) => text.split('\n').filter(line => /\bpress=|:disabled:|aria-pressed=/.test(line)).map(line => line.trimStart());
-      expect(controls(staged)).toEqual(controls(original));
+      // ScreenLayer's button keeps its action while the host binds the radius directly.
+      expect(controls(staged)).toEqual(controls(original.replace('data-layer-radius=`${n.radius}`', 'border-radius=n.radius')));
     }
     expect(contract).toContain('width="100%" justify-content="center" pointer-events="none" z-index=2:\n                  row class=FloatingBar pointer-events="auto":');
     expect(contract).toContain('right=16 bottom=(canvasWidth >= 800 ? 16 : 72)');
@@ -214,6 +215,11 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
       expect(drawer).not.toContain('role="complementary"');
       expect(drawer).toMatch(/role="group" aria-label="(Chat|Native preview)"/);
     }
+    const layer = contract.split('component ScreenLayer:')[1].split('component NativeProgress:')[0];
+    expect(layer).not.toContain('data-layer-');
+    expect(layer).toContain('color=n.fill');
+    expect(layer.match(/font-size=n\.fontSize/g)).toHaveLength(2);
+    expect(layer.match(/border-radius=n\.radius/g)).toHaveLength(2);
     expect(contract).toContain('row inert=preview flex=1');
     expect(contract).toContain('testId="studio-preview" aria-label=`Preview · ${doc.screenName}` keydown=previewKey');
     expect(chat).not.toContain('studio-reply');

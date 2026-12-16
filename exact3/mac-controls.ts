@@ -43,6 +43,10 @@ export function macEditorControls(source: string) {
   if (!editor.test(source) || !dialog.test(source) || !source.includes(close))
     throw Error('Unexpected Studio preview layout');
   return source
+    // AppKit has no web module to interpret ScreenLayer's paint attributes.
+    .replaceAll('data-layer-ink=n.fill', 'color=n.fill')
+    .replaceAll('data-layer-font=`${n.fontSize}`', 'font-size=n.fontSize')
+    .replaceAll('data-layer-radius=`${n.radius}`', 'border-radius=n.radius')
     // Leave space for the icon and the full System label at AppKit font metrics.
     .replace(/(id="appearance-menu" .+?class=Menu) width=248/, '$1 width=280')
     .replace(editor, '$1 inert=preview flex=1')
