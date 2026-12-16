@@ -59,6 +59,7 @@ export function projectMap(map: MapData, dir: string, paths: string[]) {
 }
 
 export type Build = {
+  dev?: import('../exact3/dev-server').DevSource;
   dir: string;
   map: MapData;
   files: Record<string, string>;
@@ -132,7 +133,7 @@ export class LocalInspection {
         });
       }
     }
-    return { epoch: this.origin, seq: 0, files, events };
+    return { epoch: build.dev?.run ?? this.origin, seq: 0, files, events };
   }
   close(bridge: ElementBridge | null) {
     for (const frame of this.inspected) bridge?.send(frame, 'inspect', 'off');

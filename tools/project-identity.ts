@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {projectUrl} from '../studio/project';
 
-export const unregisteredProject = 'This app is not registered for editing. Restart Studio with --project=/path/to/app and connect to the printed address.';
+export const unregisteredProject = 'Studio couldn’t verify this app’s source. Connect to the local URL printed by exact dev or launch Studio with --project=/path/to/app.';
 // Non-editable previews may supply an identity from a trusted local adapter.
 export const previewIdentities=new Map<string,string>();
 
@@ -17,8 +17,8 @@ export type AppIdentity={state:'verified'|'unverified'|'offline';identity:string
 export async function identifyApp(value:string,request:typeof fetch=fetch,resolveDir:(dir:string)=>Promise<string>=realpath):Promise<AppIdentity>{
   const origin=projectUrl(value),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))return {state:'unverified',identity:'',name:'',error:'Only apps on this computer can be identified.'};
-  const name=await manifestName(origin,request);
   const local=exact3Builds.get(origin);
+  const name=local?.dev ? {value:local.dev.name,reached:true} : await manifestName(origin,request);
   if(local)return {state:'verified',identity:await folderIdentity(local.dir,resolveDir),name:name.value,error:''};
   const identity=previewIdentities.get(origin);
   if(identity&&name.reached)return {state:'verified',identity,name:name.value,error:''};

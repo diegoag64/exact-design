@@ -1,3 +1,4 @@
+import {builds} from './exact3-inspection';
 import {eventMessages} from './event-stream';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -257,13 +258,14 @@ export class ElementBridge {
     const before=url.searchParams.get('__ed_before')??'';
     if(before){
       if(!/^[a-f0-9]{32}$/.test(before))return new Response(null,{status:400});
-      // Published Ember has a different entry document for each route.
+      // Each published route has its own entry document.
       target.searchParams.set('__ed_before',before);
     }
     const headers=new Headers(req.headers);for(const name of ['host','origin','referer','connection','accept-encoding'])headers.delete(name);
     if(origin)headers.set('origin',this.target);
     try{
-      const response=await fetch(target,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'manual',signal:req.signal});
+      const dev=builds.get(this.target)?.dev;
+      const response=dev && req.method==='GET' ? await dev.preview(new Request(target,{headers,signal:req.signal})) : await fetch(target,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'manual',signal:req.signal});
       const out=new Headers(response.headers);for(const name of ['content-length','content-encoding','transfer-encoding','connection'])out.delete(name);
       const redirect=out.get('location');if(redirect?.startsWith(this.target))out.set('location',this.origin+redirect.slice(this.target.length));
       if(response.headers.get('content-type')?.includes('text/html') && req.method!=='HEAD'){
@@ -280,8 +282,6 @@ export class ElementBridge {
         // A page with no background of its own gets the browser's default canvas colour, as in a tab of its own. The studio
         // paints nothing behind a preview: the preview is composited apart and scaled, so a colour behind it would show
         // at its edges.
-        // Observe only the public build ID in Exact's registration. The captured
-        // fetch otherwise receives exactly the original request and arguments.
         const inject=(state?stateScript(state,this.previewEditor):'')+`<script src="/__exact_design/canvas-input-client.js"></script><script src="/__exact_design/event-stream-client.js"></script><script src="/__exact_design/web-locks-client.js"></script><script>{let press;addEventListener('pointerdown',e=>{press={x:e.clientX,y:e.clientY,id:e.pointerId};},true);addEventListener('pointerup',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=10)window.__exactDesignPick?.(e.clientX,e.clientY);press=null;},true);addEventListener('pointercancel',()=>{press=null;},true);const paper=()=>{const clear=e=>{const c=getComputedStyle(e).backgroundColor;return c==='transparent'||/^rgba\\(.*,\\s*0\\)$/.test(c);};if(document.body&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor='Canvas';};addEventListener('DOMContentLoaded',paper);addEventListener('load',paper);}</script>${before?beforeScript:'<script type="module" src="/__exact_design/client.js"></script>'}`;
         html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,head=>head+inject):inject+html;
         return new Response(html,{status:response.status,headers:out});

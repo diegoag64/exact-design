@@ -72,10 +72,10 @@ export function createStudioService(DISCOVERY_API: string, getFetch: () => typeo
     const notice=typeof body.notice==='string'&&body.notice?body.notice:routes.some(r=>r.state)&&!data.shared.reported?'Restart bun run dev to read this app’s test data: the helper is older than the studio.':'';
     return discoveryCache={owner,revision,routes,error:body.error,notice,data};
   }
-  /** Which app answers at `url`. The helper reads the app's folder from Exact's editing API; see tools/project-identity.ts. */
+  /** Which app answers at `url`. The helper verifies the local folder in tools/project-identity.ts. */
   async function identify(url:string):Promise<LiveApp>{
     try{
-      const response=await getFetch()(`${DISCOVERY_API}/identify`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url}),exactTimeout:8000});
+      const response=await getFetch()(`${DISCOVERY_API}/identify`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url}),exactTimeout:30000});
       const body=await response.json();
       const state=['verified','unverified','offline'].includes(body?.state)?body.state:'unverified';
       const identity=state==='verified'&&typeof body.identity==='string'&&/^app-[a-f\d]{24}$/.test(body.identity)?body.identity:'';

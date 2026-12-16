@@ -5,7 +5,7 @@ import {propertyName,propertyGroup,compoundFields,compoundValue} from './inspect
 import {readFile} from 'node:fs/promises';
 import { projectUrl } from '../studio/project';
 import {relative,isAbsolute,resolve} from 'node:path';
-import {layoutProperties,layoutOptions,layoutValue,sourceLiteral,digest,ownFile,type LayoutSite} from './layout-source';
+import {layoutProperties,layoutOptions,layoutValue,sourceLiteral,digest,ownFile,checkLayout,type LayoutSite} from './layout-source';
 import {ElementBridge,bridgeFor,liveFrames,type ElementNode} from './element-bridge';
 import {spacingProperties,spacingRows,spacingShorthand,expandSpacing} from '../studio/spacing';
 import {emptySpacing} from '../studio/spacing';
@@ -99,13 +99,15 @@ export class DesignSession {
   inspectedPages=new Map<string,string>();
   deferredSelections:{event:any;until:number;plan:string}[]=[];
   private local?:LocalInspection;
+  private readonly dev?:import('../exact3/dev-server').DevSource;
   constructor(readonly origin:string,private inspect?:Inspection) {
-    if(!inspect)this.local=new LocalInspection(origin);
+    if(!inspect){this.local=new LocalInspection(origin);this.dev=exact3Builds.get(origin)?.dev;}
   }
   async call(body:any) {
     return this.inspect ? this.inspect(body) : this.local!.call(body,this.bridge);
   }
   async start() {
+    await this.dev?.verify();
     const hello=await this.call({method:'hello'});
     this.files=hello.files;
     this.app=hello.local===true && typeof hello.app==='string' && isAbsolute(hello.app)?hello.app:'';
@@ -378,7 +380,13 @@ export class DesignSession {
       if(this.drafts.conflict(this.files))throw new Error('The source changed. The draft was not applied.');
       if(this.draftError)throw new Error(this.draftError);
       const patches=this.drafts.snapshot();let expected:any;
-      if(this.app){const inverse=await applyDesignDraft(this.app,patches);expected={...this.files,...Object.fromEntries(inverse.map(i=>[i.file,digest(i.after)]))};}
+      if(this.app){
+        const inverse=await applyDesignDraft(this.app,patches,async(...args)=>{
+          await checkLayout(...args);
+          await this.dev?.verify();
+        });
+        expected={...this.files,...Object.fromEntries(inverse.map(i=>[i.file,digest(i.after)]))};
+      }
       else{
         const result=await this.call({method:'transaction',client:this.client,files:this.files,ops:patches.map(p=>{if(!p.operation)throw new Error('Layout drafts require a local Exact project.');return p.operation;})});
         expected=result.files;

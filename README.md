@@ -23,7 +23,7 @@ bun run dev
 
 Open [Studio](http://127.0.0.1:5273/). The launcher serves Studio, Ember and the local helper together. On a Mac with Xcode, run `bun run mac` in a second terminal for the native workspace.
 
-To edit your own Exact3 web app, run `bun run dev --project=/path/to/app` and open the printed Studio link. Repeat `--project` for additional folders. See [Connect your app](docs/use-the-studio.md#connect-your-app).
+Already running `exact dev`? In web Studio, choose **New project** and paste the local URL. Studio finds the source folder automatically on macOS and Linux. You can also launch an app with `bun run dev --project=/path/to/app`. See [Connect your app](docs/use-the-studio.md#connect-your-app).
 
 ## Try the demo
 
@@ -47,7 +47,7 @@ Select a viewport, click **Edit app**, and change a property. Click **Review** t
 
 ## Status
 
-Studio supports Exact3 only. Source editing and chat require an app registered by the launcher. Other URLs can be previewed. The bundled Ember build is web-only. Native Studio has separate workspace storage and does not share the web launcher’s editing session.
+Studio supports Exact3 only. Source editing and chat require a verified local project. Other URLs are preview-only. The bundled Ember build is web-only. Native Studio has separate workspace storage and does not share the web launcher’s editing session.
 
 Native capture techniques draw on [Expo Explore](https://github.com/expo/explore), by Expo and its contributors. See the [attribution and source references](docs/development.md#attribution).
 

@@ -1,6 +1,7 @@
 import { previewMode, previewRegistry, previewProjects, stagePreviews } from './builtin-previews';
 import { bridgeFor } from '../tools/element-bridge';
 import { publishProject, type Site } from './published-project';
+import { devConnections, type DevSource } from './dev-server';
 import { localProjects } from './projects';
 import { mkdtemp, realpath, cp, copyFile, rm, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -98,8 +99,10 @@ const defaults = mac ? [] : [testEmber ?? resolve(import.meta.dir, 'ember')];
 const apps = await localProjects(folders.length ? folders : defaults, port);
 const origins = apps.map(app => app.origin);
 const projects = paired && !mac ? previewProjects([...origins, ...extras], port) : new Map<string, string>();
-const registry = discover && !mac ? previewRegistry(projects, port) : null;
-const byKey = new Map(apps.map(app => [app.key, { ...app, snapshots: new Map<string, Site>() }] as const));
+
+const byKey = new Map<string, { dir: string; origin: string; snapshots: Map<string, Site> }>(
+  apps.map(app => [app.key, { ...app, snapshots: new Map() }]),
+);
 const outputRoot = resolve('.exact/exact3-web', randomUUID());
 if (buildOnly || process.argv.includes('--publish-ember')) {
   const site = buildOnly ? resolve(outputRoot, 'ember') :
@@ -186,7 +189,7 @@ function build(name: string) {
   return withSource(name, dir => publish(name, dir));
 }
 
-async function publish(name: string, dir: string) {
+async function publish(name: string, dir: string, dev?: DevSource) {
   const { app, map, ir, after } = await compile(name, dir);
   async function bundleData() {
     const bundle = await Bun.build({
@@ -289,8 +292,9 @@ async function publish(name: string, dir: string) {
       },
     };
   }
+  await dev?.verify();
   builds.set(origin, {
-    dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
+    dev, dir, map, files: after, compiler: bin + '/contract', sdk, ir, hold,
   });
   return async function serve(req: Request) {
     const url = new URL(req.url);
@@ -326,6 +330,24 @@ async function publish(name: string, dir: string) {
     } });
   };
 }
+function devKey(origin: string) {
+  const url = new URL(origin);
+  return 'dev-' + url.hostname + '-' + url.port;
+}
+const connectDev = devConnections(async (origin, project, dev) => {
+  const key = devKey(origin);
+  if (!byKey.has(key)) byKey.set(key, { dir: project.dir, origin, snapshots: new Map() });
+  const serve = await publish(key, project.dir, dev);
+  if (!serve) throw Error('Missing project preview');
+  return serve;
+}, origin => {
+  builds.delete(origin);
+  byKey.delete(devKey(origin));
+});
+const attach = async (origin: string) => {
+  if (!origins.includes(origin)) await connectDev(origin);
+};
+const registry = discover && !mac ? previewRegistry(projects, port, attach) : null;
 if (publishStudio) { await build('studio'); process.exit(0); }
 function serve(name: string, dir: string, origin: string, initial: (req: Request) => Promise<Response>) {
   let current = initial;
@@ -380,7 +402,7 @@ if (!buildOnly) {
   const agents = chatCheck && testEmber
     ? await (await import('./tests/chat-service')).chatService(provider, project, testEmber)
     : undefined;
-  const service = startDiscoveryServer(helper, port, agents);
+  const service = startDiscoveryServer(helper, port, agents, attach);
   const servers = [service, ...appServers, serve('studio', resolve(import.meta.dir, 'studio'), 'http://127.0.0.1:' + port, studio)];
   if (agents && testEmber) {
     try {

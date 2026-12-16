@@ -1,3 +1,4 @@
+import {checkLayout} from './layout-source';
 import {builds as exact3Builds,propose} from './exact3-inspection';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -21,13 +22,19 @@ type RecoverAnswer=(record:ChatRecord)=>Promise<void>;
 export type ChatProvider={id:string;name:string;ready:boolean;problem:string;command:string;models:AgentModel[]};
 export type ChatSnapshot={state:'idle'|'working'|'stopping';activity:string;elapsed:number;entries:ChatEntry[];queued:string;providers:ChatProvider[];models:AgentModel[];checked:boolean;records:number;before:string;preparing:string;latest:string;tokens:string;tokenDetail:string;error:string};
 
-/** Chat can only use folders compiled and served by this launcher. */
-export type OpenedApp={dir:string;plan:AgentApp['plan']};
+/** Chat uses launcher projects and verified local Exact dev sessions. */
+export type OpenedApp={check?:typeof checkLayout;dir:string;plan:AgentApp['plan']};
 export async function openApp(url:string):Promise<OpenedApp>{
   const origin=projectUrl(url),u=new URL(origin);
   if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname))throw new Error('The chat can only change apps running on this computer.');
   const build=exact3Builds.get(origin);
-  if(build)return {dir:build.dir,plan:ops=>propose(build,ops)};
+  if(build){
+    await build.dev?.verify();
+    return {dir:build.dir,plan:ops=>propose(build,ops),check:async(...args)=>{
+      await checkLayout(...args);
+      await build.dev?.verify();
+    }};
+  }
   throw new Error(unregisteredProject);
 }
 
@@ -172,7 +179,7 @@ export class AgentChat{
       // The build before this answer's first save is what Before shows. Saves made at the same time wait for it too.
       await (turn.build??=this.deps.hold(this.url,app.dir).catch(()=>null));
       if(stopped())throw new Error('Stopped by the person.');
-      return this.deps.write(app.dir,changes);
+      return this.deps.write(app.dir,changes,app.check);
     }},name,input);
     if(result.changes?.length){
       turn.files=mergeChanges(turn.files,result.changes);turn.summaries.push(activity.label);
@@ -281,7 +288,7 @@ export class AgentChat{
       if(made&&folder!==made)throw new Error('This change was made in a different app, so it can’t be reverted here.');
       if(this.deps.drafting(app.dir))throw new Error('Apply or discard your design changes first.');
       this.unload();
-      await this.deps.swap(app.dir,files,redo);
+      await this.deps.swap(app.dir,files,redo,app.check);
       done();this.touch();
     }finally{
       this.swapping=undefined;swapped.resolve();
@@ -375,7 +382,7 @@ export class AgentService{
   constructor(deps:Partial<Deps>&Pick<Deps,'providers'>){
     // The person's selected element stays selected through the chat's saves, so a follow-up is about the same thing.
     const follow=(dir:string,changes:SourceChange[])=>{followSource(dir,changes);return changes;};
-    this.deps={open:openApp,write:async(dir,changes)=>follow(dir,await writeChanges(dir,changes)),swap:async(dir,changes,redo)=>follow(dir,await swapChanges(dir,changes,redo)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
+    this.deps={open:openApp,write:async(dir,changes,check)=>follow(dir,await writeChanges(dir,changes,check)),swap:async(dir,changes,redo,check)=>follow(dir,await swapChanges(dir,changes,redo,check)),drafting:unappliedDraft,hold:holdBuild,without:async(url,dir,changes)=>buildWith(url,dir,await swappedChanges(dir,changes)),compare:(url,build,shown)=>bridgeFor(new URL(url).origin).compare(build,shown),...deps};
   }
   chat(url:string){
     if(this.stopped)throw new Error('Studio is shutting down.');

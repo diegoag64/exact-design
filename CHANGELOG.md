@@ -6,6 +6,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Added
 
+- Paste a running `exact dev` URL into web Studio on macOS or Linux to edit a local Exact3 app without restarting Studio. Studio verifies the source folder and checks for a changed server before writing.
 - Open one or more local Exact3 web apps for editing with `bun run dev --project=../my-app` or `bun run mac --project=../my-app`. Repeat `--project` for each folder. Ember remains the web demo when no folder is supplied.
 
 - `bun run dev:exact3:macos` opens the native Studio editor with a private workspace service. Studio restores saved screens and camera settings on the next launch. Mac and web Studio can preview the same project at once. Mac Studio verifies the project folder before native captures and Expo uploads. Quitting waits for Apply to finish or roll back and preserves saved chat edits and their Undo or Redo state in Timeline. It also cancels queued captures and model discovery, waits for chat providers to exit and stops simulator sessions.

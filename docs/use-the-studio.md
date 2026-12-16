@@ -4,17 +4,9 @@ Start the editor with the [README setup commands](../README.md#run-locally).
 
 ## Connect your app
 
-For source editing, start Studio from the repository root with the folder containing your Exact3 app’s `app.json` and `app.contract`.
-
-```sh
-bun run dev --project=../my-app
-```
-
-Open the printed Studio link to go straight to onboarding in step 4. Repeat `--project` to open multiple apps. **Apply writes to the selected folder.** The launcher compiles each app and watches it for changes. A URL alone allows previews without granting file access.
-
-1. For the bundled demo, run `bun run dev`. To connect manually, use the address of the app you launched.
-2. In the editor, click the project name above Screens and choose **Project settings…**.
-3. Enter a project name and the app address (by default `http://127.0.0.1:5274` for the first app), then click **Connect**.
+1. Run `exact dev` in your Exact3 web app’s folder. If the app is already running, keep that process open. Start web Studio with `bun run dev` from the Exact Design repository.
+2. In Studio, click the project name above Screens and choose **New project**.
+3. Paste the local URL printed by Exact, enter a name and save the project. On macOS and Linux, Studio finds the source folder automatically. **Apply writes to that folder.** If Studio cannot verify the server, try `bun run dev --project=../my-app` from the Exact Design repository and open the printed Studio link. Repeat `--project` to serve multiple folders.
 4. Set up the app in the onboarding that opens:
 	- **Screens** lists every screen the app declares, with a live preview of the one you click. Clear a screen's check to leave it out. Screens backed by [preview states](#preview-screens-with-fixture-data) have a **Fixtures** tag. A route that a state also opens is marked **Live** and starts unchecked, because without a server it may show only a sign-in screen.
 	- **Test data** reviews what the preview states use. The left side lists each state with what it changes: an answer it replaces or adds, an address it blocks, or a store value it sets or starts without. A state with no changes shows **Shared data only**. The right side shows once what every state starts with: its store values, its answers grouped by server, and the addresses blocked on purpose, each with the file it comes from. Hover a line for the full address and response. The tab is read-only: edit the named file, then click **Refresh screens**.
@@ -45,7 +37,7 @@ Each app you connect is a project with its own workspace: its screens, layout, c
 - **Review screens and devices…** opens onboarding again for the shown project. Its screens and devices start chosen. Check a screen to add it, clear one to remove it, and change the devices or their sizes, then click **Apply**. The changes are one undo step. Screens you drew, and routes onboarding doesn't list, stay as they are.
 - Each tab's address names its project (`/?project=…`). Open two tabs to work on two apps side by side; reloading a tab keeps its project. A tab opened without one shows the project you opened last.
 
-Studio uses the registered project folder to distinguish apps that reuse the same port. Unregistered URLs have no verified source folder. Keep them in separate workspaces.
+Studio uses the verified project folder to distinguish apps that reuse the same port. Unregistered URLs have no verified source folder. Keep them in separate workspaces.
 
 While another app answers at a project's address, its route list is not offered: **Add all** and **Remove** wait until the project's own app is back.
 
@@ -76,7 +68,7 @@ Some screens need a server to show anything: a signed-in session, a record with 
 	- `store` seeds the app's store, at the top level or inside a state. A state's value of `null` removes a shared value.
 	- Each state needs a unique `id` of lowercase letters, digits and dashes, a `name`, and a concrete `route`, such as `/chat/7`, not `/chat/:id`.
 
-2. Start the studio with the app's directory registered. Ember is already registered.
+2. Studio finds the folder for local `exact dev` projects and the bundled demo automatically. For other previews you can specify fixture directories.
 
 	```sh
 	EXACT_DESIGN_APPS=/path/to/app bun run dev
@@ -133,7 +125,7 @@ The bundled Ember project supports web previews at phone, tablet and desktop siz
 
 ## Change the app by asking
 
-In web Studio, chat changes the registered app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
+In web Studio, chat changes the verified app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
 
 1. Click the speech bubble in the bottom toolbar, or press C.
 2. Choose a model under the message field.
@@ -190,7 +182,7 @@ Use the chain control to link spacing or corner values. Unlink them to edit each
 
 Apply checks source hashes and validates the complete batch with the Exact compiler before writing. If source has changed externally, discard the stale draft before editing again. Use source control to revert an applied batch. Draft undo cannot reverse it.
 
-Editing requires a local Exact development server with the `forma/1` editing API. Remote previews, package sources, data-bound text, and ambiguous source locations remain read-only.
+Editing requires a verified local `exact dev` web server or a project launched by Studio. Remote previews, package sources, data-bound text, and ambiguous source locations remain read-only.
 
 ## Choose light or dark
 
