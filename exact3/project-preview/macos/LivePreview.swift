@@ -43,9 +43,17 @@ import WebKit
       """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
   }
 
+  // WebKit paints whole points. Cover the last Retina pixel and clip
+  // the excess at the right and bottom without shifting the page origin.
+  private var browserFrame: NSRect {
+    guard viewport != nil else { return bounds }
+    let height = ceil(bounds.height)
+    return NSRect(x: bounds.minX, y: bounds.maxY - height, width: ceil(bounds.width), height: height)
+  }
+
   override func layout() {
     super.layout()
-    if !bounds.isEmpty { browser?.frame = bounds }
+    if !bounds.isEmpty { browser?.frame = browserFrame }
   }
 
   private func resizeDevice() {
@@ -72,7 +80,8 @@ import WebKit
       if let viewport {
         config.userContentController.addUserScript(canvas(url, size: viewport))
       }
-      let web = WKWebView(frame: bounds, configuration: config)
+      clipsToBounds = true
+      let web = WKWebView(frame: browserFrame, configuration: config)
       web.navigationDelegate = self
       addSubview(web)
       browser = web
