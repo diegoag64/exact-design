@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rmdir } from 'node:fs/promises';
 
 // The development host takes one JSON command per connection.
 function command(path: string, op: string, testId?: string, text?: string) {
@@ -26,7 +26,8 @@ export async function testWorkspace(executable: string, dir: string) {
     const control = await mkdtemp('/tmp/studio-control-');
     const socket = resolve(control, 'control');
     const capture = pass === 'reopen' ? ['--exact-probe', resolve(dir, 'reopened.json'),
-      '--exact-snapshot-png', resolve(dir, 'reopened.png'), '--exact-probe-wait-ms', '3500'] : [];
+      '--exact-snapshot-png', resolve(dir, 'reopened.png'), '--exact-probe-wait-ms', '3500',
+      '--exact-script', 'press:layout-options;wait:200'] : [];
     const app = Bun.spawn([executable, '--exact-background', '--exact-appearance', 'light', ...capture, '--exact-control-socket', socket,
       '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, HOME: dir }, stdout: 'inherit', stderr: 'inherit' });
     try {
@@ -48,6 +49,8 @@ export async function testWorkspace(executable: string, dir: string) {
       };
       if (pass === 'edit') {
         await waitFor(texts => texts.includes('Home') && texts.includes('85%'));
+        await act('press', 'preview');
+        await act('press', 'close-preview');
         await act('press', 'new-screen');
         await act('type', 'new-screen-name', name);
         await act('press', 'create-screen');
@@ -72,7 +75,13 @@ export async function testWorkspace(executable: string, dir: string) {
         }
       } else {
         await waitFor(texts => texts.includes(name) && texts.includes(zoom));
-        for (let i = 0; i < 60 && !await Bun.file(resolve(dir, 'reopened.png')).exists(); i++) await Bun.sleep(100);
+        // The control socket includes hidden labels. The rendered probe excludes
+        // zero-size content, so it catches popovers opening as empty cards.
+        const report = resolve(dir, 'reopened.json');
+        for (let i = 0; i < 80 && !await Bun.file(report).exists(); i++) await Bun.sleep(100);
+        const { dialogs_open, texts } = JSON.parse(await readFile(report, 'utf8'));
+        if (dialogs_open !== 1 || !texts.includes('Single column') || !texts.includes('Collage'))
+          throw Error('Layout menu opened without its choices');
       }
       console.log('PASS native workspace', pass, zoom);
       await command(socket, 'close');

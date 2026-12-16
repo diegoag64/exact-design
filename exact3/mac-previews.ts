@@ -1,7 +1,7 @@
 import { macToolbar } from './mac-toolbar';
 import { macIcons } from './mac-icons';
 import { macKeyframes } from './mac-keyframes';
-import { macControlStyles } from './mac-controls';
+import { macControlStyles, macDrawer, macMenu, macEditorControls } from './mac-controls';
 import { stageMacReplies } from './mac-replies';
 import { stageMacMarks } from './mac-marks';
 import { cp, readFile, writeFile } from 'node:fs/promises';
@@ -33,9 +33,9 @@ export async function stageMacStudio(source: string, app: string, projects: Map<
   await stageMacReplies(app);
   const file = resolve(app, 'app.contract');
   const ui = resolve(app, 'ui.contract');
-  await writeFile(ui, macControlStyles(await readFile(ui, 'utf8')));
+  await writeFile(ui, macMenu(macControlStyles(await readFile(ui, 'utf8'))));
   const chat = resolve(app, 'chat.contract');
-  await writeFile(chat, macKeyframes(await readFile(chat, 'utf8')));
+  await writeFile(chat, macDrawer(macKeyframes(await readFile(chat, 'utf8'))));
   const contract = macToolbar(macKeyframes(macControlStyles(await readFile(file, 'utf8'))));
   // Like --module-previews, adapt only the host elements. Keep the enclosing
   // keyed loops, visibility, frame identity and camera state in Studio.
@@ -45,7 +45,7 @@ export async function stageMacStudio(source: string, app: string, projects: Map<
     'project-preview(previewUrl=url, route="", frameTitle="Live app preview", magnification=zoom, width="100%", height="100%", flex-shrink=0, testId="canvas-preview")',
   ];
   let count = 0;
-  const native = contract.replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,
+  const native = macEditorControls(macDrawer(contract)).replace(/^( +)iframe sandbox="allow-scripts allow-same-origin allow-forms" (.+)(?:\n\1  .+)*/gm,
     (block, indent) => {
       const index = block.includes('src=frame.previewSource') ? 0 : block.includes('scale=zoom') ? 2 : 1;
       if (index !== count++ || (index && !block.includes('src=url'))) throw Error('Unexpected Studio iframe');

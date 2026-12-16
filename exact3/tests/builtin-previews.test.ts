@@ -209,6 +209,13 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
       });
       expect(tracks(staged)).toEqual(expected);
     }
+    expect(ui).toContain('style Menu:\n  display="flex"');
+    for (const drawer of [chat, contract]) {
+      expect(drawer).not.toContain('role="complementary"');
+      expect(drawer).toMatch(/role="group" aria-label="(Chat|Native preview)"/);
+    }
+    expect(contract).toContain('row inert=preview flex=1');
+    expect(contract).toContain('testId="studio-preview" aria-label=`Preview · ${doc.screenName}` keydown=previewKey');
     expect(chat).not.toContain('studio-reply');
     expect(chat).toContain('reply-text(runs=e.replyRuns, source=e.text');
     expect(chat).toContain('replyRuns: string');
