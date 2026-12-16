@@ -114,6 +114,8 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Studio asks before switching to a saved app that takes over another project’s address. Canceling keeps both workspaces and their drafts unchanged. If the server changes while the prompt is open, choosing **New workspace** cannot rename or switch to a saved project.
+
 - Ember previews with fixture data no longer share unsaved form fields with live previews.
 
 - Mac Studio now records new Timeline entries with the actual date and time. Existing entries are unchanged.

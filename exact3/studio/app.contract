@@ -1409,6 +1409,11 @@ component Studio:
   task connectionRetry when appOffline && !pending(linked) key=connectionRevision:
     after(5000, recheckConnection)
   action confirmApp:
+    // A verified app may already have a workspace. Route that choice through
+    // Open so its confirmation uses this address and the saved project key.
+    requestOp = "open"
+    choiceName = doc.liveName
+    choiceUrl = doc.projectUrl
     send libraryChanged = library(doc.projectKey, "adopt", "", "", "", "", "", time.epochAtZero + performanceNow())
   action openLiveApp(decision: string):
     requestOp = "open"
@@ -1421,7 +1426,7 @@ component Studio:
   state choiceUrl = ""
   state choiceKey = ""
   state choiceMessage = ""
-  // "adopt,new" or "new": a different app at a project's address can only open in a new workspace.
+  // A known replacement opens its own saved workspace. It cannot adopt the previous app’s work.
   state choiceOptions = ""
   action decide(decision: string):
     let op = choiceOp
@@ -3348,8 +3353,8 @@ component Studio:
                       flex=1
                       min-width=0
                       testId="workspace-choice-message"
-                    button press=decide("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 testId="choice-new":
-                      text "New workspace"
+                    button press=decide(choiceOptions == "switch" ? `switch:${choiceKey}` : "new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 testId="choice-new":
+                      text (choiceOptions == "switch" ? "Open saved" : "New workspace")
                     if choiceOptions.includes("adopt"):
                       button press=decide("adopt") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip=`Use ${projectEntryName(doc.projects, choiceKey)} · Its screens, drafts and timeline belong to this app from now on` testId="choice-adopt":
                         text "Use saved"
@@ -3377,10 +3382,10 @@ component Studio:
                       min-width=0
                       testId="connection-message"
                     if linkState == "mismatch":
-                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in its own workspace · This project stays as it is" testId="open-live-app":
+                      button press=openLiveApp("separate") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in its own workspace · This project stays as it is" testId="open-live-app":
                         text (doc.liveName == "" ? "Open that app" : `Open ${doc.liveName}`)
                     if linkState == "confirm":
-                      button press=openLiveApp("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in a new workspace · This project stays as it is" testId="open-live-app":
+                      button press=openLiveApp("separate") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Open the running app in a new workspace · This project stays as it is" testId="open-live-app":
                         text "Open separately"
                       button press=confirmApp disabled=pending(libraryChanged) class=PrimaryButton data-look="primary" height=26 padding="0 10px" flex-shrink=0 hatch="control" data-tip="Use this app · Its screens, drafts and timeline belong to it from now on" testId="confirm-app":
                         text "Confirm"
@@ -4613,8 +4618,8 @@ component Studio:
                         testId="library-error"
                   if dialogChoice != "":
                     row gap=8 justify-content="flex-end" flex-wrap="wrap":
-                      button press=saveProjectAs("new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-new":
-                        text "Start a new workspace"
+                      button press=saveProjectAs(dialogOptions == "switch" ? `switch:${dialogChoice}` : "new") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-new":
+                        text (dialogOptions == "switch" ? "Open saved workspace" : "Start a new workspace")
                       if dialogOptions.includes("adopt"):
                         button press=saveProjectAs("adopt") disabled=pending(libraryChanged) class=SecondaryButton data-look="secondary" testId="choice-adopt":
                           text `Use ${projectEntryName(doc.projects, dialogChoice)}`

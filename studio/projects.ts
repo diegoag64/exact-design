@@ -43,19 +43,31 @@ export class ProjectWorkspace {
  *  `open`: the app's own workspace. `here`: connect the current workspace (untouched, or the person is editing this
  *  project's own address). `new`: a separate workspace. `choose`: existing work may or may not be this app, or another app
  *  took a project's address, so the person decides before anything changes: `options` lists what they may choose
- *  (`adopt` that work, or a `new` workspace); cancelling keeps everything as it is. */
-export type Resolution={kind:'open';key:string;adopt:boolean}|{kind:'here';adopt:boolean}|{kind:'new'}|{kind:'choose';key:string;message:string;options:('adopt'|'new')[]};
+ *  (`adopt` that work, start `new`, or `switch` to the detected app’s saved workspace); cancelling keeps everything as it is. */
+export type Resolution={kind:'open';key:string;adopt:boolean}|{kind:'here';adopt:boolean}|{kind:'new'}|{kind:'choose';key:string;message:string;options:('adopt'|'new'|'switch')[]};
 export type Intent='setup'|'connect'|'new';
 
 /** `here` is only ever the current workspace edited from its own settings; setup links and new connections always get a
  *  fresh key, so two tabs can never set up two apps in one starter workspace. `pristine` says the current workspace is
  *  the untouched starter: any other unconnected workspace holds work, so connecting an app to it is a choice. */
-export function resolveConnection(records:ProjectRecord[],current:ProjectRecord|null,url:string,live:LiveApp,intent:Intent,decision:''|'adopt'|'new',pristine=false):Resolution{
+export function resolveConnection(records:ProjectRecord[],current:ProjectRecord|null,url:string,live:LiveApp,intent:Intent,decision:''|'adopt'|'new'|'separate',pristine=false):Resolution{
   const address=projectUrl(url);
   // A verified app has one project: asking for a new workspace opens that one when it exists.
   const known=live.state==='verified'?records.find(r=>r.identity===live.identity):undefined;
-  if(known)return {kind:'open',key:known.key,adopt:false};
-  if(decision==='new')return {kind:'new'};
+  if(known){
+    // Once the move is confirmed both records can have the same URL. Reopening the
+    // app at its saved address must not ask about the paused project every time.
+    const previous=current?.url===address&&current.key!==known.key
+      ?current:known.url!==address&&records.find(r=>r.url===address);
+    // Only the notice's explicit Open action selects the running app.
+    // A New workspace reply may be for a server that has since stopped.
+    if(previous&&decision!=='separate'){
+      const app=live.name||known.name;
+      return {kind:'choose',key:known.key,options:['switch'],message:`${app} is running at ${address}, where “${previous.name}” ran before. Open “${known.name}” in its saved workspace? “${previous.name}” stays as it is.`};
+    }
+    return {kind:'open',key:known.key,adopt:false};
+  }
+  if(decision==='new'||decision==='separate')return {kind:'new'};
   const at=(r:ProjectRecord)=>r.url===address;
   const label=(r:ProjectRecord)=>`“${r.name}”`;
   const app=live.name||'this app';
