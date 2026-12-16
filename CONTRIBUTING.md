@@ -52,19 +52,34 @@ Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`
 The [pull request template](.github/pull_request_template.md) has four parts:
 
 - **Summary**: the problem and the resulting behavior. Link the related issue.
-- **Screenshots**: before and after images for any visible change. Take both at the same window size, zoom, and theme. Use a short recording for interactions such as drag, hover, or animation. If the change has no visible effect, write "Not applicable" and say why.
-
-  Add images and recordings as GitHub attachments: drag or paste them into the description or a comment. Keep PR proof captures outside the repository and use attachment URLs instead of branch links. If `gh pr edit --help` lists `--attach`, you can upload them from the CLI. Intentional README and documentation images may be committed under `docs/images/`.
+- **Visual review** — link the [PR artifact](#visual-review-artifacts) for visible changes. Otherwise write “Not applicable” with a short reason.
 - **Validation**: how you checked the change and what you saw, such as reproduction steps before and after a fix, or measurements for a performance change. List the commands you ran and their results, and anything you couldn't test. "Tests pass" on its own isn't enough.
 - **Checklist**: the conventions below.
 
 If an AI agent did some or all of the work, name the model and tool at the end of the description. Agent-written pull requests are welcome; you're responsible for having reviewed and run the change.
 
+## Visual review artifacts
+
+Use one [GitHub pull request artifact](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) named **Visual review**. It lives in the PR’s Artifacts tab and works without GitHub Actions.
+
+1. Capture the base and head at the same window size, zoom and theme. Use a short recording for motion or interaction. Keep the report and captures outside the repository. Note the commits, what changed and any missing evidence.
+2. Open the PR with “Visual review pending”. In the capture directory, write `review.md` with labelled comparisons using relative image references such as `![Before](./before.png)` and `![After](./after.png)`.
+3. Publish the report for the tested head. Set `PR_URL` to the PR URL and `HEAD_SHA` to the full tested commit ID. Supply one media flag per referenced file.
+
+   ```sh
+   gh pr-artifact publish "$PR_URL" --name "Visual review" --commit "$HEAD_SHA" \
+     --body-file review.md --attach ./before.png --attach ./after.png
+   gh pr-artifact list "$PR_URL" --commit current --json number,name,url
+   ```
+
+4. Verify the report with `gh pr-artifact view "$ARTIFACT_URL"` using the returned URL. Check the commit and media links, then replace the pending text with a link to the artifact. After a push, recheck the evidence and publish under the same name for the new head.
+5. If publishing fails, keep the report locally and explain the blocker in the PR. Keep screenshots and recordings out of the description and comments.
+
 ## Conventions
 
 - Add notable user-visible changes to [CHANGELOG.md](CHANGELOG.md) under **Unreleased**, grouped under Added, Changed, or Fixed.
 - Update the documentation that your change affects. Keep the root README focused on startup and documentation links.
-- Attach PR proof screenshots and recordings to the pull request. Store intentional README and documentation images under `docs/images/`.
+- Keep PR evidence in the Visual review artifact. Store intentional README and documentation images under `docs/images/`.
 - Generate `exact3/studio/icons.contract` from the vendored inputs. After changing the vendored icons, run `bun run icons`.
 - Keep the Exact SDK revision in `exact3/sdk.mjs` unchanged unless the pull request is an SDK upgrade.
 

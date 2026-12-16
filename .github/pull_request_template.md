@@ -2,18 +2,9 @@
 
 <!-- State the problem and the resulting behavior. Link the related issue, such as "Closes #12". -->
 
-## Screenshots
+## Visual review
 
-<!--
-For visible changes, add before and after images taken at the same window size, zoom, and theme.
-Use a short recording for interactions such as drag, hover, or animation.
-Drag or paste images into this description so GitHub stores them as attachments. Keep PR proof captures outside the branch. Intentional documentation images may be committed under docs/images/.
-If nothing visible changed, replace the table with "Not applicable" and a reason.
--->
-
-| Before | After |
-| --- | --- |
-|  |  |
+<!-- For visible changes, publish the Visual review artifact after opening the PR and link it here. Keep media in the artifact. If blocked, explain why it is pending. For nonvisual changes, write "Not applicable" and a reason. -->
 
 ## Validation
 
@@ -23,7 +14,7 @@ If nothing visible changed, replace the table with "Not applicable" and a reason
 
 - [ ] The title follows `<type>(<scope>): <summary>`, as described in [CONTRIBUTING.md](https://github.com/diegoag64/exact-design/blob/main/CONTRIBUTING.md#pull-request-title).
 - [ ] I ran the local checks for this change and listed them under Validation.
-- [ ] Visible changes include before and after screenshots attached to this PR, not committed, or the Screenshots section explains why they're missing.
+- [ ] Visual review links the verified PR artifact for this revision or explains why it is pending or inapplicable.
 - [ ] User-visible changes have an entry under Unreleased in `CHANGELOG.md`.
 - [ ] Affected documentation is updated.
 - [ ] This PR addresses one problem. Unrelated cleanup is in a separate PR.
