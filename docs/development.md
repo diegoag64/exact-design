@@ -120,7 +120,9 @@ Run `bun run build:exact3:macos` on a Mac with Xcode to build a signed developme
 
 Before cutover, verify AppKit keyboard focus and hover feedback on the full editor. Mac tree actions stay visible so users can find them without hovering. The web module supplies vertical resizing for the inspector textarea and whole-command selection for sign-in instructions. Verify equivalent native editing and selection before cutover.
 
-Before enabling the Exact3 macOS Studio, implement and verify native equivalents for the web module’s floating bar and label centering, swatch colors, layer text colors and sizes, corner radii, and progress offsets and transitions. The macOS host does not run the web module.
+**Canvas layers on Mac.** The [Mac adapter](../exact3/mac-controls.ts) binds ScreenLayer text color, font size and corner radius directly to the layer model. Web Studio reads the corresponding data attributes in its preview module. Check the blank Home artboard in both appearances. Heading and card text should keep their colors and sizes, and the card and button should have rounded corners.
+
+Before enabling the Exact3 macOS Studio, implement and verify native equivalents for the web module’s floating bar and label centering, swatch colors, and progress offsets and transitions. The macOS host does not run the web module.
 
 **Drawing surfaces.** The Contract column labeled `Design canvas` receives pointer input. Keep its `studio-marks` child transparent to pointer events. Studio uses [the canvas module](../exact3/studio-marks.js) to draw frame labels, selections and snap guides with [Studio’s renderer](../studio/render.ts). The publisher supplies strings for module properties, so convert booleans and numbers before drawing. The module also redraws when its box, pixel density or fonts change. For Exact3 macOS, [staging](../exact3/mac-marks.ts) replaces that child with [Contract guides](../exact3/mac-guides.contract) during snapped frame drags. They use the first matching target on each axis from the same scene that drives the drag. The native probe shares this component and Studio’s theme.
 
