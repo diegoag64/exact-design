@@ -879,7 +879,7 @@ try {
       passed++;
     }
     if (matches('tabs')) {
-      if (engine === browser) await projectTabs(engine, fixture);
+      if (!process.env.DISCOVERY_APP) await projectTabs(engine, fixture);
       else await withLocalApp(origin => projectTabs(engine, origin));
       console.log('PASS', name, 'independent edits across two Studio tabs, reload and project switch');
       passed++;
