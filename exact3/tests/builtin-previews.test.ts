@@ -186,6 +186,8 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     }
     expect(contract).toContain('width="100%" justify-content="center" pointer-events="none" z-index=2:\n                  row class=FloatingBar pointer-events="auto":');
     expect(contract).toContain('right=16 bottom=(canvasWidth >= 800 ? 16 : 72)');
+    expect(contract.match(/bottom=\(canvasWidth >= 800 \? 64 : 120\)/g)).toHaveLength(2);
+    expect(contract).toMatch(/derive nativeFit = .* - \(canvasWidth >= 800 \? 64 : 120\)/);
     expect(contract.match(/project-preview\(/g)).toHaveLength(3);
     expect(contract).toContain('shown=onboardFrameShown');
     expect(contract).toContain('magnification=zoom');
