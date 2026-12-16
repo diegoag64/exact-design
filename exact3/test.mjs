@@ -216,6 +216,12 @@ async function connection() {
       await page.waitForFunction(() => window.testPreviewReply === 'exact-design:preview-shown');
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    // The viewport changes before Contract stacks the preview below the list.
+    await page.waitForFunction(() => {
+      const row = document.querySelector('[data-testid="onboarding-screen-0"]');
+      const preview = document.querySelector('[data-testid="onboarding-preview-label"]');
+      return row && preview && row.getBoundingClientRect().bottom < preview.getBoundingClientRect().top;
+    });
     await checkTarget(get('onboarding-pick-0'));
     const row = await get('onboarding-screen-0').boundingBox();
     const previewLabel = await get('onboarding-preview-label').boundingBox();

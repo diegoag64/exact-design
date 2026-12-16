@@ -41,6 +41,26 @@ test('fixture frames isolate local storage and intercept only matching requests'
   await expect(context.fetch('https://blocked.test/')).rejects.toThrow('blocked');
 });
 
+test('only live Ember frames join the shared form controls channel',async()=>{
+  const bridge=await Bun.file(new URL('../exact3/published-preview.js',import.meta.url)).text();
+  const plan=crypto.randomUUID();
+  function connect(fixture:boolean){
+    const location=new URL('http://localhost/add?__ed_frame=food'+(fixture?'&__ed_state=signed-in':''));
+    const root:any={location,URL,URLSearchParams,crypto,BroadcastChannel,history:{replaceState(){}},
+      document:{currentScript:{dataset:{plan}},createElement:()=>({setAttribute(){}}),documentElement:{append(){}}},
+      addEventListener(){},setInterval(){},setTimeout(){}};
+    root.window=root;
+    if(fixture)runInNewContext(stateScript(previewState(signedIn)).replace(/^<script[^>]*>|<\/script>$/g,''),root);
+    runInNewContext(bridge,root);
+    return root.exact.connectControls(()=>{});
+  }
+  const live=connect(false),fixture=connect(true);
+  try{
+    expect(live).toBeDefined();
+    expect(fixture).toBeUndefined();
+  }finally{live?.destroy();fixture?.destroy();}
+});
+
 test('built-in previews signal readiness only on the editor port, regardless of load order',()=>{
   const origin='http://127.0.0.1:5273';
   const script=stateScript(previewState(signedIn),origin).replace(/^<script[^>]*>|<\/script>$/g,'');

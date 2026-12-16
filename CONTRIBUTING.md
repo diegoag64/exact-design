@@ -5,7 +5,7 @@ Thanks for your interest in Exact Design. The project is early, and its directio
 ## What to send
 
 - **Bug fixes.** Small fixes for obvious bugs can go straight to a pull request. For larger ones, link the issue that shows the bug.
-- **Performance improvements.** Very welcome. Include before and after measurements; see [Performance changes](#performance-changes).
+- **Performance improvements.** Very welcome. Include before and after measurements; see [Run checks locally](#run-checks-locally).
 - **Documentation fixes.**
 - **Anything else**, such as a new feature, a UI change, or a refactor: open an issue first so we can talk it through. Unplanned pull requests of this kind may be closed while the direction is still forming.
 

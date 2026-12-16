@@ -12,6 +12,8 @@ Compare phone, tablet, and desktop layouts on one canvas. Edit layout and appear
 
 Blank screens support editable layers and Contract export.
 
+Upgrading from Exact 2? [Check what happens to existing projects and drafts](docs/use-the-studio.md#upgrade-from-exact-2) before switching.
+
 ## Run locally
 
 Install Bun 1.4.5, Node.js, Git and Rust through rustup. From the repository root run

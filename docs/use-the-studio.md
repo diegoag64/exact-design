@@ -2,6 +2,16 @@
 
 Start the editor with the [README setup commands](../README.md#run-locally).
 
+## Upgrade from Exact 2
+
+1. In the old Studio, review any pending drafts and apply the changes you want to keep. Keep a copy of your project and workspace files if you need to revisit earlier drafts or history.
+2. Stop the old launcher. Run `bun run setup` and `bun run dev` from the updated repository. Open [Studio on port 5273](http://127.0.0.1:5273/). Ember runs on port 5274.
+3. [Reconnect your Exact3 app](#connect-your-app) and choose its screens. An Exact 2 server cannot provide source editing. Use the earlier checkout for Waymark, Lumen or apps that still require Exact 2.
+
+The new Studio leaves old workspace files untouched. It does not import screens, drafts or Timeline history from Exact 2. Web workspaces belong to the browser and origin that created them. Mac Studio keeps its own workspace in `~/Library/Application Support/Exact Design/Exact3`.
+
+Ember now opens a fresh journal on port 5274. Your old journal stays in the same browser profile on port 5174. To revisit it, run the old demo at its original address.
+
 ## Connect your app
 
 1. Run `exact dev` in your Exact3 web app’s folder. If the app is already running, keep that process open. Start web Studio with `bun run dev` from the Exact Design repository.

@@ -58,6 +58,7 @@ export function previewState(value:unknown):PreviewState{
 export function stateScript(state:PreviewState,editorOrigin?:string){
   const literal=(value:unknown)=>JSON.stringify(value).replaceAll('<','\\u003c').replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
   return `<script data-exact-design-state>(()=>{`+
+    `window.__exactDesignPreviewState=${literal(state.id)};`+
     `const m=new Map(${literal(Object.entries(state.store))});`+
     `const storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(String(k))??null,setItem:(k,v)=>m.set(String(k),String(v)),removeItem:k=>m.delete(String(k)),clear:()=>m.clear()};`+
     `Object.defineProperty(window,'localStorage',{configurable:true,get:()=>storage});`+

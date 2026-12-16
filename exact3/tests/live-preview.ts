@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { ElementBridge } from '../../tools/element-bridge';
+import { Readable } from 'node:stream';
+import { createInterface } from 'node:readline';
+import { ElementBridge, liveFrames } from '../../tools/element-bridge';
 
 export async function testLivePreview(dir: string) {
   let escaped = false;
@@ -45,12 +47,17 @@ export async function testLivePreview(dir: string) {
       await readFile(resolve(import.meta.dir, 'live-preview.swift'), 'utf8'),
     ].join('\n'));
     const run = Bun.spawn(['xcrun', 'swift', '-swift-version', '6', file, bridge.origin, other.origin],
-      { stdout: 'inherit', stderr: 'inherit' });
+      { stdout: 'pipe', stderr: 'inherit' });
+    let live = false;
+    for await (const line of createInterface({ input: Readable.fromWeb(run.stdout) })) {
+      if (line === 'check idle canvas') live = liveFrames(bridge.frames).some(frame => frame.frame === 'native-test');
+      else console.log(line);
+    }
     // Both modes try a cross-bridge redirect at startup and after load, then a download on a loaded page.
     if (await run.exited !== 0 || escaped || redirected !== 4 || downloaded !== 2)
       throw Error(`Live navigation check failed (escaped=${escaped}, redirects=${redirected}, downloads=${downloaded})`);
-    if (!bridge.frames.has('native-test')) throw Error('No inspector frame reported to the bridge');
-    console.log('PASS inspector registration on the project bridge');
+    if (!live) throw Error('Idle canvas lost its inspector connection');
+    console.log('PASS idle canvas remains available to the inspector');
   } finally {
     for (const server of [bridge.server, other.server, project, second]) server.stop(true);
   }

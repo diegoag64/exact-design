@@ -24,6 +24,12 @@ let phone = NSSize(width: 390, height: 844)
 preview.display(source, title: "Fixture", viewport: phone)
 waitFor("settled fixture") { ready == 1 }
 let first = preview.browser!
+// A mounted canvas must keep reporting its layers while the window is inactive.
+// Leave WebKit idle longer than the bridge expiry without waking it with a script.
+RunLoop.main.run(until: Date().addingTimeInterval(10))
+print("check idle canvas")
+fflush(stdout)
+
 
 @MainActor func evaluate(_ script: String) -> Any {
   var result: Any?

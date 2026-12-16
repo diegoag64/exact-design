@@ -109,6 +109,9 @@ export async function startMacData(root: string, helper: string, agents = agentS
       try {
         const body = await req.json();
         if (active !== session) return new Response(null, { status: 409 });
+        // The Mac host supplies elapsed time without a Unix epoch. Stamp
+        // Timeline operations at receipt, before any queued work or rebuild.
+        if (name === 'edit' || name === 'library' || name === 'design') body.timestamp = Date.now();
         const result = session.dispatch(name, body);
         if (name === 'chatAct' || name === 'chatRecord' || (name === 'design' && body?.op === 'apply')) {
           pending.add(result);

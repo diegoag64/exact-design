@@ -78,6 +78,9 @@ import WebKit
       config.websiteDataStore = .nonPersistent()
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
       if let viewport {
+        // Canvas layers remain selectable while the window is inactive.
+        // Suspension stops the inspector heartbeat and expires the frame.
+        config.preferences.inactiveSchedulingPolicy = .throttle
         config.userContentController.addUserScript(canvas(url, size: viewport))
       }
       clipsToBounds = true

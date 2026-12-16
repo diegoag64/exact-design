@@ -636,6 +636,27 @@ test('previews read their layer tree only after the page changes and send it onl
   expect(picks).toHaveLength(1);
   ack.resolve();await pick;
   expect(picks).toHaveLength(2);
+
+  // When push disconnects, polling also delivers selection commands. An
+  // inactive WebKit view may never run the requested animation frame.
+  context.events.onerror();
+  const elementId=sentTree().nodes[0].id;
+  let waitingForPaint=false;
+  context.requestAnimationFrame=()=>{waitingForPaint=true;return 1;};
+  context.fetch=async(url:string,init:any)=>{
+    const reply=await fetch(url,init);
+    return {ok:true,json:async()=>({...await reply.json(),commands:[
+      {op:'select',seq:1,id:elementId,plan:'plan-1'},
+    ]})};
+  };
+  const beforeSelection=posts.length;
+  void context.testClient.tick();
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(waitingForPaint).toBe(true);
+  void context.testClient.tick();
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(posts.length).toBe(beforeSelection+2);
+  expect(posts.at(-1).after).toBe(1);
 });
 
 test('feedback for the app plan waits for a report that carries it',async()=>{

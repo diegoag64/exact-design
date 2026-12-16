@@ -171,7 +171,7 @@ async function select(id,sequence){
   const el=nodes.get(id);if(!el?.isConnected||!document.getElementById('exact-inspect'))return;
   revealWithinFrame(el);
   await new Promise(requestAnimationFrame);
-  if(sequence!==selectionCommand)return;
+  if(sequence!==selectionCommand||!el.isConnected||!document.getElementById('exact-inspect'))return;
   const rect=el.getBoundingClientRect(),x=Math.max(1,Math.min(innerWidth-1,rect.left+rect.width/2)),y=Math.max(1,Math.min(innerHeight-1,rect.top+rect.height/2));
   // The inspector's gate receives the press. Keep descendants out of hit testing
   // briefly so a container can be selected even when children cover its padding.
@@ -196,7 +196,13 @@ async function deliver(task){
     }else if(task.id==='off')gate?.remove();
     unsettle();
   }
-  if(task.op==='select'){selectionCommand=task.seq;if(task.plan===globalThis.exact?.plan)await select(task.id,task.seq);}
+  if(task.op==='select'){
+    selectionCommand=task.seq;
+    // An inactive preview can pause animation frames. Keep polling for
+    // commands and reporting the tree while the outline waits for paint.
+    if(task.plan===globalThis.exact?.plan)void select(task.id,task.seq).catch(()=>{});
+  }
+  if(task.op==='inspect'&&task.id==='off')selectionCommand=task.seq;
   if(task.op==='deselect'){selectionCommand=task.seq;if(document.getElementById('exact-inspect')){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).clearStudioSelection?.();}}
   if(task.op==='outlines'){nativeInspector??=import('/__dev/inspect.js');(await nativeInspector).showStudioOutlines?.(task.id!=='hide');}
   if(task.op==='hover'&&(!task.page||task.page===page))hover(task.id,task.plan);

@@ -47,17 +47,22 @@ export async function testWorkspace(executable: string, dir: string) {
         const result = await command(socket, op, id, text);
         if (!result.ok) throw Error(id + ': ' + JSON.stringify(result));
       };
+      // AppKit can constrain the initial window to the available desktop.
+      // Wait for the second screen to change the fit from this window's starting zoom.
+      const zoomLabel = (texts: string[]) => texts.find(text => /^\d+%$/.test(text));
+      let initialZoom: string | undefined;
       if (pass === 'edit') {
-        await waitFor(texts => texts.includes('Home') && texts.includes('85%'));
+        const initial = await waitFor(texts => texts.includes('Home') && !!zoomLabel(texts));
+        initialZoom = zoomLabel(initial);
         await act('press', 'preview');
         await act('press', 'close-preview');
         await act('press', 'new-screen');
         await act('type', 'new-screen-name', name);
         await act('press', 'create-screen');
       }
-      const scene = await waitFor((texts, url) => !url.startsWith('/add-screen') && texts.includes(name) && !texts.includes('85%'));
+      const scene = await waitFor((texts, url) => !url.startsWith('/add-screen') && texts.includes(name) && !!zoomLabel(texts) && zoomLabel(texts) !== initialZoom);
       if (pass === 'edit') {
-        const fit = scene.find(text => /^\d+%$/.test(text));
+        const fit = zoomLabel(scene);
         if (!fit) throw Error('No zoom label');
         zoom = (parseInt(fit, 10) + 10) + '%';
         await act('press', 'zoom-in');

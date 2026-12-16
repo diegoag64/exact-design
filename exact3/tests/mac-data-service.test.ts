@@ -201,7 +201,12 @@ test('Mac editor authenticates sources, reuses streams and persists each workspa
           key = doc.projectKey;
           screens = doc.groups.length;
           const edit = (op: string) => post('edit', { timestamp: 12, op, value: '', id: '', y: 0, x: 0, key });
+          const started = Date.now();
           await edit('screen');
+          const history = await post('history', { key });
+          const created = Date.parse(history.entries.at(-1).time);
+          expect(created).toBeGreaterThanOrEqual(started);
+          expect(created).toBeLessThanOrEqual(Date.now());
           expect((await document()).groups.length).toBe(screens + 1);
           await edit('undo');
           expect((await document()).groups.length).toBe(screens);
