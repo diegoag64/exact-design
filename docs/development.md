@@ -11,7 +11,7 @@ bun run dev
 
 Open [Studio with Ember](http://127.0.0.1:5273/?connect=http://127.0.0.1:5274&name=Ember&viewports=Core&show=Today,Welcome,Onboarding%20Goal) or [Ember alone](http://127.0.0.1:5274/). The helper listens on 5275. Set `DESIGN_PORT` to change the first of the three consecutive loopback ports. Workspace data is stored in the browser under this origin.
 
-[Setup](../exact3/setup.ts) fetches the [pinned revision](../exact3/sdk.mjs) from the new `main` history into `.exact/exact3-sdk-<revision>`. To use a specific checkout, set `EXACT3` to its path. An explicit checkout must match the pin.
+[Setup](../exact3/setup.ts) uses the SDK checkout in `EXACT_ROOT` when it is set. Otherwise it uses the machine's shared checkout of the [pinned revision](../exact3/sdk.mjs) at `~/.exact/sdk/<revision>`, or fetches that revision from the new `main` history into `.exact/exact3-sdk-<revision>` when there is none. The checkout must match the pin. To try an SDK branch, set `EXACT_ROOT` to its checkout and `EXACT_UNPINNED=1`. Setup then builds into `.exact/exact3-target-unpinned-<folder>`.
 
 Rerun `bun run setup` and restart the launcher after a pin change or an edit to [the metadata reader](../exact3/metadata.rs). Setup builds the compiler, metadata reader and native TypeScript driver into `.exact/exact3-target-<revision>`. The first build for each pin takes longer because it generates fresh SDK tables and leaves earlier builds intact. The launcher checks the installed revision before running. Set `EXACT_TS_TOOLS_DIR` only if you have a matching driver, esbuild 0.28.2 and TypeScript 7.0.2.
 

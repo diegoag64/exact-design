@@ -18,7 +18,7 @@ function run(cmd: string[], cwd = root, capture = false) {
 }
 if (sdk === cache && !existsSync(sdk)) fetchSdk(sdk, revision);
 if (!matchesRevision(sdk))
-  throw Error('Set EXACT3 to an Exact3 checkout at ' + revision);
+  throw Error('Set EXACT_ROOT to an Exact checkout at ' + revision + ', or add EXACT_UNPINNED=1 for another revision.');
 if (!existsSync(resolve(sdk, 'node_modules/playwright-core/index.mjs')))
   run(['bun', 'install', '--frozen-lockfile'], sdk);
 // Use the reader built for this exact publisher, even when Cargo has
