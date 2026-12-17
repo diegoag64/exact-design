@@ -73,7 +73,19 @@ Run `CASE='^studio data publication' bun run test:exact3` for the [published dat
 
 **Chat replies.** Rerun `bun run setup` after upgrading the SDK. Setup copies the Markdown reader from the pinned web publisher's Cargo output. The launcher serves it at `/studio-reader.wasm` and the [reply module](../exact3/studio/modules/web/reply.js) loads it on the first assistant reply. When upgrading, check the reader's binary format against `web/src/live_reader.rs` in the SDK.
 
-The [built-in reader](https://github.com/expo/exact/blob/1ffdb6d584f46a5bb286c847d632f2dfa6cf5c4e/web/DATA.md#preview-a-selected-markdown-document) accepts gated data, wrappers, siblings and conditional Markdown in a keyed loop, including on client-routed pages. The [publication fixture](../exact3/tests/studio-data.contract) renders the same mixed transcript through that path and the Studio module. A plain sibling button can pass one row field to an action. The publisher still rejects Studio’s full transcript with interactive change cards and nested diffs (`web.static-required`), so the drawer uses the module. Links, images, values above 16 KiB or 512 pieces and replies without a working reader stay literal. Run `CASE='studio data publication|studio chat rendering|the chat changes' bun run test:exact3` to compare mixed rows with the built-in reader, check that only assistant replies are formatted in the Studio drawer, and exercise undo and the timeline.
+The [built-in reader](https://github.com/expo/exact/blob/1ffdb6d584f46a5bb286c847d632f2dfa6cf5c4e/web/DATA.md#preview-a-selected-markdown-document) supports gated data and client-routed pages. A keyed loop can wrap conditional Markdown and a plain button that passes one row field to an action. The [publication fixture](../exact3/tests/studio-data.contract) compares it with the Studio module on the same mixed transcript. The publisher still rejects the [full chat drawer](../exact3/studio/chat.contract) with `web.static-required`. The module shows literal text for links, images and replies over 16 KiB or 512 pieces. It also falls back to literal text if the reader fails.
+
+**When to remove the web reply module.** Track these three capabilities in the pinned SDK.
+
+- [expo/exact#5700](https://github.com/expo/exact/issues/5700) covers nested keyed lists for files and diff lines.
+- [expo/exact#5707](https://github.com/expo/exact/issues/5707) covers buttons whose labels, disabled state and `aria-expanded` depend on local state.
+- [expo/exact#5708](https://github.com/expo/exact/issues/5708) covers conditional buttons and plain text alongside Markdown so each transcript entry shows only its own controls.
+
+After an SDK upgrade, try replacing `studio-reply reply=e.text` with `text e.text markup="markdown"` in the full drawer. Keep the module until `bun run build` publishes the full drawer with the built-in reader and the following checks pass.
+
+1. Update the [macOS staging adapter](../exact3/mac-replies.ts) to match the new binding. It currently rewrites the exact `studio-reply` line. Preserve the native renderer until the separate macOS issue below is resolved.
+2. Run `CASE='studio data publication|studio chat rendering|the chat changes' bun run test:exact3`. Check that only assistant replies render Markdown and that unsupported content stays literal.
+3. Verify that messages, steps and change cards stay in order. Expand a diff and check its files and lines. Check **Show code**, **Hide code**, **Undo**, **Redo**, disabled controls and the timeline.
 
 On macOS the [reply adapter](../exact3/mac-replies.ts) reads the same pinned Markdown pieces in the local data service. The native publisher drops inline styles from a read-only Markdown label ([expo/exact#4854](https://github.com/expo/exact/issues/4854)), so Studio sends the pieces to a wrapping [AppKit label](../exact3/reply-text/macos/ReplyText.swift). The label applies weight, scale, italic, monospace and strikethrough and reports its measured height to Contract. Only outgoing assistant rows carry styled content. Unsupported replies and a missing reader fall back to literal text. Stored transcripts stay unchanged.
 
