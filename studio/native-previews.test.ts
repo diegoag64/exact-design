@@ -670,3 +670,49 @@ test('same-folder launchers retain their own frame after an edit, undo and resta
   await reopened.service.stop();
   await b.service.stop();
 });
+
+test('shutdown between frames preserves the committed pixels after undo and relaunch',async()=>{
+  const f=await fixture();
+  await f.app.start('original',frames);
+  const original=f.app.snapshot(frames).frames[0];
+  const path=new URL(original.shot).pathname.slice('/native/shot/'.length);
+  const pixels=async(service:NativePreviews)=>Buffer.from(await nativeShot(path,service).arrayBuffer());
+  const before=await pixels(f.service);
+  expect(before.length).toBeGreaterThan(0);
+  await f.service.stop();
+
+  await writeFile(join(f.appDir,'app.contract'),'edited');
+  const run:Runner=async(args,env,output)=>{
+    const result=await f.runner(args,env,output);
+    if(args.includes('--type=png')){
+      const file=args.at(-1)!;
+      await writeFile(file,Buffer.concat([await readFile(file),Buffer.from('edited')]));
+    }
+    return result;
+  };
+  const editing=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)});
+  const app=await editing.app(f.appDir);
+  let interrupted=false;
+  app.subscribe(()=>{
+    if(!interrupted&&app.done===1&&app.snapshot(frames).frames[0].state==='ready'){
+      interrupted=true;
+      void editing.stop();
+    }
+  });
+  await app.start('edit',frames);
+  await editing.stop();
+  expect(interrupted).toBe(true);
+  const editedPath=new URL(app.snapshot(frames).frames[0].shot).pathname.slice('/native/shot/'.length);
+  expect(Buffer.from(await nativeShot(editedPath,editing).arrayBuffer()).toString().endsWith('edited')).toBe(true);
+  await writeFile(join(f.appDir,'app.contract'),'first');
+  const reopened=new NativePreviews({...f.serviceOptions,target:new Simulators(f.runner,'darwin',fakeLease)});
+  const restored=await reopened.app(f.appDir);
+  await restored.start('undo',frames);
+  expect(restored.total).toBe(0);
+  expect(restored.snapshot(frames).frames[0]).toEqual(original);
+  expect(await pixels(reopened)).toEqual(before);
+  await restored.start('recapture',frames,['one']);
+  expect(nativeShot(editedPath,reopened).status).toBe(404);
+  expect(await pixels(reopened)).toEqual(before);
+  await reopened.stop();
+});

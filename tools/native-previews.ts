@@ -187,6 +187,11 @@ export class AppPreviews {
     const a=new AppPreviews(service,dir);
     await mkdir(join(a.captureDir,'shots'),{recursive:true});
     try{a.disk=JSON.parse(await readFile(join(a.captureDir,'state.json'),'utf8'));}catch{}
+    // Old frame-key filenames may already contain an interrupted refresh's pixels.
+    const files=new Set(await readdir(join(a.captureDir,'shots')));
+    for(const [key,shot] of Object.entries(a.disk.shots)){
+      if(!/^[a-f0-9]{64}\.png$/.test(shot.file)||!files.has(shot.file))delete a.disk.shots[key];
+    }
     return a;
   }
   async inputs(){
@@ -213,7 +218,17 @@ export class AppPreviews {
   async refresh(){const signature=await this.inputs();this.signature=signature;this.publish();return signature;}
   subscribe(fn:()=>void){this.listeners.add(fn);return ()=>this.listeners.delete(fn);}
   private publish(){for(const fn of this.listeners)fn();}
-  private async save(){await writeFile(join(this.captureDir,'state.json.tmp'),JSON.stringify(this.disk));await rename(join(this.captureDir,'state.json.tmp'),join(this.captureDir,'state.json'));}
+  private async save(){
+    await writeFile(join(this.captureDir,'state.json.tmp'),JSON.stringify(this.disk));
+    await rename(join(this.captureDir,'state.json.tmp'),join(this.captureDir,'state.json'));
+    // Jobs are serialized. Only reclaim unreferenced captures after committing
+    // the index, including leftovers from an earlier interrupted batch.
+    const shots=join(this.captureDir,'shots');
+    const keep=new Set(Object.values(this.disk.shots).map(shot=>shot.file));
+    for(const file of await readdir(shots).catch(()=>[])){
+      if(/^(?:[a-f0-9]{32}|[a-f0-9]{64})\.png$/.test(file)&&!keep.has(file))await unlink(join(shots,file)).catch(()=>{});
+    }
+  }
   /** A frame's state: a job's status while it runs or after it failed, else what its latest screenshot says. */
   private frameState(key:string):FrameStatus{const shot=this.disk.shots[key],status=this.statuses.get(key);return status?.state==='ready'||!status?(shot?(shot.signature===this.signature?'ready':'stale'):'empty'):status.state;}
   snapshot(frames:NativeFrame[],origin='http://127.0.0.1:5275'){
@@ -368,7 +383,8 @@ export class AppPreviews {
             // A tree read already confirmed the app in front; pixels cannot tell, so ask the device.
             if(!confirmed&&!await target.running(id,c.appId)){lose();throw quit();}
             const png=await readFile(pending);if(png.length<24||png.toString('hex',0,8)!=='89504e470d0a1a0a')throw new Error('Simulator returned an invalid PNG.');
-            const file=`${key}.png`;await rename(pending,join(this.captureDir,'shots',file));
+            // Keep the last committed image intact until the whole batch is saved.
+            const file=`${createHash('sha256').update(key).update(png).digest('hex')}.png`;await rename(pending,join(this.captureDir,'shots',file));
             this.disk.shots[key]={signature:c.signature,file,width:png.readUInt32BE(16),height:png.readUInt32BE(20),capturedAt:Date.now()};this.statuses.set(key,{state:'ready',error:''});
             // On a warm device, a runner that failed to open gets its one more try once a screen has settled.
             await runner();
