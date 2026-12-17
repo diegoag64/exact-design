@@ -145,6 +145,8 @@ Use **Preview** to scroll and interact with the full app at the viewport's devic
 
 ## Native previews
 
+For a [registered iOS app](development.md#native-ios-previews), open **Native preview**, select a simulator and appearance, and click **Capture**. Select another screen to capture its route. After saving source changes, click **Refresh** to replace the current image or **Refresh all** to capture missing and stale images. If the helper stops, restart it on the same port and click **Refresh**. An error can leave a previous capture visible.
+
 The bundled Ember project supports web previews at phone, tablet and desktop sizes. It has no iOS build for the Simulator or Expo. For web-only builds, the Native preview drawer says **Web preview only** and hides capture and Expo controls. On macOS, `bun run mac` launches Studio itself with separate workspace storage. Use `bun run mac --project=../my-app` to serve an editable project in the native workspace. Connect to the printed app address.
 
 ## Change the app by asking

@@ -1,3 +1,4 @@
+import {nativePreviews} from './native-previews';
 import {builds as exact3Builds} from './exact3-inspection';
 import {previewScreens} from './preview-screens';
 import { projectUrl, localPreview } from '../studio/project';
@@ -56,7 +57,7 @@ const expoModule=():Promise<ExpoModule>=>process.env.EXACT_DESIGN_TEST==='1'?imp
  *  app's preview, also have loopback origins. Programs send no Origin. Test launchers use private ports and a fixture. */
 const fromStudio=(origin:string|null,studioPort:number)=>!origin||process.env.EXACT_DESIGN_TEST==='1'||[`http://127.0.0.1:${studioPort}`,`http://localhost:${studioPort}`].includes(origin);
 export function startDiscoveryServer(port=5275,studioPort: number | null=5273,agents?:import('./agent-chat').AgentService,attach?:(origin:string)=>Promise<unknown>) {
-  return Bun.serve({hostname:'127.0.0.1',port,maxRequestBodySize:524288,idleTimeout:255,
+  const server=Bun.serve({hostname:'127.0.0.1',port,maxRequestBodySize:524288,idleTimeout:255,
     async fetch(req) {
       const url=new URL(req.url), origin=req.headers.get('origin');
       // The native launcher calls this private helper directly. No browser origin is trusted.
@@ -119,6 +120,10 @@ export function startDiscoveryServer(port=5275,studioPort: number | null=5273,ag
       }
     }
   });
+  // Web helpers bind a unique port. The single locked Mac workspace binds
+  // an ephemeral port, so use its stable identity instead.
+  nativePreviews.options.launcher=studioPort===null?'mac':'web-'+server.port;
+  return server;
 }
 if(import.meta.main) {
   if(process.env.EXACT_DESIGN_TEST==='1') (await import('./discovery-fixture')).startDiscoveryFixture();

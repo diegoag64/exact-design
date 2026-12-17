@@ -444,6 +444,16 @@ if (!buildOnly) {
     for (const server of [...servers, fixture, manual]) server.stop(true);
     process.exit(code);
   }
+  let stopping = false;
+  const shutdown = async () => {
+    if (stopping) return;
+    stopping = true;
+    for (const server of servers) server.stop(true);
+    await (await import('../tools/expo-sessions')).stopSimulators();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
   for (const app of apps) {
     if (!folders.length) app.link.searchParams.set('show', 'Today,Welcome,Onboarding Goal');
     console.log('Editable project:', app.dir, app.link.href);

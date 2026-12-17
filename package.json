@@ -8,6 +8,7 @@
   },
   "scripts": {
     "setup": "bun exact3/setup.ts",
+    "setup:ios": "bun exact3/setup.ts --ios",
     "dev": "bun exact3/run.ts",
     "mac": "lockf -t 0 \"$HOME/Library/Application Support/Exact Design Exact3.lock\" bun exact3/run.ts --dev-macos",
     "build": "bun exact3/run.ts --build",

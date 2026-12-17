@@ -1,11 +1,12 @@
 import {deflateSync} from 'node:zlib';
 import {nativeDevice} from '../studio/devices';
 type Frame={id:string;state:string;shot:string;width:number;height:number;capturedAt:number;error:string};
+let offline=false;
 const cache=new Map<string,Frame>(),runs=new Set<string>(),built=new Set<string>();
 const key=(project:string,f:{device:string;route:string;appearance?:string})=>JSON.stringify([project,f.device,f.route,f.appearance??'light']);
 /** Deterministic SSE fixture: never invokes a native build or simulator. */
 export function nativeScreens(body:any,request:Request):Response {
-  if(body?.mode==='reset'){cache.clear();runs.clear();built.clear();return Response.json({ok:true});}
+  if(body?.mode==='reset'){cache.clear();runs.clear();built.clear();offline=body.offline===true;return Response.json({ok:true});}
   if(!body||typeof body.project!=='string'||!Array.isArray(body.frames))return new Response('Invalid native request',{status:400});
   const frames:Frame[]=body.frames.map((f:any)=>({...cache.get(key(body.project,f))??{state:'empty',shot:'',width:0,height:0,capturedAt:0,error:''},id:f.id}));
   const run=JSON.stringify([body.project,body.run]),fresh=!!body.run&&!runs.has(run);
@@ -18,10 +19,11 @@ export function nativeScreens(body:any,request:Request):Response {
     let done=0,phase='capture',progress=-1;
     // The first capture job for a project builds, with no fraction like a real build, then the build is done.
     const steps=[{id:'build',label:'Build app',state:'pending',detail:''},{id:'device',label:'Prepare simulator',state:'skipped',detail:'Already running'},{id:'capture',label:'Capture',state:'pending',detail:''}];
-    const emit=(state:'working'|'idle',message:string)=>{if(!closed)controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({state,phase:state==='working'?phase:'',message,error:'',done,total:jobs.length,steps:state==='working'?steps:[],progress:state==='working'?progress:-1,elapsed:state==='working'?1:0,estimate:0,frames})}\n\n`));};
+    const emit=(state:'working'|'idle'|'unavailable',message:string)=>{if(!closed)controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({state,phase:state==='working'?phase:'',message,error:'',done,total:jobs.length,steps:state==='working'?steps:[],progress:state==='working'?progress:-1,elapsed:state==='working'?1:0,estimate:0,frames})}\n\n`));};
     const working=()=>{if(phase==='capture'){steps[2]={...steps[2]!,state:'active',detail:`${Math.min(done+1,jobs.length)} of ${jobs.length}`};progress=done/jobs.length;}emit('working',phase==='build'?'Building Native app for iOS…':`Capturing ${Math.min(done+1,jobs.length)} of ${jobs.length}…`);};
     const stop=()=>{closed=true;clearTimeout(timer);try{controller.close();}catch{}};
     request.signal.addEventListener('abort',stop,{once:true});
+    if(offline){emit('unavailable','Helper disconnected.');return;}
     if(!fresh){emit('idle','');return;}
     if(!jobs.length){emit('idle','Native previews are up to date.');return;}
     jobs.forEach(({frame})=>{frame.state='queued';});

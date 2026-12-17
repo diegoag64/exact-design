@@ -5,11 +5,12 @@ import {mkdtemp,writeFile,mkdir,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {NativePreviews,BuildProgress,nativeScreens,nativeShot,nativeRequest,frameKey,type NativeOptions} from '../tools/native-previews';
-import {Simulators,selectRuntime,availableMemory,deviceParallelism,BOOT_MEMORY,type Runner} from '../tools/simulators';
+import {Simulators,leaseSimulator,selectRuntime,availableMemory,deviceParallelism,BOOT_MEMORY,type Runner} from '../tools/simulators';
 import {NativeReadiness,parseBmp,pixelChange,identity,type Readiness,type Outcome,type Mark,type TouchSession} from '../tools/native-readiness';
 import {readRoutes} from '../tools/discovery-server';
 import {ExpoSessions} from '../tools/expo-sessions';
 
+const fakeLease=()=>()=>{};
 const type='com.apple.CoreSimulator.SimDeviceType.iPhone-17';
 const runtimes=[{identifier:'com.apple.CoreSimulator.SimRuntime.iOS-27-1',version:'27.1',isAvailable:true,supportedDeviceTypes:[{identifier:'Duo'}]},{identifier:'com.apple.CoreSimulator.SimRuntime.iOS-27-0',version:'27.0',isAvailable:true,supportedDeviceTypes:[{identifier:type}]}];
 const frames=[{id:'one',device:'native-iphone-17',route:'/'},{id:'two',device:'native-iphone-17',route:'/diary/add'}];
@@ -46,7 +47,7 @@ async function fixture(options:{noXcode?:boolean;low?:boolean;buildFail?:boolean
   };
   // The service's clock: real time moved by `clock.offset`, so a test can step past the cold window.
   const clock={offset:0};
-  const serviceOptions:NativeOptions={now:()=>Date.now()+clock.offset,memory:async()=>undefined,run:runner,target:new Simulators(runner,'darwin'),cache:join(dir,'cache'),apps:[appDir],readiness:fakeReadiness(calls,options.outcome,options.via),reduceMotion:true,free:async()=>options.low?5*1024**3:100*1024**3,fetch:(async()=>Response.json(config)) as typeof fetch,...options.service};
+  const serviceOptions:NativeOptions={now:()=>Date.now()+clock.offset,memory:async()=>undefined,run:runner,target:new Simulators(runner,'darwin',fakeLease),cache:join(dir,'cache'),apps:[appDir],readiness:fakeReadiness(calls,options.outcome,options.via),reduceMotion:true,free:async()=>options.low?5*1024**3:100*1024**3,fetch:(async()=>Response.json(config)) as typeof fetch,...options.service};
   const service=new NativePreviews(serviceOptions);
   return {service,app:await service.app(appDir),appDir,calls,runner,sim,booted,clock,serviceOptions};
 }
@@ -59,15 +60,15 @@ const shots=(calls:Call[])=>calls.filter(c=>c.args.includes('--type=png'));
 
 test('runtime selection respects supported device types before version',()=>{expect(selectRuntime(runtimes,type)?.version).toBe('27.0');expect(selectRuntime(runtimes,'Duo')?.version).toBe('27.1');expect(selectRuntime(runtimes,'missing')).toBeUndefined();});
 test('reuse exact managed device and never boot, change or stop foreign devices',async()=>{
-  const f=await fixture();const sim=new Simulators(f.runner,'darwin');const id=await sim.destination('iPhone 17',type);expect(id).toBe('owned');await sim.boot(id);await sim.stop();
+  const f=await fixture();const sim=new Simulators(f.runner,'darwin',fakeLease);const id=await sim.destination('iPhone 17',type);expect(id).toBe('owned');await sim.boot(id);await sim.stop();
   expect(f.calls.some(c=>c.args.includes('create'))).toBe(false);expect(f.calls.some(c=>c.args.includes('foreign'))).toBe(false);
   for(const act of [()=>sim.boot('foreign'),()=>sim.open('foreign','web+ember://'),()=>sim.launch('foreign','dev.test.ember'),()=>sim.approve('foreign','web+ember','dev.test.ember'),()=>sim.reduceMotion('foreign',true),()=>sim.setAppearance('foreign','dark'),()=>sim.install('foreign','/x.app'),()=>sim.screenshot('foreign','/tmp/x.png')])await expect(act()).rejects.toThrow('unmanaged');
   expect(f.calls.some(c=>c.args.includes('foreign'))).toBe(false);
 });
-test('stop shuts down only simulators this helper booted',async()=>{const f=await fixture();const sim=new Simulators(f.runner,'darwin');await sim.destination('iPhone 17',type);await sim.boot('owned');await sim.boot('owned');await sim.stop();expect(named(f.calls,'shutdown').map(c=>c.args[2])).toEqual(['owned']);
-  const again=new Simulators(f.runner,'darwin');await again.destination('iPhone 17',type);expect(await again.boot('owned')).toBe(false);await again.stop();expect(named(f.calls,'shutdown')).toHaveLength(1);});
+test('stop shuts down only simulators this helper booted',async()=>{const f=await fixture();const sim=new Simulators(f.runner,'darwin',fakeLease);await sim.destination('iPhone 17',type);await sim.boot('owned');await sim.boot('owned');await sim.stop();expect(named(f.calls,'shutdown').map(c=>c.args[2])).toEqual(['owned']);
+  const again=new Simulators(f.runner,'darwin',fakeLease);await again.destination('iPhone 17',type);expect(await again.boot('owned')).toBe(false);await again.stop();expect(named(f.calls,'shutdown')).toHaveLength(1);});
 test('scheme approval writes the launch services key and rejects bad schemes and bundle ids',async()=>{
-  const f=await fixture();const sim=new Simulators(f.runner,'darwin');await sim.destination('iPhone 17',type);await sim.approve('owned','web+ember','dev.test.ember');
+  const f=await fixture();const sim=new Simulators(f.runner,'darwin',fakeLease);await sim.destination('iPhone 17',type);await sim.approve('owned','web+ember','dev.test.ember');
   expect(f.calls.at(-1)!.args).toEqual([SIMCTL,'spawn','owned','defaults','write','com.apple.launchservices.schemeapproval','com.apple.CoreSimulator.CoreSimulatorBridge-->web+ember','-string','dev.test.ember']);
   const count=f.calls.length;
   for(const scheme of ['','1ember','web ember','web+ember;rm','a/b','x"y'])await expect(sim.approve('owned',scheme,'dev.test.ember')).rejects.toThrow('not a URL scheme');
@@ -104,8 +105,8 @@ test('a booted device is prepared once per helper process; one shut down since i
   for(const name of ['boot','bootstatus','status_bar','install','launch'])expect(first.filter(n=>n===name)).toHaveLength(1);
   expect(f.calls.filter(c=>c.args.includes('com.apple.launchservices.schemeapproval'))).toHaveLength(1);expect(f.calls.filter(c=>c.args.includes('ReduceMotionEnabled'))).toHaveLength(2);// read, then write
   const before=f.calls.length;await f.app.start('b',frames,['one','two']);const second=f.calls.slice(before);
-  // Only the job's device listing, the links, the readiness waits and the screenshots.
-  expect([...new Set(second.map(op))].sort()).toEqual(['io','list','mark','openurl','prepare','wait']);expect(second.filter(c=>op(c)==='list').map(c=>c.args.slice(1))).toEqual([['list','devices','-j']]);
+  // Only the device listing, bundle and appearance checks, links, the readiness waits and the screenshots.
+  expect([...new Set(second.map(op))].sort()).toEqual(['get_app_container','io','list','mark','openurl','prepare','ui','wait']);expect(second.filter(c=>op(c)==='list').map(c=>c.args.slice(1))).toEqual([['list','devices','-j']]);
   expect(f.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','ready']);
   // Shut down behind the helper's back: boot, status bar, approval, Reduce Motion, appearance and launch again.
   f.booted.delete('owned');f.sim.running=false;const third=f.calls.length;await f.app.start('c',frames,['one']);const again=f.calls.slice(third);
@@ -235,7 +236,7 @@ test('SDK app manifest rewrites conservatively require one extra build',async()=
 test('failed Xcode versions from a status poll recover without restarting the helper',async()=>{
   const f=await fixture();let missing=true;
   const run:Runner=async(args,env)=>{if(args[0]==='xcodebuild'&&missing)throw new Error('Xcode not selected');return f.runner(args,env);};
-  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin')});const app=await service.app(f.appDir);
+  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)});const app=await service.app(f.appDir);
   await expect(app.refresh()).rejects.toThrow('Xcode not selected');missing=false;
   await app.start('retry',frames);expect(app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','ready']);
 });
@@ -260,7 +261,7 @@ test('shutdown after an active readiness step skips the remaining frames and res
 test('different projects serialize all simulator work through one service',async()=>{
   const f=await fixture(),g=await fixture(),entered=deferred(),release=deferred();let first=true;
   const run:Runner=async(args,env)=>{if(first&&args.includes('--type=png')){first=false;entered.resolve();await release.promise;}return f.runner(args,env);};
-  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin')});
+  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)});
   const a=await service.app(f.appDir),b=await service.app(g.appDir);const firstJob=a.start('first',frames);await entered.promise;
   const count=f.calls.length,secondJob=b.start('second',frames);
   expect(b.snapshot(frames)).toMatchObject({state:'working',phase:'queued',message:'Waiting for native refresh…',error:'',done:0,total:0});
@@ -287,7 +288,7 @@ test('an interleaved queued refresh stays working after its earlier job complete
     if(args.includes('--type=png')){captures++;if(captures===1){firstEntered.resolve();await firstRelease.promise;}else if(captures===2){secondEntered.resolve();await secondRelease.promise;}}
     return f.runner(args,env);
   };
-  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin')}),a=await service.app(f.appDir),b=await service.app(g.appDir);
+  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)}),a=await service.app(f.appDir),b=await service.app(g.appDir);
   const first=a.start('a-first',frames,['one']);await firstEntered.promise;const activePhase=a.snapshot(frames).phase;
   const middle=b.start('b',frames,['one']),last=a.start('a-last',frames,['one']);
   expect(a.snapshot(frames).phase).toBe(activePhase);firstRelease.resolve();await secondEntered.promise;
@@ -304,7 +305,7 @@ test('projects sharing a bundle ID reinstall their own build when switching back
     if(args.includes('--type=png'))captured.push(installed);
     return f.runner(args,env);
   };
-  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin')});
+  const service=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)});
   const a=await service.app(f.appDir),b=await service.app(g.appDir);
   await a.start('a',frames,['one']);await b.start('b',frames,['one']);await a.start('a-again',frames,['one']);
   expect(named(f.calls,'install')).toHaveLength(3);expect(captured).toHaveLength(3);
@@ -349,7 +350,7 @@ test('a screen that does not settle is retried once from the root, then fails an
   expect(opened(f.calls).slice(1)).toEqual(['web+ember://','web+ember://diary/add','web+ember://','web+ember://diary/add']);
   slow=false;await f.app.start('c',frames);expect(f.app.snapshot(frames).frames[1].state).toBe('ready');expect(opened(f.calls).at(-1)).toBe('web+ember://diary/add');
 });
-for(const [name,options,expected,state]of [ ['no Xcode',{noXcode:true},'need Xcode with the iOS Simulator','unavailable'],['low disk',{low:true},'5.0 GB free','error'],['build failure',{buildFail:true},'Full log:','error'],['missing protocol handler',{handler:false},'protocol_handlers','error']] as const)test(name,async()=>{const f=await fixture(options);await f.app.start('a',frames);expect(f.app.state).toBe(state);expect(f.app.error).toContain(expected);});
+for(const [name,options,expected,state]of [ ['no Xcode',{noXcode:true},'need Xcode with the iOS Simulator','unavailable'],['low disk',{low:true},'5.0 GB free','error'],['build failure',{buildFail:true},'Full log:','error']] as const)test(name,async()=>{const f=await fixture(options);await f.app.start('a',frames);expect(f.app.state).toBe(state);expect(f.app.error).toContain(expected);});
 test('app exit marks capture error and relaunches for the next screen',async()=>{const f=await fixture({quit:true,via:'pixel'});await f.app.start('a',frames);expect(f.app.snapshot(frames).frames.map(f=>f.error)).toEqual(['Ember quit while opening /','Ember quit while opening /diary/add']);expect(named(f.calls,'launch')).toHaveLength(2);
   const g=await fixture({outcome:url=>url==='web+ember://diary/add'?'quit':'ready'});await g.app.start('a',frames);expect(g.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','error']);expect(g.app.snapshot(frames).frames[1].error).toBe('Ember quit while opening /diary/add');
   // A quit is retried once after making sure the app runs: reset, then the link again.
@@ -373,7 +374,7 @@ test('requests carry capture ids and per-frame appearance',()=>{
 test('discovery excludes protocol landing route only',async()=>{const result=await readRoutes('http://localhost:1234',(async(url:any)=>Response.json(String(url).endsWith('manifest.json')?{protocol_handlers:[{protocol:'web+ember',url:'/open?u=%s'}]}:{routes:[{name:'Open',pattern:'/open'},{name:'Today',pattern:'/'},{name:'Add',pattern:'/diary/add'}]})) as typeof fetch);expect(result.map(r=>r.route)).toEqual(['/','/diary/add']);});
 test('missing runtime is unavailable and unsupported device errors only its frames',async()=>{
   const f=await fixture();const noRuntime:Runner=(args,env)=>args.join(' ').includes('list runtimes')?Promise.resolve('{"runtimes":[]}'):f.runner(args,env);
-  const service=new NativePreviews({target:new Simulators(noRuntime,'darwin'),run:noRuntime,readiness:fakeReadiness(f.calls),cache:join(f.appDir,'.cache')});const app=await service.app(f.appDir);await app.start('none',frames);expect(app.state).toBe('unavailable');expect(app.error).toContain('No installed iOS Simulator runtime');
+  const service=new NativePreviews({target:new Simulators(noRuntime,'darwin',fakeLease),run:noRuntime,readiness:fakeReadiness(f.calls),cache:join(f.appDir,'.cache')});const app=await service.app(f.appDir);await app.start('none',frames);expect(app.state).toBe('unavailable');expect(app.error).toContain('No installed iOS Simulator runtime');
   const mixed=[{id:'ipad',device:'native-ipad-pro-11',route:'/'},frames[0]];await f.app.start('unsupported',mixed);const snapshot=f.app.snapshot(mixed);expect(snapshot.frames[0].error).toContain('No installed iOS Simulator runtime supports');expect(snapshot.frames[1].state).toBe('ready');expect(snapshot).toMatchObject({done:2,total:2});
 });
 test('new tokens queue behind the active job and restart retains shots but reinstalls before capture',async()=>{
@@ -383,7 +384,7 @@ test('new tokens queue behind the active job and restart retains shots but reins
 });
 test('device creation ignores names with wrong type or runtime',async()=>{
   const calls:string[][]=[];const run:Runner=async args=>{calls.push(args);if(args.join(' ')==='xcrun --find simctl')return SIMCTL;if(args.includes('runtimes'))return JSON.stringify({runtimes});if(args.includes('devices'))return JSON.stringify({devices:{[runtimes[0].identifier]:[{name:'Exact Design iPhone 17',deviceTypeIdentifier:type,isAvailable:true,udid:'wrong-runtime'}],[runtimes[1].identifier]:[{name:'Exact Design iPhone 17',deviceTypeIdentifier:'Duo',isAvailable:true,udid:'wrong-type'}]}});return 'new-owned';};
-  expect(await new Simulators(run,'darwin').destination('iPhone 17',type)).toBe('new-owned');expect(calls.at(-1)).toEqual([SIMCTL,'create','Exact Design iPhone 17',type,runtimes[1].identifier]);
+  expect(await new Simulators(run,'darwin',fakeLease).destination('iPhone 17',type)).toBe('new-owned');expect(calls.at(-1)).toEqual([SIMCTL,'create','Exact Design iPhone 17',type,runtimes[1].identifier]);
 });
 test('parallelism drives every device up to the cap and needs memory only for devices that are not booted',()=>{
   expect(deviceParallelism({devices:4,cold:0,cap:4})).toBe(4);expect(deviceParallelism({devices:6,cold:0,cap:4})).toBe(4);
@@ -543,4 +544,175 @@ test('web-only projects report unsupported before a capture is requested', async
     abort.abort();
     webBuilds.delete(project);
   }
+});
+
+test('a local web build needs the same registered folder for simulator capture', async () => {
+  const f = await fixture();
+  const origin = 'http://127.0.0.1:6174';
+  try {
+    webBuilds.set(origin, { dir: f.appDir } as Build);
+    expect(await f.service.project(origin)).toBe(f.app);
+    const other = await fixture();
+    webBuilds.set(origin, { dir: other.appDir } as Build);
+    await expect(f.service.project(origin)).rejects.toThrow('simulator build');
+    webBuilds.set(origin, { dir: f.appDir, dev: {} } as Build);
+    await expect(f.service.project(origin)).rejects.toThrow('simulator build');
+  } finally {
+    webBuilds.delete(origin);
+  }
+});
+
+test('apps without custom handlers open absolute paths on their own SDK scheme', async () => {
+  const f = await fixture({handler:false, via:'pixel'});
+  await f.app.start('capture', frames);
+  expect(builds(f.calls)[0].args.slice(3)).toEqual(['simulator','core','--manifest-id']);
+  expect(opened(f.calls)).toEqual(['exact3-dev-test-ember:///', 'exact3-dev-test-ember:///diary/add']);
+});
+
+test('refresh reinstalls a replaced or removed simulator bundle without rebuilding', async () => {
+  const f = await fixture();
+  const target = f.service.target;
+  let path = 'original';
+  target.container = async () => {
+    if (!path) throw Error('Uninstalled');
+    return path;
+  };
+  const install = target.install.bind(target);
+  target.install = async (id, bundle) => {
+    await install(id, bundle);
+    path = 'original';
+  };
+  await f.app.start('first', frames);
+  for (const changed of ['another app', '']) {
+    path = changed;
+    await f.app.start('retry ' + changed, frames, ['two']);
+    expect(path).toBe('original');
+    expect(f.app.snapshot(frames).frames[1].state).toBe('ready');
+  }
+  expect(named(f.calls,'install')).toHaveLength(3);
+  expect(builds(f.calls)).toHaveLength(1);
+});
+
+test('launchers hold separate simulators through shutdown and release them for reuse',async()=>{
+  const f=await fixture();
+  const held=new Set<string>();
+  const lease=(id:string)=>{
+    if(process.platform==='darwin')return leaseSimulator(id,join(f.appDir,'locks'));
+    if(held.has(id))return undefined;
+    held.add(id);
+    return ()=>{held.delete(id);};
+  };
+  const run:Runner=async args=>args[1]==='create'?'second':f.runner(args);
+  const first=new Simulators(run,'darwin',lease),second=new Simulators(run,'darwin',lease);
+  const select=(sim:Simulators)=>sim.destination('iPhone 17',type);
+  try{
+    await first.boot(await select(first));
+    expect(await select(second)).toBe('second');
+    await second.boot('second');
+    await first.stop();
+    expect(named(f.calls,'shutdown').map(c=>c.args[2])).toEqual(['owned']);
+    await second.open('second','test:///');
+    expect(await select(first)).toBe('owned');
+  }finally{await first.stop();await second.stop();}
+  expect(named(f.calls,'shutdown').map(c=>c.args[2])).toEqual(['owned','second']);
+});
+
+test('warm light refresh corrects an external dark switch before capture',async()=>{
+  const f=await fixture();
+  await f.app.start('initial',frames);
+  f.sim.appearance='dark';
+  const before=f.calls.length;
+  await f.app.start('refresh',frames,['one']);
+  const actions=f.calls.slice(before).filter(c=>op(c)==='ui'||c.args.includes('--type=png'));
+  expect(actions.map(c=>op(c)==='ui'?c.args[4]??'read':'shot')).toEqual(['read','light','shot']);
+  expect(f.app.snapshot(frames).frames[0].state).toBe('ready');
+});
+
+test('same-folder launchers retain their own frame after an edit, undo and restart',async()=>{
+  const f=await fixture();
+  const launch=async(port:number,marker:number)=>{
+    const run:Runner=async(args,env,output)=>{
+      const result=await f.runner(args,env,output);
+      if(args.includes('--type=png')){
+        const path=args.at(-1)!;
+        await writeFile(path,Buffer.concat([await readFile(path),Buffer.from([marker])]));
+      }
+      return result;
+    };
+    const service=new NativePreviews({...f.serviceOptions,launcher:'web-'+port,run,target:new Simulators(run,'darwin',fakeLease)});
+    const app=await service.app(f.appDir);
+    const frame=()=>app.snapshot(frames).frames[0];
+    const pixels=async()=>{
+      const path=new URL(frame().shot).pathname.slice('/native/shot/'.length);
+      return Buffer.from(await nativeShot(path,service).arrayBuffer());
+    };
+    return {service,app,frame,pixels};
+  };
+  const a=await launch(5273,1);
+  await a.app.start('first',frames);
+  const original=await a.pixels();
+  await writeFile(join(f.appDir,'app.contract'),'edited');
+  const b=await launch(6273,2);
+  await b.app.start('edit',frames);
+  expect((await b.pixels()).at(-1)).toBe(2);
+  await writeFile(join(f.appDir,'app.contract'),'first');
+  await a.app.start('undo',frames);
+  expect(a.frame().state).toBe('ready');
+  expect(await a.pixels()).toEqual(original);
+  expect(new Set(builds(f.calls).map(c=>c.env?.EXACT_DESIGN_CAPTURE_KEY)).size).toBe(2);
+  expect(a.app.dir).toBe(b.app.dir); // Expo account stays with the project.
+  await a.service.stop();
+  const reopened=await launch(5273,3);
+  await reopened.app.start('restart',frames);
+  expect(reopened.app.total).toBe(0);
+  expect(await reopened.pixels()).toEqual(original);
+  expect(builds(f.calls)).toHaveLength(2);
+  await reopened.service.stop();
+  await b.service.stop();
+});
+
+test('shutdown between frames preserves the committed pixels after undo and relaunch',async()=>{
+  const f=await fixture();
+  await f.app.start('original',frames);
+  const original=f.app.snapshot(frames).frames[0];
+  const path=new URL(original.shot).pathname.slice('/native/shot/'.length);
+  const pixels=async(service:NativePreviews)=>Buffer.from(await nativeShot(path,service).arrayBuffer());
+  const before=await pixels(f.service);
+  expect(before.length).toBeGreaterThan(0);
+  await f.service.stop();
+
+  await writeFile(join(f.appDir,'app.contract'),'edited');
+  const run:Runner=async(args,env,output)=>{
+    const result=await f.runner(args,env,output);
+    if(args.includes('--type=png')){
+      const file=args.at(-1)!;
+      await writeFile(file,Buffer.concat([await readFile(file),Buffer.from('edited')]));
+    }
+    return result;
+  };
+  const editing=new NativePreviews({...f.serviceOptions,run,target:new Simulators(run,'darwin',fakeLease)});
+  const app=await editing.app(f.appDir);
+  let interrupted=false;
+  app.subscribe(()=>{
+    if(!interrupted&&app.done===1&&app.snapshot(frames).frames[0].state==='ready'){
+      interrupted=true;
+      void editing.stop();
+    }
+  });
+  await app.start('edit',frames);
+  await editing.stop();
+  expect(interrupted).toBe(true);
+  const editedPath=new URL(app.snapshot(frames).frames[0].shot).pathname.slice('/native/shot/'.length);
+  expect(Buffer.from(await nativeShot(editedPath,editing).arrayBuffer()).toString().endsWith('edited')).toBe(true);
+  await writeFile(join(f.appDir,'app.contract'),'first');
+  const reopened=new NativePreviews({...f.serviceOptions,target:new Simulators(f.runner,'darwin',fakeLease)});
+  const restored=await reopened.app(f.appDir);
+  await restored.start('undo',frames);
+  expect(restored.total).toBe(0);
+  expect(restored.snapshot(frames).frames[0]).toEqual(original);
+  expect(await pixels(reopened)).toEqual(before);
+  await restored.start('recapture',frames,['one']);
+  expect(nativeShot(editedPath,reopened).status).toBe(404);
+  expect(await pixels(reopened)).toEqual(before);
+  await reopened.stop();
 });
