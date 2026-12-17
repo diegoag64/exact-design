@@ -3,7 +3,19 @@ import ExactAppModules
 
 final class ReplyTextModule: ExactModule {
   override class var views: [String: ExactNativeFactory] {
-    [ReplyText.tag: ReplyText.factory { _, events in ReplyText(events: events) }]
+    [
+      ReplyText.tag: ReplyText.factory { _, events in ReplyText(events: events) },
+      TranscriptEnd.tag: TranscriptEnd.factory { _, events in TranscriptEnd(events: events) },
+    ]
+  }
+}
+
+private final class TranscriptEnd: LocalReplyText_TranscriptEnd {
+  private let marker = TranscriptEndView()
+  override var view: NSView { marker }
+
+  override func update(_ props: Props) {
+    if props.active { marker.resized() }
   }
 }
 

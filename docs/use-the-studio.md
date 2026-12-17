@@ -149,7 +149,7 @@ The bundled Ember project supports web previews at phone, tablet and desktop siz
 
 ## Change the app by asking
 
-In web Studio, chat changes the verified app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
+In web and Mac Studio, chat changes the verified app's source code while you watch the canvas. It uses Codex or Claude Code on your computer, on the plan you are signed in with there. Sign in once with `codex login` or `claude auth login`.
 
 1. Click the speech bubble in the bottom toolbar, or press C.
 2. Choose a model under the message field.

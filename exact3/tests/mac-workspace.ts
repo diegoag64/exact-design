@@ -1,6 +1,54 @@
 import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { mkdtemp, readFile, rmdir } from 'node:fs/promises';
+import { fixtureService } from '../../tools/agent-fixture';
+
+export function workspaceFixture() {
+  const mounted = Promise.withResolvers<void>();
+  const service = fixtureService([{
+    id: 'fixture', name: 'Fixture',
+    async status() {
+      return { ready: true, problem: '', command: '', models: [{ id: 'test', label: 'Test model' }] };
+    },
+    async open({ emit }) {
+      return {
+        async send() {
+          emit({ type: 'text', delta: '**Items**' });
+          await mounted.promise;
+          emit({ type: 'text', delta: '\n\n' + '- **Item**\n'.repeat(100) + '\nEnd of transcript' });
+          emit({ type: 'done' });
+        },
+        interrupt() {}, stop() {},
+      };
+    },
+  }]);
+  async function checkReply(dir: string, project: string) {
+    await service.chat(project).send('List the items', '', 'fixture/test', '');
+    const report = resolve(dir, 'reply-position');
+    for (let i = 0; i < 100 && !await Bun.file(report).exists(); i++) await Bun.sleep(100);
+    if (!await Bun.file(report).exists()) throw Error('Reply did not mount in a scroll view');
+    mounted.resolve();
+    for (let i = 0; i < 100; i++) {
+      const position = await readFile(report, 'utf8');
+      if (position.startsWith('bottom')) return console.log('PASS mounted transcript', position);
+      if (position !== 'mounted') throw Error('Transcript did not follow: ' + position);
+      await Bun.sleep(100);
+    }
+    throw Error('Timed out waiting for the extended reply');
+  }
+  return { service, stageTranscriptProbe, run: (executable: string, dir: string, project: string) =>
+    testWorkspace(executable, dir, project, () => checkReply(dir, project)) };
+}
+
+// Observe the mounted reply without changing the drawer, marker or scroll view.
+async function stageTranscriptProbe(cwd: string) {
+  const path = resolve(cwd, 'modules/reply-text/macos/ReplyText.swift');
+  const source = await readFile(path, 'utf8');
+  const probe = await readFile(resolve(import.meta.dir, 'mounted-reply.swift'), 'utf8');
+  const display = 'label.display(props.runs, fallback: props.source)';
+  if (!source.includes(display)) throw Error('Cannot attach the native reply observer');
+  await Bun.write(path, source.replace(display, '$&\n    observeReply(label)') + '\n' + probe);
+}
 
 // The development host takes one JSON command per connection.
 function command(path: string, op: string, testId?: string, text?: string) {
@@ -18,7 +66,15 @@ function command(path: string, op: string, testId?: string, text?: string) {
   });
 }
 
-export async function testWorkspace(executable: string, dir: string) {
+async function testWorkspace(executable: string, dir: string, project: string, checkReply: () => Promise<void>) {
+  const script = resolve(dir, 'transcript-end.swift');
+  await Bun.write(script, [
+    await readFile(resolve(import.meta.dir, '../reply-text/macos/TranscriptEnd.swift'), 'utf8'),
+    await readFile(resolve(import.meta.dir, 'transcript-end.swift'), 'utf8'),
+  ].join('\n'));
+  const probe = Bun.spawn(['xcrun', 'swift', '-swift-version', '6', script], { stdout: 'inherit', stderr: 'inherit' });
+  if (await probe.exited) throw Error('Native transcript scrolling failed');
+
   const name = 'Saved Mac screen';
   let zoom = '';
   for (const pass of ['edit', 'reopen', 'recover']) {
@@ -29,7 +85,7 @@ export async function testWorkspace(executable: string, dir: string) {
       '--exact-snapshot-png', resolve(dir, 'reopened.png'), '--exact-probe-wait-ms', '3500',
       '--exact-script', 'press:layout-options;wait:200'] : [];
     const app = Bun.spawn([executable, '--exact-background', '--exact-appearance', 'light', ...capture, '--exact-control-socket', socket,
-      '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, HOME: dir }, stdout: 'inherit', stderr: 'inherit' });
+      '-ApplePersistenceIgnoreState', 'YES'], { env: { ...process.env, HOME: dir, CFFIXED_USER_HOME: dir }, stdout: 'inherit', stderr: 'inherit' });
     try {
       async function waitFor(test: (texts: string[], url: string) => boolean) {
         const end = Date.now() + 30000;
@@ -127,6 +183,18 @@ export async function testWorkspace(executable: string, dir: string) {
         await waitFor(texts => texts.includes('Home') && !texts.includes(name));
       } else {
         await waitFor(texts => texts.includes(name) && texts.includes(zoom));
+        await act('press', 'project-connection');
+        await act('press', 'menu-new-project');
+        await act('type', 'project-name', 'Transcript');
+        await act('type', 'project-url', project);
+        await act('press', 'save-project');
+        await waitFor(texts => texts.includes('Connect only'));
+        await act('press', 'onboarding-connect-only');
+        const connected = await waitFor(texts => texts.includes('Transcript') && !texts.includes('Connect only'));
+        if (!connected.includes('What should change?')) await act('press', 'toggle-chat');
+        await waitFor(texts => texts.includes('Test model'));
+        await checkReply();
+        await act('press', 'chat-close');
       }
       console.log('PASS native workspace', pass, zoom);
       await command(socket, 'close');
