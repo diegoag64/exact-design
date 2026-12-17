@@ -32,8 +32,8 @@ export function macMenu(source: string) {
 }
 
 export function macDrawer(source: string) {
-  // AppKit supports labelled groups but refuses complementary landmarks.
-  return source.replaceAll('role="complementary"', 'role="group"');
+  // AppKit supports labelled groups but refuses complementary and region landmarks.
+  return source.replaceAll(/role="(complementary|region)"/g, 'role="group"');
 }
 
 export function macEditorControls(source: string) {

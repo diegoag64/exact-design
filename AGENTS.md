@@ -5,7 +5,7 @@
 - For setup, commands, test ports, or source ownership, read [docs/development.md](docs/development.md).
 - Before changing studio controls, theme tokens, icons, or canvas interactions, read [docs/studio-design-system.md](docs/studio-design-system.md).
 - For user workflows, read [docs/use-the-studio.md](docs/use-the-studio.md).
-- Before writing Slate, read the pinned SDK’s `contract/reference/docs/reference.md`. Run `bun run setup` to install it under `.exact/exact3-sdk-<revision>`. Use the matching target’s `debug/contract vocab <name>` from the app directory.
+- Before writing Slate, read the pinned SDK’s `contract/reference/docs/reference.md`. Run `bun run setup` to provision it. `exact3/sdk.mjs` selects the checkout: `EXACT_ROOT`, else `~/.exact/sdk/<revision>`, else `.exact/exact3-sdk-<revision>`. Use the matching target’s `debug/contract vocab <name>` from the app directory.
 
 ## Preserve repository boundaries
 

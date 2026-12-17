@@ -211,8 +211,9 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
       expect(tracks(staged)).toEqual(expected);
     }
     expect(ui).toContain('style Menu:\n  display="flex"');
+    expect(chat).toMatch(/role="group" aria-label="Conversation"/);
     for (const drawer of [chat, contract]) {
-      expect(drawer).not.toContain('role="complementary"');
+      expect(drawer).not.toMatch(/role="(complementary|region)"/);
       expect(drawer).toMatch(/role="group" aria-label="(Chat|Native preview)"/);
     }
     const layer = contract.split('component ScreenLayer:')[1].split('component NativeProgress:')[0];
