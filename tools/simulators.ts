@@ -36,6 +36,7 @@ export interface NativeTarget {
   /** Boots when needed and sets the status bar; true when this call booted it. */
   boot(id:string):Promise<boolean>;
   install(id:string,app:string):Promise<void>;
+  container(id:string,appId:string):Promise<string>;
   /** Lets the app open its own links without the "Open in …?" prompt. */
   approve(id:string,scheme:string,appId:string):Promise<void>;
   /** Sets Reduce Motion; true when the value changed, so a running app must relaunch to read it. */
@@ -49,7 +50,7 @@ export interface NativeTarget {
 }
 type Listed={udid:string;name:string;deviceTypeIdentifier:string;isAvailable:boolean;state:string;runtime:string};
 export class Simulators implements NativeTarget {
-  readonly buildArgs=['ios','--sdk','simulator'];
+  readonly buildArgs=['simulator','core','--manifest-id'];
   private owned=new Set<string>();private started=new Set<string>();private version?:Promise<string>;private simctl?:Promise<string>;
   private runtimeList?:Runtime[];private listing?:Map<string,Listed>;private destinations=new Map<string,string>();private ready=false;
   constructor(readonly run:Runner=command,readonly platform=process.platform){}
@@ -81,6 +82,9 @@ export class Simulators implements NativeTarget {
     await this.sim('bootstatus',id,'-b');await this.sim('status_bar',id,'override','--time','9:41','--batteryState','charged','--batteryLevel','100','--cellularBars','4','--wifiBars','3');
     const listed=this.listing?.get(id);if(listed)listed.state='Booted';return fresh;}
   async install(id:string,app:string){await this.sim('install',this.managed(id),app);}
+  async container(id:string,appId:string){
+    return (await this.sim('get_app_container',this.managed(id),appId,'app')).trim();
+  }
   async approve(id:string,scheme:string,appId:string){
     if(!SCHEME.test(scheme))throw new Error(`${scheme} is not a URL scheme.`);if(!BUNDLE_ID.test(appId))throw new Error(`${appId} is not a bundle identifier.`);
     await this.sim('spawn',this.managed(id),'defaults','write','com.apple.launchservices.schemeapproval',`com.apple.CoreSimulator.CoreSimulatorBridge-->${scheme}`,'-string',appId);

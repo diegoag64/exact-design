@@ -104,8 +104,8 @@ test('a booted device is prepared once per helper process; one shut down since i
   for(const name of ['boot','bootstatus','status_bar','install','launch'])expect(first.filter(n=>n===name)).toHaveLength(1);
   expect(f.calls.filter(c=>c.args.includes('com.apple.launchservices.schemeapproval'))).toHaveLength(1);expect(f.calls.filter(c=>c.args.includes('ReduceMotionEnabled'))).toHaveLength(2);// read, then write
   const before=f.calls.length;await f.app.start('b',frames,['one','two']);const second=f.calls.slice(before);
-  // Only the job's device listing, the links, the readiness waits and the screenshots.
-  expect([...new Set(second.map(op))].sort()).toEqual(['io','list','mark','openurl','prepare','wait']);expect(second.filter(c=>op(c)==='list').map(c=>c.args.slice(1))).toEqual([['list','devices','-j']]);
+  // Only the device listing, bundle check, links, the readiness waits and the screenshots.
+  expect([...new Set(second.map(op))].sort()).toEqual(['get_app_container','io','list','mark','openurl','prepare','wait']);expect(second.filter(c=>op(c)==='list').map(c=>c.args.slice(1))).toEqual([['list','devices','-j']]);
   expect(f.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','ready']);
   // Shut down behind the helper's back: boot, status bar, approval, Reduce Motion, appearance and launch again.
   f.booted.delete('owned');f.sim.running=false;const third=f.calls.length;await f.app.start('c',frames,['one']);const again=f.calls.slice(third);
@@ -349,7 +349,7 @@ test('a screen that does not settle is retried once from the root, then fails an
   expect(opened(f.calls).slice(1)).toEqual(['web+ember://','web+ember://diary/add','web+ember://','web+ember://diary/add']);
   slow=false;await f.app.start('c',frames);expect(f.app.snapshot(frames).frames[1].state).toBe('ready');expect(opened(f.calls).at(-1)).toBe('web+ember://diary/add');
 });
-for(const [name,options,expected,state]of [ ['no Xcode',{noXcode:true},'need Xcode with the iOS Simulator','unavailable'],['low disk',{low:true},'5.0 GB free','error'],['build failure',{buildFail:true},'Full log:','error'],['missing protocol handler',{handler:false},'protocol_handlers','error']] as const)test(name,async()=>{const f=await fixture(options);await f.app.start('a',frames);expect(f.app.state).toBe(state);expect(f.app.error).toContain(expected);});
+for(const [name,options,expected,state]of [ ['no Xcode',{noXcode:true},'need Xcode with the iOS Simulator','unavailable'],['low disk',{low:true},'5.0 GB free','error'],['build failure',{buildFail:true},'Full log:','error']] as const)test(name,async()=>{const f=await fixture(options);await f.app.start('a',frames);expect(f.app.state).toBe(state);expect(f.app.error).toContain(expected);});
 test('app exit marks capture error and relaunches for the next screen',async()=>{const f=await fixture({quit:true,via:'pixel'});await f.app.start('a',frames);expect(f.app.snapshot(frames).frames.map(f=>f.error)).toEqual(['Ember quit while opening /','Ember quit while opening /diary/add']);expect(named(f.calls,'launch')).toHaveLength(2);
   const g=await fixture({outcome:url=>url==='web+ember://diary/add'?'quit':'ready'});await g.app.start('a',frames);expect(g.app.snapshot(frames).frames.map(f=>f.state)).toEqual(['ready','error']);expect(g.app.snapshot(frames).frames[1].error).toBe('Ember quit while opening /diary/add');
   // A quit is retried once after making sure the app runs: reset, then the link again.
@@ -543,4 +543,51 @@ test('web-only projects report unsupported before a capture is requested', async
     abort.abort();
     webBuilds.delete(project);
   }
+});
+
+test('a local web build needs the same registered folder for simulator capture', async () => {
+  const f = await fixture();
+  const origin = 'http://127.0.0.1:6174';
+  try {
+    webBuilds.set(origin, { dir: f.appDir } as Build);
+    expect(await f.service.project(origin)).toBe(f.app);
+    const other = await fixture();
+    webBuilds.set(origin, { dir: other.appDir } as Build);
+    await expect(f.service.project(origin)).rejects.toThrow('simulator build');
+    webBuilds.set(origin, { dir: f.appDir, dev: {} } as Build);
+    await expect(f.service.project(origin)).rejects.toThrow('simulator build');
+  } finally {
+    webBuilds.delete(origin);
+  }
+});
+
+test('apps without custom handlers open absolute paths on their own SDK scheme', async () => {
+  const f = await fixture({handler:false, via:'pixel'});
+  await f.app.start('capture', frames);
+  expect(builds(f.calls)[0].args.slice(3)).toEqual(['simulator','core','--manifest-id']);
+  expect(opened(f.calls)).toEqual(['exact3-dev-test-ember:///', 'exact3-dev-test-ember:///diary/add']);
+});
+
+test('refresh reinstalls a replaced or removed simulator bundle without rebuilding', async () => {
+  const f = await fixture();
+  const target = f.service.target;
+  let path = 'original';
+  target.container = async () => {
+    if (!path) throw Error('Uninstalled');
+    return path;
+  };
+  const install = target.install.bind(target);
+  target.install = async (id, bundle) => {
+    await install(id, bundle);
+    path = 'original';
+  };
+  await f.app.start('first', frames);
+  for (const changed of ['another app', '']) {
+    path = changed;
+    await f.app.start('retry ' + changed, frames, ['two']);
+    expect(path).toBe('original');
+    expect(f.app.snapshot(frames).frames[1].state).toBe('ready');
+  }
+  expect(named(f.calls,'install')).toHaveLength(3);
+  expect(builds(f.calls)).toHaveLength(1);
 });

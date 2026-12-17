@@ -1516,6 +1516,20 @@ test "the native preview drawer shows the selected screen beside editable web fr
   clock data
   expect tree has "native-shot"
 
+test "native preview can retry after the helper returns"
+  size 1440x900
+  at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"
+  request POST "http://127.0.0.1:5175/native" {"mode":"reset","offline":true}
+  clock data
+  clock settle
+  tap "toggle-native"
+  clock data
+  expect state native.state == "unavailable"
+  request POST "http://127.0.0.1:5175/native" {"mode":"reset"}
+  tap "native-refresh"
+  clock until state native.message == "Native previews updated." within 5000
+  expect tree has "native-shot"
+
 test "native preview failures and stale captures keep the screen editable"
   size 1440x900
   at "/?connect=http://127.0.0.1:5176&name=Native%20app&viewports=Phone&skip=1"

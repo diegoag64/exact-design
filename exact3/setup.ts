@@ -72,3 +72,9 @@ run(['cargo', 'build', '--offline', '--manifest-path', manifest], sdk);
 if (!matchesRevision(sdk))
   throw Error('Exact3 changed during setup. Run bun run setup:exact3 again to provision the pinned SDK.');
 await Bun.write(resolve(target, 'revision'), revision);
+
+if (process.argv.includes('--ios')) {
+  // The simulator linker runs offline Cargo metadata across the SDK workspace.
+  run(['cargo', 'fetch', '--locked'], sdk);
+  run(['cargo', 'build', '--locked', '-p', 'exact-apple-tool'], sdk);
+}

@@ -773,7 +773,8 @@ component Studio:
   resource savedDrafts = savedDrafts(((nativeOpen || chatOpen || timelineOpen) && !editing ? doc.projectKey : "")) when dataReady as shape SavedDrafts else empty()
   derive nativeDrafts = editing ? (match designChanged { case some(r) => r.draftCount, case none => 0 }) : savedDrafts.count
   derive nativeUnsupported = native.state == "unsupported"
-  derive nativeBusy = nativeUnsupported || pending(native) || native.state == "working" || native.state == "unavailable"
+  // Refresh opens a new subscription after the helper returns.
+  derive nativeBusy = nativeUnsupported || pending(native) || native.state == "working"
   action toggleNative:
     nativeOpen = !nativeOpen
     chatOpen = false

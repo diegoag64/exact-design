@@ -280,7 +280,17 @@ The suffixed Exact3 scripts remain available for focused checks. `bun run test:u
 
 ## Native iOS previews
 
-The bundled Ember web project has no iOS data host. The simulator adapter uses the pinned Exact3 CLI and checks rendered pixels for readiness. Actual device capture and Expo sessions require separate validation. The Mac helper refuses native access without a verified project folder.
+On Apple silicon with Xcode and an installed iOS Simulator runtime, run `bun run setup`. From the pinned SDK directory, install the Rust target with `rustup target add aarch64-apple-ios-sim`. Return to the repository root and run `bun run setup:ios` to build the pinned Apple linker. Repeat after changing pins.
+
+Register a trusted app folder explicitly for iOS capture. Use the same path for the web project and native app.
+
+```sh
+EXACT_DESIGN_NATIVE_APPS="$PWD/../my-app" bun run dev --project=../my-app
+```
+
+The app needs an explicit `app.id`. Studio uses the SDK’s app-specific URL scheme by default. If the app declares a custom handler such as `{"protocol":"myapp","url":"/open?u=%s"}`, its landing route must handle `myapp://` as a reset and `myapp://detail` as navigation to `/detail`. The SDK's development host refuses protocol handlers, so Studio links a standalone simulator binary with the manifest ID. The helper checks rendered pixels for readiness. A stable image alone cannot prove route correctness. Compare the drawer to the simulator after a route change. The Mac helper requires a verified project folder.
+
+Ember's storage and ring modules are web-only. A single `ember-storage` or `ember-ring` view requires an implementation under `modules/apple/*.swift`. The pinned development host rejects custom data sources. The standalone linker can run Ember’s TypeScript food search but rejects the full app’s backdrop filters. Device builds and Expo sessions require separate validation.
 
 ### Attribution
 

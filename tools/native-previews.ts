@@ -57,6 +57,12 @@ export async function manifest(origin:string,request:typeof fetch=fetch){
 }
 /** The custom scheme an app's deep links use: its first non-web protocol handler that takes a link (`%s`), or ''. */
 export function linkScheme(app:any):string{const handler=Array.isArray(app?.protocol_handlers)?app.protocol_handlers.find((h:any)=>typeof h?.protocol==='string'&&!['http','https'].includes(h.protocol.toLowerCase())&&!h.distribution_only&&typeof h.url==='string'&&h.url.includes('%s')):undefined;return handler?handler.protocol:'';}
+// The pinned Apple linker registers a private scheme even without a custom
+// landing route (apple/tool/src/build/publication.rs, app_url_scheme).
+function simulatorScheme(id:string){
+  const suffix=id.replace(/^org\.exact(?:3|\.skeleton)?\./,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  return 'exact3-'+(suffix||'app');
+}
 const normalized=(v:any):string=>JSON.stringify(Array.isArray(v)?v.map(x=>JSON.parse(JSON.stringify(x,Object.keys(x).sort()))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):[]);
 export type NativeOptions={target?:NativeTarget;run?:Runner;cache?:string;apps?:string[];fetch?:typeof fetch;free?:(dir:string)=>Promise<number>;
   requireVerifiedFolder?:boolean;
@@ -80,7 +86,7 @@ export class NativePreviews {
   /** Per booted device: dropped when a job's scan finds the device shut down. */
   readonly records=new Map<string,DeviceRecord>();
   /** Installation ownership is shared by projects, keyed by device and bundle ID. Unknown after a helper restart. */
-  readonly installed=new Map<string,string>();
+  readonly installed=new Map<string,{build:string;container:string}>();
   /** Devices booting or launching their app now: a cold boot waits for them when memory is short. */
   readonly starting=new Set<string>();
   private noted=new Set<string>();private jobs=0;private tail=Promise.resolve();private stopped?:Promise<void>;
@@ -133,15 +139,21 @@ export class NativePreviews {
   }
   versions(){return this.version??=Promise.all([this.run(['git','-C',sdk,'rev-parse','HEAD']),this.target instanceof Simulators?this.target.xcodeVersion():this.run(['xcodebuild','-version'])]).then(v=>v.join('\n')).catch(e=>{this.version=undefined;throw e;});}
   async project(project:string){
-    if(exact3Builds.has(project))throw new WebOnlyProject('Connect a simulator build of this app to use iOS capture or Expo Simulators.');
     if(!localPreview(project)||new URL(project).origin!==project)throw new Error('Choose a local http project origin.');
+    const dirs=[...new Set(await Promise.all((this.options.apps??[...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];
+    // A web publication alone does not authorize a simulator build. Require
+    // explicit registration of the very same folder, even for identical manifests.
+    const local=exact3Builds.get(project);
+    if(local){
+      if(local.dir&&!local.dev&&dirs.includes(await realpath(local.dir)))return this.app(local.dir);
+      throw new WebOnlyProject('Connect a simulator build of this app to use iOS capture or Expo Simulators.');
+    }
     // A restarted server can reuse an address and the same manifest. Never
     // use the address cache for captures or Expo in the separate Mac helper.
     const cached=this.mappings.get(project);
     if(!this.options.requireVerifiedFolder&&cached&&cached.until>Date.now())return this.app(cached.dir);
     const unknown='No unique registered native app matches this project. Set EXACT_DESIGN_NATIVE_APPS to its app directory.';
     let m:any;try{m=await manifest(project,this.options.fetch);}catch(e){throw new Error(`${unknown} ${brief(e)}`);}
-    const dirs=[...new Set(await Promise.all((this.options.apps??[...(process.env.EXACT_DESIGN_NATIVE_APPS??'').split(delimiter).filter(Boolean).map(p=>resolve(root,p))]).map(p=>realpath(p).catch(()=>p))))];
     const matches=[];for(const dir of dirs){try{const a=JSON.parse(await readFile(join(dir,'app.json'),'utf8'));if(a.name===m.name&&normalized(a.protocol_handlers)===normalized(m.protocol_handlers))matches.push(dir);}catch{}}
     if(matches.length!==1)throw new Error(unknown);
     if(this.options.requireVerifiedFolder){
@@ -222,8 +234,7 @@ export class AppPreviews {
    *  Native captures and Expo Simulators sessions share it; run it inside `service.enqueue` so builds never overlap. */
   async build(app:{name:string},inputSignature:string,hooks:BuildHooks):Promise<string>{
     if(this.disk.signature===inputSignature&&this.disk.app&&existsSync(this.disk.app)){hooks.step('skipped','Up to date');return this.disk.app;}
-    // Cold: neither this helper nor the SDK's CLI (`exact build ios --sdk simulator`, or an interrupted refresh) has built the app for
-    // the iOS Simulator in this checkout, so every crate and Swift target compiles.
+    // A first link compiles the Rust and Swift inputs for this project.
     const built=!!this.disk.app&&existsSync(this.disk.app),cold=!built&&!existsSync(join(this.appDir,'target','aarch64-apple-ios-sim'));
     const fs=await statfs(this.appDir);const free=this.service.options.free?await this.service.options.free(this.appDir):fs.bavail*fs.bsize;const min=cold?20:10;
     if(free<min*1024**3)throw new Error(`Only ${(free/1024**3).toFixed(1)} GB free. Native builds need ${min} GB free.`);
@@ -239,8 +250,9 @@ export class AppPreviews {
     try{
       this.service.checkRunning();
       try{await this.service.target.available();}catch(e){this.state='unavailable';throw e;}
-      const app=JSON.parse(await readFile(join(this.appDir,'app.json'),'utf8'));const scheme=linkScheme(app);
-      if(!scheme)throw new Error('Add protocol_handlers and an /open route to open native screens.');if(!app.app?.id)throw new Error('Set app.id in app.json.');appId=app.app.id;
+      const app=JSON.parse(await readFile(join(this.appDir,'app.json'),'utf8'));const custom=linkScheme(app);
+      if(typeof app.app?.id!=='string'||!app.app.id)throw new Error('Set app.id in app.json.');appId=app.app.id;
+      const scheme=custom||simulatorScheme(appId);
       const inputSignature=await this.refresh();this.service.checkRunning();
       // Refresh all skips frames already current for this build; a list of ids captures exactly those frames.
       const chosen=new Map<string,Job>();for(const frame of frames){const key=frameKey(frame);if(chosen.has(key))continue;if(capture.length?capture.includes(frame.id):this.frameState(key)!=='ready')chosen.set(key,{key,frame});}
@@ -248,7 +260,7 @@ export class AppPreviews {
       if(!jobs.length){this.state='idle';this.message='Native previews are up to date.';return;}
       this.total=jobs.length;for(const j of jobs)this.statuses.set(j.key,{state:'queued',error:''});this.publish();
       await this.build(app,inputSignature,{message:text=>{this.message=text;this.phase='build';},step:(state,detail)=>this.step('build',state,detail),estimate:seconds=>{this.estimate=seconds;}});
-      this.service.checkRunning();const context={name:app.name as string,appId:app.app.id as string,scheme,signature:this.disk.signature!};
+      this.service.checkRunning();const context={name:app.name as string,appId,scheme,base:scheme+(custom?'://':':///'),signature:this.disk.signature!};
       const fail=(group:Job[],e:unknown)=>{for(const j of group)if(this.statuses.get(j.key)?.state!=='ready'&&this.statuses.get(j.key)?.state!=='error'){this.statuses.set(j.key,{state:'error',error:brief(e)});this.done++;}this.publish();};
       // One device listing per job: which simulators exist and which are booted.
       const target=this.service.target;await target.scan();const devices:{slug:string;id:string;booted:boolean;group:Job[]}[]=[];
@@ -266,7 +278,7 @@ export class AppPreviews {
   }
   /** One device's frames, warm: the app keeps running and each screen is opened with a link after a root reset. A device
    *  this process already prepared and that is still booted skips straight to its screens. */
-  private async device(slug:string,id:string,booted:boolean,group:Job[],c:{name:string;appId:string;scheme:string;signature:string}){
+  private async device(slug:string,id:string,booted:boolean,group:Job[],c:{name:string;appId:string;scheme:string;base:string;signature:string}){
     const target=this.service.target,readiness=this.service.readiness,name=nativeDevice(slug)!.name.replace(/^Native /,'');
     this.service.checkRunning();let record=this.service.records.get(id);
     await readiness.releaseOtherApp?.(id,c.appId);this.service.checkRunning();
@@ -274,7 +286,19 @@ export class AppPreviews {
     this.service.checkRunning();readiness.forget?.(id);
     let relaunch=false;
     const installKey=`${id}\0${c.appId}`,buildKey=`${this.key}\0${c.signature}`;
-    if(this.service.installed.get(installKey)!==buildKey){this.progress('install',`Installing ${c.name} on ${name}…`);this.service.installed.delete(installKey);await target.install(id,this.disk.app!);this.service.installed.set(installKey,buildKey);relaunch=true;record={coldAt:record.coldAt};this.service.records.set(id,record);}
+    // Simulator assigns a new bundle container on reinstall. Another build
+    // can replace this app under the same ID while the device stays booted.
+    const installed=this.service.installed.get(installKey);
+    if(installed?.build!==buildKey||installed.container!==await target.container(id,c.appId).catch(()=>undefined)){
+      this.progress('install',`Installing ${c.name} on ${name}…`);
+      this.service.installed.delete(installKey);
+      await target.install(id,this.disk.app!);
+      const container=await target.container(id,c.appId);
+      this.service.installed.set(installKey,{build:buildKey,container});
+      relaunch=true;
+      record={coldAt:record.coldAt};
+      this.service.records.set(id,record);
+    }
     this.service.checkRunning();const approval=`${c.scheme}\0${c.appId}`;if(record.approved!==approval){await target.approve(id,c.scheme,c.appId);record.approved=approval;}
     this.service.checkRunning();const reduce=this.service.reduceMotion;if(record.reduceMotion!==reduce){if(await target.reduceMotion(id,reduce))relaunch=true;record.reduceMotion=reduce;}
     this.service.checkRunning();const r=record;r.appearance??=await target.appearance(id);
@@ -319,8 +343,8 @@ export class AppPreviews {
             for(let attempt=1;;attempt++){this.service.checkRunning();
               let outcome:Outcome='ready';
               // The root link resets the app: it dismisses a sheet and leaves a full-screen route. For `/` it is the capture.
-              if(!atRoot||attempt>1){atRoot=false;outcome=await go(`${c.scheme}://`);if(outcome==='ready')atRoot=true;}
-              if(outcome==='ready'&&frame.route!=='/'){atRoot=false;outcome=await go(`${c.scheme}://${frame.route.slice(1)}`);}
+              if(!atRoot||attempt>1){atRoot=false;outcome=await go(c.base);if(outcome==='ready')atRoot=true;}
+              if(outcome==='ready'&&frame.route!=='/'){atRoot=false;outcome=await go(c.base+frame.route.slice(1));}
               if(outcome==='ready')break;
               atRoot=false;
               if(outcome==='quit'){lose();if(attempt>=2)throw quit();await ensure();continue;}

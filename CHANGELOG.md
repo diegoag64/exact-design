@@ -116,6 +116,7 @@ Notable changes to Exact Design. Dated development entries summarize Git commit 
 
 ### Fixed
 
+- Capture explicitly registered local iOS apps from web Studio with the pinned simulator linker. Refresh recovers after a helper restart or an app replacement. Stopping the launcher shuts down simulators it booted. See [native preview setup](docs/development.md#native-ios-previews).
 - Mac Studio now scrolls long chat replies into view as they arrive. Scroll up to read earlier messages, then scroll to the bottom or send a message to resume following.
 - Canvas samples now limit virtualized Exact lists as rows mount, even when their estimated and actual row heights differ. Auto height expands flexible lists inside fixed-height columns to show the selected rows.
 - Removing the open project now clears its selected Timeline entry when Studio switches workspaces.
