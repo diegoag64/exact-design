@@ -65,6 +65,8 @@ function simulatorScheme(id:string){
 }
 const normalized=(v:any):string=>JSON.stringify(Array.isArray(v)?v.map(x=>JSON.parse(JSON.stringify(x,Object.keys(x).sort()))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):[]);
 export type NativeOptions={target?:NativeTarget;run?:Runner;cache?:string;apps?:string[];fetch?:typeof fetch;free?:(dir:string)=>Promise<number>;
+  /** Stable across restarts, distinct for concurrent web and Mac launchers. */
+  launcher?:string;
   requireVerifiedFolder?:boolean;
   /** How screens are judged ready; the default reads the accessibility tree and falls back to screenshots. */
   readiness?:Readiness;
@@ -173,8 +175,20 @@ export class AppPreviews {
   private tokens=new Set<string>();private pending=0;private tail=Promise.resolve();private listeners=new Set<()=>void>();private statuses=new Map<string,{state:FrameStatus;error:string}>();
   signature='';state='idle';phase='';message='';error='';done=0;total=0;
   steps:Step[]=[];estimate=0;private stepAt=0;private ticker?:ReturnType<typeof setInterval>;
-  private constructor(readonly service:NativePreviews,readonly appDir:string){this.key=hash(appDir).slice(0,16);this.dir=join(service.cache,this.key);}
-  static async open(service:NativePreviews,dir:string){const a=new AppPreviews(service,dir);await mkdir(join(a.dir,'shots'),{recursive:true});try{a.disk=JSON.parse(await readFile(join(a.dir,'state.json'),'utf8'));}catch{}return a;}
+  private readonly captureDir:string;
+  private constructor(readonly service:NativePreviews,readonly appDir:string){
+    // Expo credentials belong to the project. Frames, state and linker work
+    // belong to the launcher whose in-memory snapshot describes them.
+    this.dir=join(service.cache,hash(appDir).slice(0,16));
+    this.key=hash(JSON.stringify([service.options.launcher??'default',appDir])).slice(0,16);
+    this.captureDir=join(service.cache,this.key);
+  }
+  static async open(service:NativePreviews,dir:string){
+    const a=new AppPreviews(service,dir);
+    await mkdir(join(a.captureDir,'shots'),{recursive:true});
+    try{a.disk=JSON.parse(await readFile(join(a.captureDir,'state.json'),'utf8'));}catch{}
+    return a;
+  }
   async inputs(){
     const entries:string[]=[];
     const walk=async(dir:string,rel='')=>{
@@ -199,7 +213,7 @@ export class AppPreviews {
   async refresh(){const signature=await this.inputs();this.signature=signature;this.publish();return signature;}
   subscribe(fn:()=>void){this.listeners.add(fn);return ()=>this.listeners.delete(fn);}
   private publish(){for(const fn of this.listeners)fn();}
-  private async save(){await writeFile(join(this.dir,'state.json.tmp'),JSON.stringify(this.disk));await rename(join(this.dir,'state.json.tmp'),join(this.dir,'state.json'));}
+  private async save(){await writeFile(join(this.captureDir,'state.json.tmp'),JSON.stringify(this.disk));await rename(join(this.captureDir,'state.json.tmp'),join(this.captureDir,'state.json'));}
   /** A frame's state: a job's status while it runs or after it failed, else what its latest screenshot says. */
   private frameState(key:string):FrameStatus{const shot=this.disk.shots[key],status=this.statuses.get(key);return status?.state==='ready'||!status?(shot?(shot.signature===this.signature?'ready':'stale'):'empty'):status.state;}
   snapshot(frames:NativeFrame[],origin='http://127.0.0.1:5275'){
@@ -242,8 +256,8 @@ export class AppPreviews {
     hooks.message(cold?`Building ${app.name} for iOS. The first build in this checkout takes several minutes.`:built?`Rebuilding ${app.name} with your changes…`:`Building ${app.name} for iOS…`);
     hooks.estimate(Math.round(((cold?this.disk.coldMs:this.disk.buildMs)??0)/1000));
     const reader=new BuildProgress();hooks.step('active',reader.detail);let output='';const started=this.service.now();
-    try{output=await this.service.run([process.execPath,join(root,'tools/native-build.mjs'),this.appDir,...this.service.target.buildArgs],{PATH:`${homedir()}/.cargo/bin:${process.env.PATH}`,EXACT_FEEDBACK:'0'},text=>{if(reader.feed(text))hooks.step('active',reader.detail);});await writeFile(join(this.dir,'build.log'),output);const bundle=/EXACT_SIMULATOR_BUNDLE=\s*(.+?\.app)(?:\s|$)/.exec(output)?.[1];if(!bundle||!existsSync(bundle))throw new Error('Build did not produce an app bundle.');this.disk.app=bundle;this.disk.signature=inputSignature;const took=this.service.now()-started;this.disk.buildMs=took;if(cold)this.disk.coldMs=took;await this.save();await this.refresh();hooks.estimate(0);hooks.step('done',`Built in ${Math.max(1,Math.round(took/1000))} s`);return bundle;}
-    catch(e){await writeFile(join(this.dir,'build.log'),output+'\n'+message(e));hooks.step('failed','Build failed');throw new Error(`${brief(e)} Full log: ${join(this.dir,'build.log')}`);}
+    try{output=await this.service.run([process.execPath,join(root,'tools/native-build.mjs'),this.appDir,...this.service.target.buildArgs],{PATH:`${homedir()}/.cargo/bin:${process.env.PATH}`,EXACT_FEEDBACK:'0',EXACT_DESIGN_CAPTURE_KEY:this.key},text=>{if(reader.feed(text))hooks.step('active',reader.detail);});await writeFile(join(this.captureDir,'build.log'),output);const bundle=/EXACT_SIMULATOR_BUNDLE=\s*(.+?\.app)(?:\s|$)/.exec(output)?.[1];if(!bundle||!existsSync(bundle))throw new Error('Build did not produce an app bundle.');this.disk.app=bundle;this.disk.signature=inputSignature;const took=this.service.now()-started;this.disk.buildMs=took;if(cold)this.disk.coldMs=took;await this.save();await this.refresh();hooks.estimate(0);hooks.step('done',`Built in ${Math.max(1,Math.round(took/1000))} s`);return bundle;}
+    catch(e){await writeFile(join(this.captureDir,'build.log'),output+'\n'+message(e));hooks.step('failed','Build failed');throw new Error(`${brief(e)} Full log: ${join(this.captureDir,'build.log')}`);}
   }
   private async job(frames:NativeFrame[],capture:string[]){
     this.service.nextJob();this.state='working';this.phase='';this.message='Preparing native previews…';this.error='';this.done=0;this.total=0;this.startSteps();this.publish();let jobs:Job[]=[],appId='';const used:string[]=[];
@@ -337,7 +351,7 @@ export class AppPreviews {
         // The root screen first: it needs no reset, and the next screen starts from it.
         for(const {key,frame} of group.filter(j=>(j.frame.appearance??'light')===appearance).sort((a,b)=>Number(b.frame.route==='/')-Number(a.frame.route==='/'))){
           this.service.checkRunning();this.statuses.set(key,{state:'capturing',error:''});this.progress('capture',`Capturing ${this.done+1} of ${this.total}…`);
-          const pending=join(this.dir,'shots',`${key}.pending.png`),quit=()=>new Error(`${c.name} quit while opening ${frame.route}`);
+          const pending=join(this.captureDir,'shots',`${key}.pending.png`),quit=()=>new Error(`${c.name} quit while opening ${frame.route}`);
           try{
             await ensure();
             for(let attempt=1;;attempt++){this.service.checkRunning();
@@ -354,7 +368,7 @@ export class AppPreviews {
             // A tree read already confirmed the app in front; pixels cannot tell, so ask the device.
             if(!confirmed&&!await target.running(id,c.appId)){lose();throw quit();}
             const png=await readFile(pending);if(png.length<24||png.toString('hex',0,8)!=='89504e470d0a1a0a')throw new Error('Simulator returned an invalid PNG.');
-            const file=`${key}.png`;await rename(pending,join(this.dir,'shots',file));
+            const file=`${key}.png`;await rename(pending,join(this.captureDir,'shots',file));
             this.disk.shots[key]={signature:c.signature,file,width:png.readUInt32BE(16),height:png.readUInt32BE(20),capturedAt:Date.now()};this.statuses.set(key,{state:'ready',error:''});
             // On a warm device, a runner that failed to open gets its one more try once a screen has settled.
             await runner();
@@ -369,7 +383,7 @@ export class AppPreviews {
 const service=new NativePreviews();
 /** The helper's one native preview service; Expo Simulators sessions build through it. */
 export const nativePreviews=service;
-export function nativeShot(path:string):Response{if(!/^[a-f0-9]{16}\/[a-z0-9-]+\.png$/.test(path))return new Response(null,{status:404});const [key,file]=path.split('/');try{return new Response(readFileSync(join(service.cache,key,'shots',file)),{headers:{'content-type':'image/png','cache-control':'no-store'}});}catch{return new Response(null,{status:404});}}
+export function nativeShot(path:string,source=service):Response{if(!/^[a-f0-9]{16}\/[a-z0-9-]+\.png$/.test(path))return new Response(null,{status:404});const [key,file]=path.split('/');try{return new Response(readFileSync(join(source.cache,key,'shots',file)),{headers:{'content-type':'image/png','cache-control':'no-store'}});}catch{return new Response(null,{status:404});}}
 /** Validates a `/native` request body: its frames (appearance defaults to light) and the `capture` ids. */
 export function nativeRequest(body:unknown):{project:string;run:string;capture:string[];frames:NativeFrame[]}{
   const b=body as any;if(!b||typeof b.project!=='string'||typeof b.run!=='string'||b.run.length>200||!Array.isArray(b.frames)||b.frames.length>200)throw new Error('Invalid native preview request.');

@@ -10,7 +10,7 @@ const tool = resolve(target, 'debug/exact-apple-tool');
 if (!existsSync(tool)) throw Error('Run bun run setup:ios to install the pinned simulator linker.');
 // Stamping a development host rejects protocol_handlers. Link the app with
 // its declared bundle ID and URL handlers, keeping compiler work per folder.
-const key = createHash('sha256').update(cwd).digest('hex');
+const key = createHash('sha256').update(JSON.stringify([cwd, process.env.EXACT_DESIGN_CAPTURE_KEY])).digest('hex');
 const env = {
   ...process.env, EXACT_ROOT: sdk, EXACT_HOURLY_PRODUCTS: resolve(target, 'ios', key),
   EXACT_TS_TOOLS_DIR: process.env.EXACT_TS_TOOLS_DIR || resolve(target, 'ts-tools'),

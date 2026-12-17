@@ -627,3 +627,46 @@ test('warm light refresh corrects an external dark switch before capture',async(
   expect(actions.map(c=>op(c)==='ui'?c.args[4]??'read':'shot')).toEqual(['read','light','shot']);
   expect(f.app.snapshot(frames).frames[0].state).toBe('ready');
 });
+
+test('same-folder launchers retain their own frame after an edit, undo and restart',async()=>{
+  const f=await fixture();
+  const launch=async(port:number,marker:number)=>{
+    const run:Runner=async(args,env,output)=>{
+      const result=await f.runner(args,env,output);
+      if(args.includes('--type=png')){
+        const path=args.at(-1)!;
+        await writeFile(path,Buffer.concat([await readFile(path),Buffer.from([marker])]));
+      }
+      return result;
+    };
+    const service=new NativePreviews({...f.serviceOptions,launcher:'web-'+port,run,target:new Simulators(run,'darwin',fakeLease)});
+    const app=await service.app(f.appDir);
+    const frame=()=>app.snapshot(frames).frames[0];
+    const pixels=async()=>{
+      const path=new URL(frame().shot).pathname.slice('/native/shot/'.length);
+      return Buffer.from(await nativeShot(path,service).arrayBuffer());
+    };
+    return {service,app,frame,pixels};
+  };
+  const a=await launch(5273,1);
+  await a.app.start('first',frames);
+  const original=await a.pixels();
+  await writeFile(join(f.appDir,'app.contract'),'edited');
+  const b=await launch(6273,2);
+  await b.app.start('edit',frames);
+  expect((await b.pixels()).at(-1)).toBe(2);
+  await writeFile(join(f.appDir,'app.contract'),'first');
+  await a.app.start('undo',frames);
+  expect(a.frame().state).toBe('ready');
+  expect(await a.pixels()).toEqual(original);
+  expect(new Set(builds(f.calls).map(c=>c.env?.EXACT_DESIGN_CAPTURE_KEY)).size).toBe(2);
+  expect(a.app.dir).toBe(b.app.dir); // Expo account stays with the project.
+  await a.service.stop();
+  const reopened=await launch(5273,3);
+  await reopened.app.start('restart',frames);
+  expect(reopened.app.total).toBe(0);
+  expect(await reopened.pixels()).toEqual(original);
+  expect(builds(f.calls)).toHaveLength(2);
+  await reopened.service.stop();
+  await b.service.stop();
+});
