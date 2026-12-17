@@ -1,4 +1,24 @@
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {closeSync,mkdirSync,openSync} from 'node:fs';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+
+// CoreSimulator is shared across checkouts and launcher ports. lockf locks
+// the inherited file description until the launcher closes it or exits.
+// Keep the file in place so contenders always lock the same inode.
+export function leaseSimulator(id:string,dir=join(homedir(),'Library','Application Support','Exact Design','Simulator Locks')){
+  if(!/^[a-zA-Z0-9-]+$/.test(id))throw Error('Invalid Simulator identifier.');
+  mkdirSync(dir,{recursive:true,mode:0o700});
+  const fd=openSync(join(dir,id+'.lock'),'a+',0o600);
+  try{
+    const lock=spawnSync('/usr/bin/lockf',['-t','0','3'],{stdio:['ignore','ignore','pipe',fd]});
+    if(lock.status===0)return ()=>closeSync(fd);
+    if(lock.status!==75)throw lock.error??Error('Cannot lock Simulator: '+lock.stderr);
+  }catch(error){closeSync(fd);throw error;}
+  closeSync(fd);
+  return undefined;
+}
+
 /** Runs a command and resolves with its output. `onOutput` receives the output as it arrives, for progress. */
 export type Runner=(args:string[],env?:Record<string,string>,onOutput?:(text:string)=>void)=>Promise<string>;
 export const command:Runner=(args,env={},onOutput)=>new Promise((resolve,reject)=>{
@@ -51,9 +71,9 @@ export interface NativeTarget {
 type Listed={udid:string;name:string;deviceTypeIdentifier:string;isAvailable:boolean;state:string;runtime:string};
 export class Simulators implements NativeTarget {
   readonly buildArgs=['simulator','core','--manifest-id'];
-  private owned=new Set<string>();private started=new Set<string>();private version?:Promise<string>;private simctl?:Promise<string>;
+  private owned=new Map<string,()=>void>();private started=new Set<string>();private version?:Promise<string>;private simctl?:Promise<string>;
   private runtimeList?:Runtime[];private listing?:Map<string,Listed>;private destinations=new Map<string,string>();private ready=false;
-  constructor(readonly run:Runner=command,readonly platform=process.platform){}
+  constructor(readonly run:Runner=command,readonly platform=process.platform,private lease:(id:string)=>(()=>void)|undefined=leaseSimulator){}
   /** simctl itself, found once with `xcrun --find`: each `xcrun simctl` call costs an extra process, which a loaded Mac
    *  makes slow. */
   private simctlPath(){return this.simctl??=this.run(['xcrun','--find','simctl']).then(p=>p.trim().split('\n').at(-1)!.trim()).catch(e=>{this.simctl=undefined;throw e;});}
@@ -70,12 +90,24 @@ export class Simulators implements NativeTarget {
     for(const [runtime,list] of Object.entries(devices))for(const d of list as any[])if(typeof d?.udid==='string')listing.set(d.udid,{...d,runtime});this.listing=listing;}
   async destination(name:string,type:string){
     const key=`${name}\0${type}`,cached=this.destinations.get(key);if(!this.listing)await this.scan();
-    if(cached&&this.listing!.get(cached)?.isAvailable){this.owned.add(cached);return cached;}
+    if(cached&&this.owned.has(cached)&&this.listing!.get(cached)?.isAvailable)return cached;
     const runtime=selectRuntime(this.runtimeList??=await this.runtimes(),type);if(!runtime)throw new Error(`No installed iOS Simulator runtime supports ${name}. Add one in Xcode › Settings › Components.`);
-    const full=`Exact Design ${name}`,existing=[...this.listing!.values()].find(d=>d.runtime===runtime.identifier&&d.isAvailable&&d.name===full&&d.deviceTypeIdentifier===type);
-    let id=existing?.udid;
-    if(!id){id=(await this.sim('create',full,type,runtime.identifier)).trim();this.listing!.set(id,{udid:id,name:full,deviceTypeIdentifier:type,isAvailable:true,state:'Shutdown',runtime:runtime.identifier});}
-    this.owned.add(id);this.destinations.set(key,id);return id;
+    const full=`Exact Design ${name}`;
+    for(const device of this.listing!.values()){
+      if(device.runtime!==runtime.identifier||!device.isAvailable||device.name!==full||device.deviceTypeIdentifier!==type)continue;
+      const release=this.lease(device.udid);
+      if(!release)continue;
+      this.owned.set(device.udid,release);
+      this.destinations.set(key,device.udid);
+      return device.udid;
+    }
+    const id=(await this.sim('create',full,type,runtime.identifier)).trim();
+    const release=this.lease(id);
+    if(!release)throw Error('Another launcher acquired the new simulator. Refresh to retry.');
+    this.listing!.set(id,{udid:id,name:full,deviceTypeIdentifier:type,isAvailable:true,state:'Shutdown',runtime:runtime.identifier});
+    this.owned.set(id,release);
+    this.destinations.set(key,id);
+    return id;
   }
   async booted(id:string){if(!this.listing)await this.scan();return this.listing!.get(id)?.state==='Booted';}
   async boot(id:string){this.managed(id);let fresh=true;try{await this.sim('boot',id);this.started.add(id);}catch(e){if(!String(e).includes('current state: Booted'))throw e;fresh=false;}
@@ -99,5 +131,12 @@ export class Simulators implements NativeTarget {
   async open(id:string,url:string){await this.sim('openurl',this.managed(id),url);}
   async screenshot(id:string,path:string,type:'png'|'bmp'='png'){await this.sim('io',this.managed(id),'screenshot',`--type=${type}`,path);}
   /** Shuts down only the simulators this helper booted. */
-  async stop(){await Promise.all([...this.started].map(id=>this.sim('shutdown',id).catch(()=>{})));this.started.clear();}
+  async stop(){
+    await Promise.all([...this.started].map(id=>this.sim('shutdown',id).catch(()=>{})));
+    this.started.clear();
+    for(const release of this.owned.values())release();
+    this.owned.clear();
+    this.destinations.clear();
+    this.listing=undefined;
+  }
 }

@@ -290,6 +290,8 @@ EXACT_DESIGN_NATIVE_APPS="$PWD/../my-app" bun run dev --project=../my-app
 
 The app needs an explicit `app.id`. Studio uses the SDK’s app-specific URL scheme by default. If the app declares a custom handler such as `{"protocol":"myapp","url":"/open?u=%s"}`, its landing route must handle `myapp://` as a reset and `myapp://detail` as navigation to `/detail`. The SDK's development host refuses protocol handlers, so Studio links a standalone simulator binary with the manifest ID. The helper checks rendered pixels for readiness. A stable image alone cannot prove route correctness. Compare the drawer to the simulator after a route change. The Mac helper requires a verified project folder.
 
+Each launcher reserves its simulator until shutdown. When two launchers need the same device model, Studio reuses another available simulator or creates one. The per-device locks in `~/Library/Application Support/Exact Design/Simulator Locks` release when the process exits. The empty lock files stay in place. Refresh checks the simulator’s current appearance before capture.
+
 Ember's storage and ring modules are web-only. A single `ember-storage` or `ember-ring` view requires an implementation under `modules/apple/*.swift`. The pinned development host rejects custom data sources. The standalone linker can run Ember’s TypeScript food search but rejects the full app’s backdrop filters. Device builds and Expo sessions require separate validation.
 
 ### Attribution

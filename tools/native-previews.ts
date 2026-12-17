@@ -301,7 +301,7 @@ export class AppPreviews {
     }
     this.service.checkRunning();const approval=`${c.scheme}\0${c.appId}`;if(record.approved!==approval){await target.approve(id,c.scheme,c.appId);record.approved=approval;}
     this.service.checkRunning();const reduce=this.service.reduceMotion;if(record.reduceMotion!==reduce){if(await target.reduceMotion(id,reduce))relaunch=true;record.reduceMotion=reduce;}
-    this.service.checkRunning();const r=record;r.appearance??=await target.appearance(id);
+    this.service.checkRunning();const r=record;r.appearance=await target.appearance(id);
     // `known`: the app is running as this process left it. `atRoot`: it shows its root screen, settled.
     // `confirmed`: the last wait read the tree, which also confirmed the app in front.
     let known=r.running===c.appId&&!relaunch,atRoot=false,confirmed=false;
