@@ -234,3 +234,11 @@ test('the Mac copy binds all three previews and trusts only the selected bridge 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Ember leaves empty-state descriptions to the visible title and message', async () => {
+  const source = await readFile(join(import.meta.dir, '../ember/app.contract'), 'utf8');
+  const emptyState = source.split('component EmptyState:')[1].split('\ncomponent ')[0];
+  expect(emptyState).toMatch(/image symbol\b.*\baria-hidden=true\b/);
+  expect(emptyState).toContain('text title');
+  expect(emptyState).toContain('text message');
+});

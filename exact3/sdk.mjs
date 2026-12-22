@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 
-export const revision = 'e8c6ca5bd6abb1d73c085396cf3fb81de3132e27';
+export const revision = '157af20c08833b8efd1b3dde1fe82d6dff16691c';
 const root = resolve(import.meta.dirname, '..');
 export const cache = resolve(root, '.exact/exact3-sdk-' + revision);
 // A machine-wide checkout of the pin, shared by every app on this computer.

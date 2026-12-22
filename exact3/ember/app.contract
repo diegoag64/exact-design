@@ -2035,6 +2035,6 @@ component EmptyState:
     message: string
   view:
     column align-items="center" gap=8 padding=22:
-      image symbol font-size=32 color="ink-2"
+      image symbol font-size=32 color="ink-2" aria-hidden=true
       text title font-weight=700
       text message class=Caption text-align="center"
