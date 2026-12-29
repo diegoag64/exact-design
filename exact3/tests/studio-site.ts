@@ -33,10 +33,7 @@ export async function studioSite(dir: string, cli: string) {
       await copyFile(resolve(dir, 'modules/web', file), resolve(app, 'modules/web', file));
     execFileSync(cli, ['--static-web', 'build', app, '--out', target], { stdio: 'inherit' });
     const files = new Map<string, Blob>();
-    for (const path of [
-      'index.html', 'exact-modules.mjs', ...scripts.map(name => 'exact-app-modules/' + name),
-      'exact-pkg/clipboard/clipboard.mjs',
-    ]) {
+    for await (const path of new Bun.Glob('**/*').scan({ cwd: target, onlyFiles: true })) {
       const file = Bun.file(resolve(target, path));
       files.set('/data-test/' + path, new Blob([await file.bytes()], { type: file.type }));
     }

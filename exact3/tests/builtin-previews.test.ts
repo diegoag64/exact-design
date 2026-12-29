@@ -105,7 +105,7 @@ test('discovery admits only Studio requests for local projects with readable rou
   });
   const list = [...initial.values()].sort().join(' ');
   const html = (origins: string) => '<meta http-equiv="Content-Security-Policy" content="frame-src ' + origins +
-    '"><script type="module" src="/exact-preview.mjs" data-preview-origins="' + origins + '"></script>';
+    '"><script type="module" src="/exact-preview.0123456789ab.mjs" data-preview-origins="' + origins + '"></script>';
   const original = new Blob([html(list)]);
   try {
     expect((await request(app.url.origin, ember)).status).toBe(403);

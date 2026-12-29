@@ -30,6 +30,16 @@ export async function renderReply(node, text) {
     const fragment = document.createDocumentFragment();
     for (let pos = 0; pos < view.byteLength;) {
       const flags = view.getUint8(pos);
+      // Flatten structural elements and keep the styled text runs.
+      if (flags === 128) {
+        pos += 5 + view.getUint32(pos + 1, true);
+        continue;
+      }
+      if (flags === 129) {
+        pos++;
+        continue;
+      }
+      if (fragment.childNodes.length >= 512) return;
       const weight = view.getUint16(pos + 1, true);
       const scale = view.getFloat32(pos + 3, true);
       const length = view.getUint32(pos + 7, true);
