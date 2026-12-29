@@ -75,8 +75,10 @@ export async function stagePreviews(source: string, temp: string, projects: Map<
 // Only the development server extends an already published document, and
 // only after a new local project passes registration.
 function previewDocument(html: string, previous: string, next: string) {
+  const scripts = html.match(/<script type="module" src="\/exact-preview\.[a-f0-9]{12}\.mjs" data-preview-origins="/g);
+  if (scripts?.length !== 1) throw Error('Unexpected Exact3 preview policy');
   for (const prefix of ['<meta http-equiv="Content-Security-Policy" content="frame-src ',
-    '<script type="module" src="/exact-preview.mjs" data-preview-origins="']) {
+    scripts[0]]) {
     const tag = prefix + previous + '">';
     if (html.split(prefix).length !== 2 || !html.includes(tag))
       throw Error('Unexpected Exact3 preview policy');
