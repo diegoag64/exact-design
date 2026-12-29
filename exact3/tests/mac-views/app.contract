@@ -1,7 +1,7 @@
 use Segmented, Segment, SegmentOn from "./ui.contract"
 use project-preview from "local/project-preview"
 use { canvas-input, CanvasWheel } from "local/canvas-input"
-use SnapGuides, SnapTarget from "./mac-guides.contract"
+use SnapGuides, StudioSnapTarget from "./mac-guides.contract"
 use preview-pane from "local/studio-probe"
 
 type Viewport = { prefersReducedMotion: bool }
@@ -60,8 +60,8 @@ component App:
           canvas-input(moved=wheel, position="absolute", inset=0, pointer-events="none")
           preview-pane(testId="canvas-preview", title="Today", width=420, height=320)
           SnapGuides(
-            targetsX=[SnapTarget(value=x, guide=(gaps ? (moved ? x + 180 : x - 80) : x), start=0, end=320, gap=gaps)],
-            targetsY=[SnapTarget(value=y, guide=(gaps ? (moved ? y + 180 : y - 80) : y), start=0, end=420, gap=gaps)],
+            targetsX=[StudioSnapTarget(value=x, guide=(gaps ? (moved ? x + 180 : x - 80) : x), start=0, end=320, gap=gaps)],
+            targetsY=[StudioSnapTarget(value=y, guide=(gaps ? (moved ? y + 180 : y - 80) : y), start=0, end=420, gap=gaps)],
             x=(aligned ? x : x + 1), y=(aligned ? y : y - 1), width=100, height=100, zoom=zoom, panX=pan, panY=panY
           )
       row gap=12:

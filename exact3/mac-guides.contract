@@ -2,8 +2,8 @@
 // the strokes, tick marks, overhang and labels stay fixed in screen points.
 component SnapGuides:
   props:
-    targetsX: SnapTarget[]
-    targetsY: SnapTarget[]
+    targetsX: StudioSnapTarget[]
+    targetsY: StudioSnapTarget[]
     x: number
     y: number
     width: number

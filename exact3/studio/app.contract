@@ -11,7 +11,7 @@ routes nav:
     onboard "/setup"
     devices "/devices"
 
-type SnapTarget = {
+type StudioSnapTarget = {
   value: number,
   guide: number,
   start: number,
@@ -66,7 +66,7 @@ fn nudgeMin(property: string) -> string = property.startsWith("padding") || prop
 fn alignOn(flow: string, rows: DesignRow[], r: number, c: number) -> bool = flow.startsWith("row") ? (axisIndex(rowValue(rows, "justify-content")) == -1 || axisIndex(rowValue(rows, "justify-content")) == mainAxis(flow, c)) && (axisIndex(rowValue(rows, "align-items")) == -1 || axisIndex(rowValue(rows, "align-items")) == r) : (axisIndex(rowValue(rows, "justify-content")) == -1 || axisIndex(rowValue(rows, "justify-content")) == mainAxis(flow, r)) && (axisIndex(rowValue(rows, "align-items")) == -1 || axisIndex(rowValue(rows, "align-items")) == c)
 fn alignName(r: number, c: number) -> string = r == 1 && c == 1 ? "Center" : `${r == 0 ? "Top" : r == 1 ? "Middle" : "Bottom"} ${c == 0 ? "left" : c == 1 ? "center" : "right"}`
 
-fn snappedDelta(targets: SnapTarget[], origin: number, delta: number, zoom: number) -> number = match first(sortBy(targets, t => magnitude(t.value - origin - delta))) { case some(t) => magnitude(t.value - origin - delta) <= 8 / zoom ? t.value - origin : delta, case none => delta }
+fn snappedDelta(targets: StudioSnapTarget[], origin: number, delta: number, zoom: number) -> number = match first(sortBy(targets, t => magnitude(t.value - origin - delta))) { case some(t) => magnitude(t.value - origin - delta) <= 8 / zoom ? t.value - origin : delta, case none => delta }
 
 type Layer = {
   id: string,
@@ -249,8 +249,8 @@ type Document = {
   groups: ScreenGroup[],
   frameX: number,
   frameY: number,
-  snapX: SnapTarget[],
-  snapY: SnapTarget[],
+  snapX: StudioSnapTarget[],
+  snapY: StudioSnapTarget[],
   source: string,
   views: CanvasView[],
   active: string,
