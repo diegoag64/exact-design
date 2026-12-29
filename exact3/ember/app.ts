@@ -105,8 +105,19 @@ function isoDay(index: number) {
 }
 
 const shift = (day: string, by: number) => isoDay(ordinal(day) + by);
-const fmt = (day: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(ordinal(day) * 86400000);
+
+function weekday(day: string) {
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // Day zero was Thursday, January 1, 1970.
+  return weekdays.at(((ordinal(day) + 4) % 7 + 7) % 7)!;
+}
+
+function monthDay(day: string, long = false) {
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const month = months.at(Number(day.slice(5, 7)) - 1)!;
+  return (long ? month : month.slice(0, 3)) + ' ' + Number(day.slice(8));
+}
+
 const hash = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
 function seed(today: string): Data {
@@ -185,7 +196,7 @@ function dayOf(data: Data, today: string, day: string) {
   });
   const all = meals.flatMap((m) => m.entries);
   const total = (amount: (f: Food) => number) => all.reduce((sum, f) => sum + amount(f), 0);
-  const label = day === today ? 'Today' : day === shift(today, -1) ? 'Yesterday' : fmt(day, { weekday: 'long', month: 'short', day: 'numeric' });
+  const label = day === today ? 'Today' : day === shift(today, -1) ? 'Yesterday' : weekday(day) + ', ' + monthDay(day);
   return { day, label, kcal: total(f => f.kcal), protein: total(f => f.protein), carbs: total(f => f.carbs), fat: total(f => f.fat), water: lookup(data.water, day) ?? 0, burned: movesOf(data, day).active, meals };
 }
 
@@ -198,7 +209,7 @@ function hourly(steps: number) {
   return bars;
 }
 
-const dayName = (today: string, day: string) => (day === today ? 'Today' : day === shift(today, -1) ? 'Yesterday' : fmt(day, { weekday: 'long' }));
+const dayName = (today: string, day: string) => (day === today ? 'Today' : day === shift(today, -1) ? 'Yesterday' : weekday(day));
 
 export function loadBoard(journal: string, index: number) {
   const today = isoDay(index);
@@ -208,7 +219,7 @@ export function loadBoard(journal: string, index: number) {
   const moves = movesOf(data, today);
   const week = Array.from({ length: 7 }, (_, i) => shift(today, i - 6)).map((day) => {
     const d = dayOf(data, today, day), m = movesOf(data, day);
-    return { day, weekday: fmt(day, { weekday: 'short' }), date: fmt(day, { day: 'numeric' }), kcal: d.kcal, steps: m.steps, active: m.active };
+    return { day, weekday: weekday(day).slice(0, 3), date: String(Number(day.slice(8))), kcal: d.kcal, steps: m.steps, active: m.active };
   });
   let streak = 0;
   while (streak < 365 && data.entries.some((e) => e.day === shift(today, -streak))) streak++;
@@ -223,14 +234,14 @@ export function loadBoard(journal: string, index: number) {
     }));
   return {
     today, profile: data.profile,
-    label: fmt(today, { weekday: 'long', month: 'long', day: 'numeric' }),
+    label: weekday(today) + ', ' + monthDay(today, true),
     eaten: now.kcal, protein: now.protein, carbs: now.carbs, fat: now.fat,
     water: now.water, steps: moves.steps, distance: Math.round(moves.steps * 0.0072) / 10,
     active: moves.active, exercise: moves.exercise, resting: 58,
     hourly: hourly(moves.steps), week,
     meals: now.meals.map((m) => ({ id: m.id, title: m.title, kcal: m.kcal, count: m.entries.length, detail: m.entries.map((e) => e.name).join(', ') })),
     workouts, streak,
-    weights: data.weights.map((w) => ({ day: w.day, label: fmt(w.day, { month: 'short', day: 'numeric' }), kg: w.kg })),
+    weights: data.weights.map((w) => ({ day: w.day, label: monthDay(w.day), kg: w.kg })),
   };
 }
 
