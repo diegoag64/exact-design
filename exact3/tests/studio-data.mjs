@@ -48,11 +48,14 @@ export async function studioData(browser, studio, helper) {
     await page.goto(url);
     await expect('Add screen');
     await checkCopy(page);
+    const entry = await page.evaluate(() => performance.getEntriesByType('resource')
+      .find(({ name }) => /\/data-test\/exact-app-modules\/[^/]+\/index\.js$/.test(name))?.name);
+    assert.ok(entry, 'Studio module loaded from the published fixture');
     if (process.env.BUILTIN_PREVIEWS === '1') {
-      const adapter = await page.request.get(studio + '/exact-app-modules/frame.js');
+      const adapter = await page.request.get(new URL('frame.js', entry).href);
       assert.equal(adapter.status(), 404, 'SDK previews should not ship the compatibility module');
     } else {
-      await checkFrame(page, helper);
+      await checkFrame(page, helper, entry);
     }
     const source = page.getByTestId('menu-source');
     const menu = page.locator('#studio-menu');
@@ -285,11 +288,11 @@ export async function studioData(browser, studio, helper) {
 }
 
 // Exercise the same module bytes that the web publisher ships.
-async function checkFrame(page, helper) {
+async function checkFrame(page, helper, entry) {
   const previewUrl = helper + '/frame-test';
   await page.route(previewUrl, (route) => route.fulfill({ contentType: 'text/html', body: 'Preview' }));
-  const result = await page.evaluate(async (previewUrl) => {
-    const { create, setProps, destroy } = await import('/data-test/exact-app-modules/index.js');
+  const result = await page.evaluate(async ({ previewUrl, entry }) => {
+    const { create, setProps, destroy } = await import(entry);
     const node = document.body.appendChild(document.createElement('studio-frame'));
     const props = (url, frameTitle = 'Sample') => JSON.stringify({ previewUrl: url, frameTitle, onboarding: true });
     const events = [];
@@ -319,7 +322,7 @@ async function checkFrame(page, helper) {
     destroy(view);
     node.remove();
     return { events, retained, blocked, empty: !node.firstElementChild, title: frame.title, sandbox: frame.sandbox.value };
-  }, previewUrl);
+  }, { previewUrl, entry });
   assert.deepEqual(result, {
     events: [['load'], ['message', 'exact-design:preview-shown']], retained: true, blocked: true,
     empty: true, title: 'Updated', sandbox: 'allow-scripts allow-same-origin allow-forms',
