@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { target } from './sdk.mjs';
 
 // The pinned native publisher flattens Markdown (expo/exact#4854). Carry the
-// same 11-byte reader records as modules/web/reply.js to a native label.
+// same reader records as modules/web/reply.js to a native label.
 type Reader = {
   memory: WebAssembly.Memory;
   prepare(size: number): number;
@@ -31,6 +31,16 @@ export async function replyFormatter(path = resolve(target, 'reader.wasm')) {
       const pieces = [];
       for (let pos = 0; pos < view.byteLength;) {
         const flags = view.getUint8(pos);
+        // Flatten structural elements and keep the styled text runs.
+        if (flags === 128) {
+          pos += 5 + view.getUint32(pos + 1, true);
+          continue;
+        }
+        if (flags === 129) {
+          pos++;
+          continue;
+        }
+        if (pieces.length >= 512) return '';
         const weight = view.getUint16(pos + 1, true);
         const scale = view.getFloat32(pos + 3, true);
         const length = view.getUint32(pos + 7, true);
