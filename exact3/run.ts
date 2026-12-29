@@ -319,9 +319,9 @@ async function publish(name: string, dir: string, dev?: DevSource) {
     const site = id === null ? published : snapshots.get(id);
     const index = path.endsWith('/') ? path + 'index.html' : path + '/index.html';
     let file = site?.get(path) ?? site?.get(index);
-    // SDK data modules have content-addressed URLs. A held page can
-    // still import its own module after the active app.ts changes.
-    if (!file && id === null && path.startsWith('/assets/')) {
+    // SDK data modules and regions have content-addressed URLs. A held page can
+    // still load its own code after the active project changes.
+    if (!file && id === null && (path.startsWith('/assets/') || path.startsWith('/regions/'))) {
       for (const snapshot of snapshots.values()) {
         file = snapshot.get(path);
         if (file) break;
